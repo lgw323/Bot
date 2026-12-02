@@ -61,6 +61,29 @@ async def test_seven_messages_order_and_session_isolation(service, invite, clock
     assert not other.messages
 
 
+async def test_presence_revisions_and_recipients_across_join_sync_and_leave(service, invite):
+    first_socket, second_socket = Socket(), Socket()
+    actor, first = await service.connect(invite.capability, first_socket)
+    await actor.call("message", first.id, {"type": "join", "username": "A"})
+    _, second = await service.connect(invite.capability, second_socket)
+    await actor.call("message", second.id, {"type": "join", "username": "B"})
+    await actor.call("message", second.id, {"type": "sync_request"})
+    await actor.call("leave", second.id)
+    await asyncio.sleep(0)
+
+    assert first_socket.messages == [
+        {"type": "user_list", "users": ["A"], "revision": 2},
+        {"type": "user_joined", "username": "B", "message": "👉 B님이 시청방에 입장하셨습니다.", "revision": 3},
+        {"type": "user_list", "users": ["A", "B"], "revision": 4},
+        {"type": "user_left", "username": "B", "message": "👈 B님이 시청방에서 퇴장하셨습니다.", "revision": 6},
+        {"type": "user_list", "users": ["A"], "revision": 7},
+    ]
+    assert second_socket.messages == [
+        {"type": "user_list", "users": ["A", "B"], "revision": 4},
+        {"type": "user_list", "users": ["A", "B"], "revision": 5},
+    ]
+
+
 async def test_creation_grace_and_reconnect_boundary(service, invite, clock):
     actor = service.resolve(invite.capability)
     await advance(service, clock, 30)

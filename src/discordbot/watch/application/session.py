@@ -119,13 +119,15 @@ class WatchSession:
             if identity != exclude:
                 peer.offer(event)
 
+    def _user_list(self) -> dict[str, object]:
+        return {"type": "user_list", "users": [peer.name for peer in self.peers.values() if peer.name is not None]}
+
     def send_current(self, peer: Peer, *, presence: bool = False) -> None:
         # The actor owns hydration too: a sole viewer can reload inside the
         # existing empty grace without requiring another browser to answer.
         if presence:
             self.revision += 1
-            peer.offer({'type':'user_list', 'users':[p.name for p in self.peers.values() if p.name is not None],
-                        'revision':self.revision})
+            peer.offer(dict(self._user_list(), revision=self.revision))
         if 'videoId' in self.playback:
             self.revision += 1
             peer.offer(dict(self.playback_snapshot(), type='sync_response', revision=self.revision))
@@ -147,10 +149,41 @@ class WatchSession:
             await self.writer.close(self.epoch, self.intent.session_id, self.now())
             self.durable_closed = True
 
+    def _handle_message(self, identity: str, raw: object) -> None:
+        peer = self.peers.get(identity)
+        if peer is None or peer.failed:
+            raise ClosedSession("Watch peer closed")
+        peer.rate.take(self.clock.monotonic())
+        self.rate.take(self.clock.monotonic())
+        value = protocol(raw)
+        kind = value["type"]
+        if kind == "join":
+            if peer.name is None:
+                peer.name = str(value["username"])
+                self.broadcast({"type": "user_joined", "username": peer.name,
+                    "message": f"👉 {peer.name}님이 시청방에 입장하셨습니다."}, exclude=identity)
+                self.broadcast(self._user_list())
+                self.send_current(peer)
+            return
+        if kind == "sync_request":
+            self.send_current(peer, presence=True)
+            return
+        if kind == "chat":
+            value["username"] = peer.name or str(value.get("username", "임시유저"))
+        if kind in {"state_change", "seek", "sync_response"}:
+            self.playback = self.playback_snapshot()
+            self.playback.update({key: field for key, field in value.items() if key != "type"})
+            if "playing" in value:
+                self.playback["state"] = "playing" if value["playing"] else "paused"
+            self.playback.pop("playing", None)
+            self.playback_at = self.clock.monotonic()
+        self.broadcast(value, exclude=identity)
+
     async def _apply(self, operation: str, args: tuple[Any, ...]) -> Any:
         now = self.now()
+        expired = self.closed or now >= self.intent.expires or (self.empty_at is not None and now >= self.empty_at)
         if operation in {"close", "tick"}:
-            if operation == "close" or self.closed or now >= self.intent.expires or self.empty_at is not None and now >= self.empty_at:
+            if operation == "close" or expired:
                 await self._close()
             # Reap failed peers even when a transport disconnect is delayed.
             for identity, peer in tuple(self.peers.items()):
@@ -164,11 +197,11 @@ class WatchSession:
                 peer.stop(1000)
                 if peer.name is not None:
                     self.broadcast({"type": "user_left", "username": peer.name, "message": f"👈 {peer.name}님이 시청방에서 퇴장하셨습니다."})
-                    self.broadcast({"type": "user_list", "users": [p.name for p in self.peers.values() if p.name is not None]})
+                    self.broadcast(self._user_list())
                 if not self.peers:
                     self.empty_at = max(now, self.intent.created+30) + 5
             return None
-        if self.closed or now >= self.intent.expires or self.empty_at is not None and now >= self.empty_at:
+        if expired:
             await self._close()
             raise ClosedSession("Watch session expired")
         self.admit()
@@ -183,36 +216,7 @@ class WatchSession:
             return peer
         if operation == "message":
             identity, raw = args
-            peer = self.peers.get(identity)
-            if peer is None or peer.failed:
-                raise ClosedSession("Watch peer closed")
-            peer.rate.take(self.clock.monotonic())
-            self.rate.take(self.clock.monotonic())
-            value = protocol(raw)
-            kind = value["type"]
-            if kind == "join":
-                if peer.name is not None:
-                    return None
-                peer.name = str(value["username"])
-                self.broadcast({"type": "user_joined", "username": peer.name,
-                    "message": f"👉 {peer.name}님이 시청방에 입장하셨습니다."}, exclude=identity)
-                self.broadcast({"type": "user_list", "users": [p.name for p in self.peers.values() if p.name is not None]})
-                self.send_current(peer)
-            else:
-                if kind == "chat":
-                    value["username"] = peer.name or str(value.get("username", "임시유저"))
-                if kind in {"state_change", "seek", "sync_response"}:
-                    self.playback = self.playback_snapshot()
-                    self.playback.update({key: field for key, field in value.items() if key != "type"})
-                    if 'playing' in value:
-                        self.playback['state'] = 'playing' if value['playing'] else 'paused'
-                    self.playback.pop('playing', None)
-                    self.playback_at = self.clock.monotonic()
-                if kind == 'sync_request':
-                    self.send_current(peer, presence=True)
-                else:
-                    self.broadcast(value, exclude=identity)
-            return None
+            return self._handle_message(identity, raw)
         self.rate.take(self.clock.monotonic())
         if operation == "playlist":
             return await self.writer.playlist(self.epoch, sid, now)
