@@ -106,6 +106,59 @@ async def test_result_view_modal_bounds_and_expiry():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cleanup,outcome", [("close", "cancel"), ("evict", "failure"), ("owned", "failure")])
+async def test_advanced_modal_cleanup_preserves_delivery_outcome(cleanup, outcome):
+    fixture = harness(config=SummaryConfig((Scope(100, 200),), result_capacity=1))
+    controller = SummaryController(fixture.service)
+    entered, release = asyncio.Event(), asyncio.Event()
+    request, replacement = interaction(), interaction()
+
+    async def send(modal):
+        modal.stop = MagicMock(wraps=modal.stop)
+        entered.set()
+        await release.wait()
+        raise RuntimeError("synthetic delivery failure")
+
+    request.response.send_modal.side_effect = send
+    task = None
+    try:
+        initial = interaction()
+        await controller.execute(initial, Query())
+        view = initial.followup.send.call_args.kwargs["view"]
+        advanced = view.children[1]
+        task = asyncio.create_task(advanced.callback(request))
+        await asyncio.wait_for(entered.wait(), 1)
+        modal = request.response.send_modal.call_args.args[0]
+        if cleanup == "close":
+            controller.close()
+        elif cleanup == "evict":
+            await advanced.callback(replacement)
+        if outcome == "cancel":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            release.set()
+            await task
+        modal.stop.assert_called_once_with()
+        assert modal.is_finished()
+        assert modal.custom_id not in controller._modals
+        if cleanup == "evict":
+            assert not replacement.response.send_modal.call_args.args[0].is_finished()
+        results = [event.result for event in fixture.buffer.drain() if event.event == "summary.response"]
+        assert results == ([] if outcome == "cancel" else ["delivery_failed"])
+        request.response.send_modal.assert_awaited_once()
+        request.response.send_message.assert_not_awaited()
+        request.followup.send.assert_not_awaited()
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        controller.close()
+        await fixture.service.stop()
+
+
+@pytest.mark.asyncio
 async def test_maximal_embed_is_discord_valid_without_losing_overall(summary):
     maximum = Summary("x"*3000, tuple(Topic("x"*200, *(["x"*800]*6)) for _ in range(100)))
     maximum.validate()

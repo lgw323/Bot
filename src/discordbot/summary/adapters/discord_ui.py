@@ -180,7 +180,10 @@ class SummaryController:
             try:
                 await responder.modal(modal)
             except BaseException:
-                self._modals.pop(modal.custom_id)[0].stop()
+                owned = self._modals.get(modal.custom_id)
+                if owned is not None and owned[0] is modal:
+                    del self._modals[modal.custom_id]
+                    modal.stop()
                 raise
         await self.run(interaction, action)
 
