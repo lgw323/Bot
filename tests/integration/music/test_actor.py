@@ -3,7 +3,8 @@ import asyncio
 import pytest
 
 from discordbot.music.domain.model import Bounds, LoopMode
-from discordbot.platform.errors import CapacityError, ConflictError
+from discordbot.platform.errors import CapacityError, ConflictError, ShutdownError
+from discordbot.platform.tasks import TaskSupervisor
 from .conftest import settle, song
 
 pytestmark = pytest.mark.asyncio
@@ -218,6 +219,39 @@ async def test_lookup_order_duplicate_and_cancel(rig):
     await asyncio.gather(one, two)
     assert actor.projection().current.item_id == "1"
     assert actor.projection().queue[0].item_id == "2"
+
+
+async def test_leave_rejects_all_pending_lookups_and_preserves_cancelled_waiter(rig):
+    actor = rig[0]()
+    async def lookup(*args, **kwargs):
+        await asyncio.Event().wait()
+    rig[5].lookup.side_effect = lookup
+    first, cancelled, last = [
+        await actor.ask("lookup", request_id=key, query=key, requester_id=10)
+        for key in ("first", "cancelled", "last")
+    ]
+    cancelled.cancel()
+    await actor.ask("leave")
+
+    assert cancelled.cancelled()
+    for future in (first, last):
+        assert future.done()
+        with pytest.raises(ShutdownError, match="Music request cancelled"):
+            await future
+    assert first.exception() is not last.exception()
+
+
+async def test_lookup_reports_provider_admission_error_at_supervisor_capacity(rig, monkeypatch):
+    actor = rig[0]()
+    supervisor = TaskSupervisor(capacity=1, history_capacity=4, clock=rig[1])
+    with monkeypatch.context() as patch:
+        patch.setattr(actor, "supervisor", supervisor)
+        future = await actor.ask("lookup", request_id="full", query="full", requester_id=10)
+        assert future.done()
+        with pytest.raises(CapacityError, match="Music provider admission exhausted"):
+            await future
+    await supervisor.shutdown(grace_seconds=0)
+    rig[5].lookup.assert_not_awaited()
 
 
 async def test_restore_default_and_persisted_volume_current_before_queue(rig):

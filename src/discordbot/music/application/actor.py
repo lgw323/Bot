@@ -274,9 +274,7 @@ class MusicActor:
         logger.warning('music.smoke_failed', extra={'fields':{'stage':'live_smoke', 'result':'failed'}})
         for name in tuple(self._jobs): self._cancel(name)
         self._tts.clear()
-        while self._requests:
-            future = self._requests.popleft()[-1]
-            if not future.done(): future.set_exception(ShutdownError('Music smoke stopped after first failure'))
+        self._reject_lookups(ShutdownError, "Music smoke stopped after first failure")
         await self._stop_audio(corrupt=True)
 
     def _notify(self, attempt: str, failed: bool) -> None:
@@ -306,6 +304,12 @@ class MusicActor:
 
         self._work("start", start, 10)
 
+    def _reject_lookups(self, error_type: type[AppError], message: str) -> None:
+        while self._requests:
+            future = self._requests.popleft()[-1]
+            if not future.done():
+                future.set_exception(error_type(message))
+
     def _next_request(self) -> None:
         if not self._requests or "lookup" in self._jobs:
             return
@@ -315,10 +319,7 @@ class MusicActor:
         try:
             self._work("lookup", lambda: self.provider.lookup(target, requester, limit=limit), self.bounds.provider_seconds)
         except CapacityError:
-            while self._requests:
-                future = self._requests.popleft()[-1]
-                if not future.done():
-                    future.set_exception(CapacityError("Music provider admission exhausted"))
+            self._reject_lookups(CapacityError, "Music provider admission exhausted")
 
     def _enqueue(self, tracks: tuple[Track, ...]) -> None:
         if len(self._queue) + len(tracks) > self.bounds.queue:
@@ -627,10 +628,7 @@ class MusicActor:
         self._generation += 1
         for name in tuple(self._jobs):
             self._cancel(name)
-        while self._requests:
-            future = self._requests.popleft()[-1]
-            if not future.done():
-                future.set_exception(ShutdownError("Music request cancelled"))
+        self._reject_lookups(ShutdownError, "Music request cancelled")
         try:
             await self._stop_audio()
         finally:
