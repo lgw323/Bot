@@ -457,10 +457,39 @@ components must be updated together; the public Watch API is unchanged. Missing
 diagnostic rows from an older web process are accepted. Failures before login,
 after listener shutdown, interrupted status responses, and process-exit losses
 remain journal-only; delivery is best-effort. The operations panel uses this log channel. The approved-source update and manual timers are enabled on the current installation.
+The October installation initially kept the update and manual timers disabled.
 Inspect `discord_log_worker_enabled`, queue/drop/failure/delivery gauges and local
 `discord.log_delivery_failed` / `discord.log_worker_unavailable` records when
 delivery is absent. Failed notification delivery never grants access or changes
 the destination. Live delivery must be verified after an approved startup; offline tests do not establish channel visibility or send permission.
+
+## 승인한 운영 릴리스의 자동 업데이트와 수동 요청
+
+`discordbot-update.timer`는 매일 03:00~03:30 KST에 운영 서버의 승인 브랜치를 확인합니다.
+최초 승인 커밋은 `22d53d291706d07e6e5f0d5b610b974123ee49cd`입니다. 업데이트 서비스는
+`/etc/discordbot/update.json`에 지정한 로컬 저장소에서 `refs/heads/approved`를 가져옵니다.
+그 저장소의 `origin`은 관리자가 관리하는 `/etc/discordbot/approved-source.bundle`입니다.
+같은 커밋과 의존성 묶음이면 현재 릴리스를 검증하고 `ok/unchanged`로 종료합니다.
+
+`discordbot-manual.timer`는 부팅 후 60초, 이후에는 직전 처리 종료 60초 뒤에 요청함을 확인합니다.
+요청함이 비었거나 이미 처리됐으면 운영 잠금을 획득하기 전에 검사를 마칩니다. 새 요청이나
+중단된 요청은 기존 운영 워커가 처리합니다. Discord 서비스 상태 제어판의 실행 버튼은 비활성입니다.
+
+첫 설정은 운영 PC에서 `deploy/tools/arm_approved_timers.py --help`에 나온 인수로 진행합니다.
+운영자가 SSH 터미널에 Pi sudo 암호를 직접 입력합니다. 설치기는 실제 업데이트 서비스를 먼저
+실행해 `unchanged`와 두 서비스의 실행 식별자를 확인한 후 두 타이머를 켭니다.
+확인은 Pi에서 `systemctl list-timers --all discordbot-update.timer discordbot-manual.timer`로 합니다.
+수동 타이머는 단조 시계를 쓰므로 달력 시각만 읽는 상태 페이지에서는 다음 실행 시각이 비어 있을 수 있습니다.
+
+다음 버전을 승인할 때는 검토한 커밋 한 개를 `refs/heads/approved`로 가리키는 독립 Git 번들을
+준비합니다. 빈 임시 저장소에서 `git bundle verify`와 해당 ref의 fetch를 실행하고, 가져온 전체
+커밋 해시가 승인한 값인지 확인합니다. 해당 커밋의 의존성 핀과 ARM64 wheel 묶음도 대조합니다.
+승인한 번들만 `/etc/discordbot`의 임시 파일에 root 소유·discordbot 그룹·0640으로 설치하고
+같은 디렉터리 안에서 `approved-source.bundle`로 원자적으로 교체합니다. 새 버전의 실제 배포는
+봇과 Watch Together를 재시작할 수 있습니다.
+
+자동 실행을 되돌리는 명령은 `sudo systemctl disable --now discordbot-update.timer discordbot-manual.timer`입니다.
+이미 시작한 작업의 진행 여부는 두 서비스의 상태에서 별도로 확인합니다.
 
 ## Inspect credential source metadata
 
