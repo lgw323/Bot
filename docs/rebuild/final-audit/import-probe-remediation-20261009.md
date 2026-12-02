@@ -61,7 +61,7 @@ The prior two owner-approved outside-sandbox runs are completed historical evide
 not standing authorization. This task did not rerun either full admission lane or
 the earlier socketpair stall. Its exact OS cause remains unproven.
 
-Evidence directory: [`scratch/import-probe-20261009-01/`](../../../scratch/import-probe-20261009-01/).
+Evidence directory: `scratch/import-probe-20261009-01/` (offline reference: `../../../scratch/import-probe-20261009-01/`).
 
 | Check | Result |
 | --- | --- |

@@ -193,7 +193,7 @@ This is a local rollback procedure, not an executed rollback or production proce
 
 ## Exact changed-file review identity
 
-The entry-relative [review patch](a9-bt1-review-20261009.diff) contains only the following
+The entry-relative review patch (offline reference: `a9-bt1-review-20261009.diff`) contains only the following
 14 implementation/test/contract/routing changes, including append-only changes inside mixed docs.
 The report and generated evidence manifest are additional new evidence files. Hashes are raw
 worktree bytes, not Git LF-normalized blobs. No candidate release freeze is implied.

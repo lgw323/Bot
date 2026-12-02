@@ -56,21 +56,21 @@ identity hashes sorted compact UTF-8 JSON `{relative_path: raw_sha256}` with no 
 
 Owned ignored root: `scratch/arm64-extras-20261009-01/`.
 
-- [Artifact manifest](../../../scratch/arm64-extras-20261009-01/artifact-manifest.json),
-  [source map](../../../scratch/arm64-extras-20261009-01/source-manifest.json),
-  [canonical wheel lock](../../../scratch/arm64-extras-20261009-01/wheels/wheel-lock.json),
-  [dependency lock](../../../scratch/arm64-extras-20261009-01/dependencies.lock).
-- [Fresh RED](../../../scratch/arm64-extras-20261009-01/red-dependency-closure.json),
-  [fresh GREEN](../../../scratch/arm64-extras-20261009-01/green-dependency-closure.json),
-  [64-wheel verification](../../../scratch/arm64-extras-20261009-01/green-wheel-verification.json),
-  [canonical rejection checks](../../../scratch/arm64-extras-20261009-01/canonical-checks.json),
-  [unit receipt](../../../scratch/arm64-extras-20261009-01/unit-result.json),
-  [JUnit](../../../scratch/arm64-extras-20261009-01/unit.xml).
-- [Three artifact provenance records](../../../scratch/arm64-extras-20261009-01/extras-acquisition.json),
-  [attestation availability](../../../scratch/arm64-extras-20261009-01/extras-attestations.json),
-  [ELF static review](../../../scratch/arm64-extras-20261009-01/elf-static-review.json),
-  [preservation](../../../scratch/arm64-extras-20261009-01/preservation.json),
-  [complete final inventory](../../../scratch/arm64-extras-20261009-01/final-inventory.json).
+- Artifact manifest (offline reference: `../../../scratch/arm64-extras-20261009-01/artifact-manifest.json`),
+  source map (offline reference: `../../../scratch/arm64-extras-20261009-01/source-manifest.json`),
+  canonical wheel lock (offline reference: `../../../scratch/arm64-extras-20261009-01/wheels/wheel-lock.json`),
+  dependency lock (offline reference: `../../../scratch/arm64-extras-20261009-01/dependencies.lock`).
+- Fresh RED (offline reference: `../../../scratch/arm64-extras-20261009-01/red-dependency-closure.json`),
+  fresh GREEN (offline reference: `../../../scratch/arm64-extras-20261009-01/green-dependency-closure.json`),
+  64-wheel verification (offline reference: `../../../scratch/arm64-extras-20261009-01/green-wheel-verification.json`),
+  canonical rejection checks (offline reference: `../../../scratch/arm64-extras-20261009-01/canonical-checks.json`),
+  unit receipt (offline reference: `../../../scratch/arm64-extras-20261009-01/unit-result.json`),
+  JUnit (offline reference: `../../../scratch/arm64-extras-20261009-01/unit.xml`).
+- Three artifact provenance records (offline reference: `../../../scratch/arm64-extras-20261009-01/extras-acquisition.json`),
+  attestation availability (offline reference: `../../../scratch/arm64-extras-20261009-01/extras-attestations.json`),
+  ELF static review (offline reference: `../../../scratch/arm64-extras-20261009-01/elf-static-review.json`),
+  preservation (offline reference: `../../../scratch/arm64-extras-20261009-01/preservation.json`),
+  complete final inventory (offline reference: `../../../scratch/arm64-extras-20261009-01/final-inventory.json`).
 
 **64 wheels / 66,338,086 bytes; 62 reused and two newly downloaded.** The previous
 61 wheels were copied byte-for-byte into the new directory; universal Mutagen was

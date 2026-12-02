@@ -48,22 +48,22 @@ retry are retained. WSL/x86 supplied no target evidence.
 
 Owned ignored root: `scratch/arm64-artifacts-20261009-01/`.
 
-- [Artifact manifest](../../../scratch/arm64-artifacts-20261009-01/artifact-manifest.json)
+- Artifact manifest (offline reference: `../../../scratch/arm64-artifacts-20261009-01/artifact-manifest.json`)
   inventories all preparation inputs/receipts and each wheel by relative path,
   size and SHA256; no host credentials, IP address or private configuration.
-- [Canonical wheel lock](../../../scratch/arm64-artifacts-20261009-01/wheels/wheel-lock.json),
-  [requirements.lock](../../../scratch/arm64-artifacts-20261009-01/wheels/requirements.lock)
-  and [dependencies.lock](../../../scratch/arm64-artifacts-20261009-01/dependencies.lock).
+- Canonical wheel lock (offline reference: `../../../scratch/arm64-artifacts-20261009-01/wheels/wheel-lock.json`),
+  requirements.lock (offline reference: `../../../scratch/arm64-artifacts-20261009-01/wheels/requirements.lock`)
+  and dependencies.lock (offline reference: `../../../scratch/arm64-artifacts-20261009-01/dependencies.lock`).
   The two text locks are byte-identical, 61 exact hash-pinned rows. The unchanged
   `deploy/wheels.py` called `seal_wheels` and `verify_wheels`; `dependencies.lock`
   contains the exact returned text used by Builder. Builder/install was not run.
-- [Target receipt](../../../scratch/arm64-artifacts-20261009-01/target.json),
-  [acquisition/provenance mapping](../../../scratch/arm64-artifacts-20261009-01/acquisition.json),
-  [wheel verification](../../../scratch/arm64-artifacts-20261009-01/wheel-verification.json),
-  [closure evidence](../../../scratch/arm64-artifacts-20261009-01/dependency-closure.json),
-  [attestation review](../../../scratch/arm64-artifacts-20261009-01/attestation-review.json),
-  [ELF static review](../../../scratch/arm64-artifacts-20261009-01/elf-static-review.json)
-  and [preservation/final checks](../../../scratch/arm64-artifacts-20261009-01/preservation.json).
+- Target receipt (offline reference: `../../../scratch/arm64-artifacts-20261009-01/target.json`),
+  acquisition/provenance mapping (offline reference: `../../../scratch/arm64-artifacts-20261009-01/acquisition.json`),
+  wheel verification (offline reference: `../../../scratch/arm64-artifacts-20261009-01/wheel-verification.json`),
+  closure evidence (offline reference: `../../../scratch/arm64-artifacts-20261009-01/dependency-closure.json`),
+  attestation review (offline reference: `../../../scratch/arm64-artifacts-20261009-01/attestation-review.json`),
+  ELF static review (offline reference: `../../../scratch/arm64-artifacts-20261009-01/elf-static-review.json`)
+  and preservation/final checks (offline reference: `../../../scratch/arm64-artifacts-20261009-01/preservation.json`).
 
 **61 wheels / 62,428,082 bytes: four reused, 57 downloaded.** Reused artifacts:
 ARM64 Deno 2.9.7 from the existing Phase 10 media artifacts; universal
@@ -91,7 +91,7 @@ compatibility evidence, not loader/import, CPU-feature, libc++ or media executio
 PyPI attestations: **38 exact-subject supplementary PASS, 22 not published (404)**.
 gTTS's supplied statement uses `gtts-...` while its PyPI filename is `gTTS-...`;
 the original strict mismatch is retained. The separate
-[case review](../../../scratch/arm64-artifacts-20261009-01/gtts-attestation-case-review.json)
+case review (offline reference: `../../../scratch/arm64-artifacts-20261009-01/gtts-attestation-case-review.json`)
 verifies identical parsed wheel identity and digest, the `pndurette/gTTS`
 publisher/certificate identity and leaf-key DSSE signature. All 39 available
 attestations have supplementary signature evidence. Independent Fulcio chain/

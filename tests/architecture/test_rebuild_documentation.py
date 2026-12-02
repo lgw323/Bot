@@ -45,6 +45,9 @@ CURRENT_DOCUMENTS = {
 # Bound later current documents by name. Audit authorities are required below;
 # other extensions remain required whenever a canonical document links to them.
 CURRENT_EXTENSIONS = {
+    "p11-closure-status-20261018.md",
+    "p11-publication-preparation-20261018.md",
+    "p11-v1-removal-result-20261018.md",
     "phase-10b-active-state.md",
     "phase-10b-gate-ledger.md",
     "final-audit-active-state.md",

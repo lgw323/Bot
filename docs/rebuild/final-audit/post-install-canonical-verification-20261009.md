@@ -68,15 +68,15 @@ completed installation inventory; this session installed nothing.
   `df0484affd417bd7291f52116aa6c1c4ef122ffaf6e32d1de155636434f850f0`.
 - Music resource-test SHA256:
   `2615d8d31eb08067d603848fef7fb97ff410f6a3a973a3744a06eabd8859c526`.
-- [Preflight inventory](../../../scratch/post-install-20261009-01/preflight.json),
-  [focused command](../../../scratch/post-install-20261009-01/focused-command.json),
-  [full command](../../../scratch/post-install-20261009-01/full-command.json).
-- [Focused JUnit](../../../scratch/post-install-20261009-01/focused.xml),
-  [full JUnit](../../../scratch/post-install-20261009-01/full.xml),
-  [full console](../../../scratch/post-install-20261009-01/full-console.txt),
-  [complete counts, skips and preservation reconciliation](../../../scratch/post-install-20261009-01/reconciliation.json).
-- [Seven wheel identities](../../../scratch/music-prerequisites-20261009-01/staged-seven.json)
-  and [installed file inventory](../../../scratch/music-prerequisites-20261009-01/installed-inventory.json)
+- Preflight inventory (offline reference: `../../../scratch/post-install-20261009-01/preflight.json`),
+  focused command (offline reference: `../../../scratch/post-install-20261009-01/focused-command.json`),
+  full command (offline reference: `../../../scratch/post-install-20261009-01/full-command.json`).
+- Focused JUnit (offline reference: `../../../scratch/post-install-20261009-01/focused.xml`),
+  full JUnit (offline reference: `../../../scratch/post-install-20261009-01/full.xml`),
+  full console (offline reference: `../../../scratch/post-install-20261009-01/full-console.txt`),
+  complete counts, skips and preservation reconciliation (offline reference: `../../../scratch/post-install-20261009-01/reconciliation.json`).
+- Seven wheel identities (offline reference: `../../../scratch/music-prerequisites-20261009-01/staged-seven.json`)
+  and installed file inventory (offline reference: `../../../scratch/music-prerequisites-20261009-01/installed-inventory.json`)
   remain retained; provenance limitations remain in the earlier installation report.
 
 At completion, all 979 inherited files, 74 prior receipts, 29 candidate-artifact
@@ -88,7 +88,7 @@ manifest was refreshed. Static inventory/link checks cover those added notices.
 
 ## Supersession and remaining release boundary
 
-The retained [pre-install canonical receipt](../../../scratch/canonical-full-20261009-01/canonical-summary.json)
+The retained pre-install canonical receipt (offline reference: `../../../scratch/canonical-full-20261009-01/canonical-summary.json`)
 reported 1,868 PASS / 1 missing-Deno FAIL / 27 SKIP. The newer result supersedes
 that environment failure and older partial full-source routing only. The earlier
 default-sandbox focused timeout remains historical evidence, not a hidden pass.

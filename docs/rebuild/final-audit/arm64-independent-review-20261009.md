@@ -45,7 +45,7 @@ No fresh Pi/SSH observation occurred. Recorded production remains source
 ## Fresh checks and reproducible commands
 
 Reviewer code and receipts are in the new ignored directory
-[`scratch/arm64-independent-20261009-01`](../../../scratch/arm64-independent-20261009-01/).
+`scratch/arm64-independent-20261009-01` (offline reference: `../../../scratch/arm64-independent-20261009-01/`).
 No author validator was executed or used as the independent result. Existing installed
 `packaging` parsed metadata/tags, and installed `cryptography` checked cached signatures;
 no downloaded package code was extracted, imported, installed or executed.
@@ -98,10 +98,10 @@ with recursive extras propagated to a fixed point. Active extras are precisely
 
 Provenance is official HTTPS PyPI release metadata and recomputed published artifact
 SHA256, not an assertion that publisher accounts or package code are harmless.
-Fresh URL/digest receipts: [publisher-approved.json](../../../scratch/arm64-independent-20261009-01/publisher-approved.json).
-Full details: [identities](../../../scratch/arm64-independent-20261009-01/identities.json),
-[static checks](../../../scratch/arm64-independent-20261009-01/static.json),
-[supplement](../../../scratch/arm64-independent-20261009-01/supplement.json).
+Fresh URL/digest receipts: publisher-approved.json (offline reference: `../../../scratch/arm64-independent-20261009-01/publisher-approved.json`).
+Full details: identities (offline reference: `../../../scratch/arm64-independent-20261009-01/identities.json`),
+static checks (offline reference: `../../../scratch/arm64-independent-20261009-01/static.json`),
+supplement (offline reference: `../../../scratch/arm64-independent-20261009-01/supplement.json`).
 
 ## Findings, historical evidence and limits
 
@@ -143,7 +143,7 @@ report (**25 modified / 100 untracked**, individually enumerated). Only this rep
 and notices in `final-audit-active-state.md`, `final-audit-ledger.md`, and
 `final-audit-document-index.md` affect nonignored content. Reviewer scripts, receipts,
 public metadata and before-images are confined to the new ignored scratch directory.
-See [preservation receipt](../../../scratch/arm64-independent-20261009-01/preservation.json).
+See preservation receipt (offline reference: `../../../scratch/arm64-independent-20261009-01/preservation.json`).
 Documentation rollback is removal of only these exact additions; it was not performed.
 No source/test fix, data/credential access, Pi/SSH, service change, install, deletion,
 commit, push or deployment occurred.

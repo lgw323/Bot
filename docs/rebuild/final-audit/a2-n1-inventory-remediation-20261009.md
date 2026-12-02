@@ -22,10 +22,10 @@ the dirty working tree, not HEAD alone, identifies these test/document changes.
   distinguish 24 original documents (22 frozen + D22/D23) from supplemental reports,
   and explicitly exclude handoff exports from authority. These scoped additions
   preserve the original partition; they do not waive it.
-- [A2 finding](a2-phase-2-report.md) explicitly identifies A2-N1 as the stale A0-only
+- A2 finding (offline reference: `a2-phase-2-report.md`) explicitly identifies A2-N1 as the stale A0-only
   ceiling, calls A1/A2 legitimate and requires bounded inventory/link checks to be
   retained. The [latest independent execution](import-probe-independent-verification-20261009.md)
-  reproduces the same failure. [Phase 11 preservation plan](phase-11-inventory-plan-20261009.md)
+  reproduces the same failure. Phase 11 preservation plan (offline reference: `phase-11-inventory-plan-20261009.md`)
   L09 requires retaining audit history. There is no unresolved contract conflict.
 
 Before editing, all **67** canonical audit Markdown files were reachable from the
@@ -87,7 +87,7 @@ Temporary trees are owned synthetic fixtures; no existing directory was removed 
 
 ## Preservation, disposition and next gate
 
-[Local receipt directory](../../../scratch/a2-n1-20261009-01/) retains entry hashes,
+Local receipt directory (offline reference: `../../../scratch/a2-n1-20261009-01/`) retains entry hashes,
 four exact pre-edit copies, all execution receipts, task-only patch and final file hashes.
 The entry covers **938 safe source/document/evidence files**, including prior import and
 admission scratch evidence. Final comparison permits only the test and three routing

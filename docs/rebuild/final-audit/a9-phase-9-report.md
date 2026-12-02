@@ -104,7 +104,7 @@ explicitly reconciles the unmet requirements/evidence; no silent waiver was made
 Later supersessions are limited: approved 10B cutover and provider repair,
 private Bot-Data off-host destination, public Watch route, manual-only update
 policy, and Gates23/26 user-approved refresh acceptance. Their exact scopes are
-in [P1](../current/phase-10b-active-state.md), [P2](../current/phase-10b-gate-ledger.md),
+in P1 (offline reference: `../current/phase-10b-active-state.md`), P2 (offline reference: `../current/phase-10b-gate-ledger.md`),
 the [10B runbook override](../phases/phase-10/cutover-runbook.md#current-phase-10b-full-sweep-override-2026-09-19)
 and [parent report](../phases/phase-10/phase-10-report.md). They do not explicitly
 replace dedicated staging, peak-times-two, 24h workload or production RPO/RTO proof.

@@ -152,7 +152,7 @@ backup, credential file or log contents are read, staged or exported.
 
 Original A9/A10 operational acceptance remains BLOCKED; Integrated administrative
 SCOPE-CLOSED is distinct. All **23** obligations in the
-[operational register](operational-verification-register-20261009.md) retain their
+operational register (offline reference: `operational-verification-register-20261009.md`) retain their
 original identity, timing and acceptance criteria. Deferred P11 execution remains
 deferred. Recorded production is still source
 `8e9018d4b8061cde6006eee47fa4103522f77718`, pin
