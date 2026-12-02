@@ -130,7 +130,9 @@ The full source-review/development/commit gate remains `python -m pytest tests/`
 It includes the mandatory measurement regressions
 `tests/integration/operations/test_a9_local_harness.py` and
 `tests/integration/operations/test_a9_candidate_packet.py`, plus the historical
-Git proofs in `tests/integration/source_review/test_a9_bt1_history.py`. A focused source check
+Git proofs in `tests/integration/source_review/test_a9_bt1_history.py`. The full source suite also runs
+`tests/integration/source_review/test_approved_timer_activation.py` against the operator's timer setup tools.
+Operators deliver the setup tools separately when configuring the Pi. The application bundle excludes those tools and their tests. A focused source check
 does not replace that full gate:
 
 ```powershell

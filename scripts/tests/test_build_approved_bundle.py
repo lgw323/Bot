@@ -80,8 +80,11 @@ def test_changed_payload_uses_only_previous_history_and_committed_files(tmp_path
 
 def test_docs_tooling_and_excluded_tests_do_not_create_a_release(tmp_path, histories):
     old, public, previous = histories
-    for path in ('README.md', 'deploy/runbooks/deploy.md', 'deploy/tools/local.py',
-                 'scripts/tests/test_operator.py', 'tests/integration/operations/test_a9_candidate_packet.py'):
+    root = tool.parents[2]
+    timer_test, = (root / 'tests').rglob('test_approved_timer_activation.py')
+    for path in ('README.md', 'deploy/runbooks/deploy.md', 'deploy/tools/approved_timer_activation.py',
+                 timer_test.relative_to(root).as_posix(), 'scripts/tests/test_operator.py',
+                 'tests/integration/operations/test_a9_candidate_packet.py'):
         change(public, path, 'new operator instructions\n')
     sha = commit(public, 'documentation and operator tools')
     output = tmp_path / 'unused.bundle'
