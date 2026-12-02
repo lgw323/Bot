@@ -24,6 +24,11 @@ def _progress(conn: sqlite3.Connection, guild: int, user: int, xp: int = 0, seco
     conn.execute("UPDATE users SET level=? WHERE guild_id=? AND user_id=?", (level, guild, user))
 
 
+def _settle_voice(conn: sqlite3.Connection, guild: int, user: int, duration: float) -> None:
+    if duration >= 60:
+        _progress(conn, guild, user, seconds=int(duration))
+
+
 class SqliteEngagementEvents:
     def __init__(self, database: SqliteDatabase) -> None:
         self._db = database
@@ -38,8 +43,7 @@ class SqliteEngagementEvents:
                 return
             # Persist only already observed segments after crash; never invent offline time.
             for guild, user, duration in conn.execute("SELECT guild_id,user_id,duration FROM v2_engagement_voice"):
-                if duration >= 60:
-                    _progress(conn, guild, user, seconds=int(duration))
+                _settle_voice(conn, guild, user, duration)
             conn.execute("DELETE FROM v2_engagement_voice")
             conn.execute("INSERT INTO v2_engagement_runtime VALUES (1,?) ON CONFLICT(id) DO UPDATE SET epoch=excluded.epoch", (epoch,))
         await self._db.write(request, work)
@@ -98,8 +102,7 @@ class SqliteEngagementEvents:
         if row and row[0] == event.stream and row[2] is not None and not row[3]:
             duration += event.tick - row[4]
         if event.channel_id is None:
-            if duration >= 60:
-                _progress(conn, event.guild_id, event.user_id, seconds=int(duration))
+            _settle_voice(conn, event.guild_id, event.user_id, duration)
             duration = 0.0
         conn.execute("INSERT INTO v2_engagement_voice VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(guild_id,user_id) DO UPDATE SET epoch=excluded.epoch,stream=excluded.stream,sequence=excluded.sequence,channel_id=excluded.channel_id,muted=excluded.muted,tick=excluded.tick,duration=excluded.duration", (
             event.guild_id, event.user_id, event.epoch, event.stream, event.sequence,
@@ -123,8 +126,7 @@ class SqliteEngagementEvents:
                 if (guild, user) not in present:
                     # The replacement snapshot proves absence, not when they left.
                     # Settle only persisted observations, once, without offline time.
-                    if duration >= 60:
-                        _progress(conn, guild, user, seconds=int(duration))
+                    _settle_voice(conn, guild, user, duration)
                     conn.execute("DELETE FROM v2_engagement_voice WHERE guild_id=? AND user_id=?", (guild, user))
             for event in members:
                 # Cross-stream rebasing retains observed duration (even <60s).
@@ -140,8 +142,7 @@ class SqliteEngagementEvents:
             for guild, user, channel, muted, previous, duration, row_stream in conn.execute("SELECT guild_id,user_id,channel_id,muted,tick,duration,stream FROM v2_engagement_voice"):
                 if channel is not None and not muted and not observed_only and (stream is None or row_stream == stream):
                     duration += max(0, tick - previous)
-                if duration >= 60:
-                    _progress(conn, guild, user, seconds=int(duration))
+                _settle_voice(conn, guild, user, duration)
             conn.execute("DELETE FROM v2_engagement_voice")
             conn.execute("DELETE FROM v2_engagement_runtime WHERE id=1")
         await self._db.write(request, work)
