@@ -80,7 +80,10 @@ class Servers:
             raise
 
     def schedule(self) -> None:
-        if self.closed:
+        # A successful completion may already be queued when admission closes,
+        # before stop() gets its turn. Do not turn normal shutdown into a loop
+        # callback failure. There is no await between this check and start().
+        if self.closed or not self.supervisor.snapshot().accepting_work:
             return
         async def tick():
             await asyncio.sleep(1)
@@ -123,12 +126,26 @@ class Gateway:
 
     def __init__(self, bot: Any, token: str) -> None:
         self.bot, self.token = bot, token
+        self.session_ready = False
+
+    async def recovered(self) -> None:
+        self.session_ready = True
+
+    async def disconnected(self) -> None:
+        self.session_ready = False
 
     async def start(self) -> None:
         # login validates the secret, but connect is explicitly awaited by main.
         await self.bot.login(self.token)
+        self.bot.add_listener(self.recovered, "on_ready")
+        self.bot.add_listener(self.recovered, "on_resumed")
+        self.bot.add_listener(self.disconnected, "on_disconnect")
 
     async def stop(self) -> None:
+        self.bot.remove_listener(self.recovered, "on_ready")
+        self.bot.remove_listener(self.recovered, "on_resumed")
+        self.bot.remove_listener(self.disconnected, "on_disconnect")
+        self.session_ready = False
         await self.bot.close()
 
 
@@ -195,7 +212,7 @@ class TelemetryDrain:
         self.schedule()
 
     def schedule(self) -> None:
-        if self.closed:
+        if self.closed or not self.runtime.supervisor.snapshot().accepting_work:
             return
         async def drain():
             await asyncio.sleep(1)

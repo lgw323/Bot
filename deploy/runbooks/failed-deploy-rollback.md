@@ -1,5 +1,12 @@
 # Failed deploy rollback
 
+## Current retained code-only return: 2026-10-18
+
+[Exact identities and five-step rollback procedure](../../docs/rebuild/current/formal-release-closeout-20261018.md#current-deployment-and-code-only-rollback-runbook) govern the completed formal release. Active6ce25d2/bd1ffa and retained8e9018d4/3dac82 are the exact releases. The approved startup fallback selected the retained installed code under the same operation lock, after stopping the pair and excluding writers, without replacing latest DB/WAL/Music; it was not needed or exercised. Both current live/ready observations passed.
+
+For a future requested incident, bind a fresh invocation to current identities/compatibility, stop only Discord/Watch with controlled writers excluded, retain latest files in place, activate the exact retained release with ReleaseStore, restart/observe and restore original timer activity. Protect Supper/Moving/Cloudflare and both release artifacts. The expired formal launcher must not be replayed. The generic `ops deploy --revision` below includes rebuilding/testing/backup/retention and is **not** the approved code-only shortcut. Older data restoration needs its own exact approval; never replay a stale backup merely to return code.
+
+
 Precondition: deployment exited nonzero or the two readiness identities disagree. Freeze further
 updates. Preserve safe audit, activation/rollback metadata, manifests and encrypted backup evidence.
 

@@ -176,7 +176,7 @@ All fresh executions used the default sandbox. From the checkout root:
 
 Fresh receipts are `scratch/import-probe-20261009-01/source-import-independent*`;
 reviewer inventory and static proof are in
-[`scratch/import-probe-independent-20261009-01/`](../../../scratch/import-probe-independent-20261009-01/).
+`scratch/import-probe-independent-20261009-01/` (offline reference: `../../../scratch/import-probe-independent-20261009-01/`).
 Read process JSON, transcript, JUnit and result JSON together: the outer wrapper
 prints child status but can itself exit zero after a failed or timed-out test child.
 

@@ -54,8 +54,8 @@ This file defines audit routing and safety, not an implementation audit verdict.
 - Functional ledger: 30 PASS / 0 UNRESOLVED / 0 FAIL / 0 BLOCKED.
 - E1 encrypted backup, E2 independent restore/reconciliation, E3 handoff and E4 observation: recorded PASS.
 - PHASE 11 NOT STARTED; V1 deletion/legacy cleanup NOT STARTED.
-- Verified against [Phase 10B active-state](phase-10b-active-state.md),
-  [gate ledger](phase-10b-gate-ledger.md) and [current-plan](current-plan.md).
+- Verified against Phase 10B active-state (offline reference: `phase-10b-active-state.md`),
+  gate ledger (offline reference: `phase-10b-gate-ledger.md`) and [current-plan](current-plan.md).
 - These are latest completed E4/F documentary claims, not a new host observation.
 - Live DB writes make historical byte hashes unsuitable as a frozen current recovery identity.
 - No material contradiction in the requested production identity/completion boundary was found during S0 routing.
@@ -161,8 +161,8 @@ E1 backup, E2 independent restore, E3 production handoff, E4 final observation a
 Read the [parent report](../phases/phase-10/phase-10-report.md) for 10A/parent criteria,
 P1/P2 for exact-release completion and gates, and only relevant sections of the
 [full-sweep historical report](../phase-10-full-sweep-report.md) for detailed evidence.
-E1–E4 safe receipts: [E1](phase-10b-e1-evidence.json), [E2](phase-10b-e2-evidence.json),
-[E3](phase-10b-e3-evidence.json), [E4](phase-10b-e4-evidence.json).
+E1–E4 safe receipts: E1 (offline reference: `phase-10b-e1-evidence.json`), E2 (offline reference: `phase-10b-e2-evidence.json`),
+E3 (offline reference: `phase-10b-e3-evidence.json`), E4 (offline reference: `phase-10b-e4-evidence.json`).
 Do not rerun the 30 functional gates merely to audit the documents.
 Use completed evidence unless a contradiction requires targeted verification within authorized safety bounds.
 Gate23/26's approved refresh acceptance revision is distinct from a runtime fix/new test;
@@ -190,7 +190,7 @@ Deletion/cleanup is never a side effect of audit preparation or an audit PASS.
 
 ## K. Latest audit result — A2 (2026-09-20)
 
-- **A2 / PHASE 2: FAIL.** [Independent A2 report](../final-audit/a2-phase-2-report.md).
+- **A2 / PHASE 2: FAIL.** Independent A2 report (offline reference: `../final-audit/a2-phase-2-report.md`).
 - MATERIAL **A2-M1:** supervisor cancellation/reaping has no final time bound; retained
   executor work keeps shutdown waiting before degraded reporting/resource close.
   MATERIAL **A2-M2:** required=False startup failure rolls back mandatory resources.
@@ -209,7 +209,7 @@ Deletion/cleanup is never a side effect of audit preparation or an audit PASS.
 ## L. A2R investigation — stopped before implementation (2026-09-20)
 
 - **A2R NOT COMPLETE; A2 remains FAIL. M1/M2 are not remediated.**
-  [Investigation and synthetic evidence](../final-audit/a2-phase-2-report.md#10-a2r-investigation--stopped-before-implementation-2026-09-20).
+  Investigation and synthetic evidence (offline reference: `../final-audit/a2-phase-2-report.md#10-a2r-investigation--stopped-before-implementation-2026-09-20`).
 - M1 extends beyond supervisor gather: cooperative resource cleanup, asyncio.run final
   cancellation and interpreter worker-thread joins can also wait indefinitely. Two isolated
   child probes reproduced the latter waits; both were killed/reaped by their test harness.
@@ -225,7 +225,7 @@ Deletion/cleanup is never a side effect of audit preparation or an audit PASS.
 ## M. A2R1 design complete (2026-09-20)
 
 - **A2R1 COMPLETE — design only; remediation size MEDIUM.**
-  [Termination ownership design](../final-audit/a2-phase-2-report.md#11-a2r1-termination-ownership-design-2026-09-20).
+  Termination ownership design (offline reference: `../final-audit/a2-phase-2-report.md#11-a2r1-termination-ownership-design-2026-09-20`).
 - Selected model: bounded application/loop cleanup with retained task/future/resource
   ownership; independent launcher guardian for worker termination; existing systemd cgroup
   policy for service-tree escalation. No wholesale worker-isolation rewrite is needed.
@@ -249,7 +249,7 @@ Then A2R3 for M2, then independent A2V. Do not start them, A3, Integrated Audit 
 ## N. A2R2 prerequisite check — implementation not started (2026-09-20)
 
 - **A2R2 NOT COMPLETE; A2 remains FAIL; M1/M2 remain UNRESOLVED.**
-  [A2R2 prerequisite evidence](../final-audit/a2-phase-2-report.md#12-a2r2-bounded-termination-implementation--prerequisite-blocked-2026-09-20).
+  A2R2 prerequisite evidence (offline reference: `../final-audit/a2-phase-2-report.md#12-a2r2-bounded-termination-implementation--prerequisite-blocked-2026-09-20`).
 - A2R1 explicitly requires stopping if safe Linux containment proof is unavailable.
   Local WSL lists only `docker-desktop`; its inspection found no Python/systemd tools,
   and the Docker engine pipe was unavailable. No isolated Linux/systemd proof was run.
@@ -264,7 +264,7 @@ Do not start A2R3, A2V, A3, Integrated Audit or Phase 11.
 
 ## O. A2R2-E existing Ubuntu environment — READY (2026-09-22)
 
-- [Environment evidence](../final-audit/a2-phase-2-report.md#13-a2r2-e-existing-ubuntu-wsl-verification-environment):
+- Environment evidence (offline reference: `../final-audit/a2-phase-2-report.md#13-a2r2-e-existing-ubuntu-wsl-verification-environment`):
   existing Ubuntu WSL2, Ubuntu 26.04.1 x86_64, PID 1 systemd, manager running,
   cgroup v2. Native ext4 workspace `/home/dlrjsdn/discordbot-a2-linux-verify`.
 - Workspace `.venv` uses CPython 3.12.14; system Python unchanged. Minimal isolated
@@ -289,7 +289,7 @@ unless materially changed. No A2R3, A2V, A3, Integrated Audit or Phase 11 starte
 
 - **A2-M1 REMEDIATED — independent A2V still required; A2-M2 unresolved.**
   **A2 ledger remains FAIL.** A0/A1 PASS; A3–A10 NOT_AUDITED.
-  [Implementation/evidence](../final-audit/a2-phase-2-report.md#14-a2r2--bounded-termination-implementation).
+  Implementation/evidence (offline reference: `../final-audit/a2-phase-2-report.md#14-a2r2--bounded-termination-implementation`).
 - Real entrypoint now selects a synchronous Linux guardian and private inherited-channel
   worker. Common bounded application/loop cleanup retains outstanding ownership;
   guardian group escalation/reap and systemd cgroup cleanup enforce the approved
@@ -330,7 +330,7 @@ status in section P, which is retained as historical evidence.
 - Production unchanged: `8e9018d4b8061cde6006eee47fa4103522f77718` /
   `r-8e9018d4b8061cde-3dac82a792fad576`. No credentials/data/deploy/push/history rewrite.
   Final synthetic process/unit queries empty; unrelated workspace changes preserved.
-- Evidence: [A2R3 report](../final-audit/a2-phase-2-report.md#15-a2r3--optional--mandatory-resource-start-semantics).
+- Evidence: A2R3 report (offline reference: `../final-audit/a2-phase-2-report.md#15-a2r3--optional--mandatory-resource-start-semantics`).
 
 **NEXT SESSION: FINAL AUDIT A2V — PHASE 2 INDEPENDENT RE-AUDIT.**
 Do not start A2V, A3, Integrated Audit or Phase 11 here.
@@ -356,7 +356,7 @@ report/active-state/ledger remain updated workspace authority. Runtime SHA is un
   `63008928216dd0831114cc045b4a7348477b4980`. No source change/deployment.
 - Production unchanged: `8e9018d4b8061cde6006eee47fa4103522f77718` /
   `r-8e9018d4b8061cde-3dac82a792fad576`. No credentials/data/production access.
-- [Evidence and targeted scope](../final-audit/a2-phase-2-report.md#16-a2v--independent-re-audit--closure).
+- Evidence and targeted scope (offline reference: `../final-audit/a2-phase-2-report.md#16-a2v--independent-re-audit--closure`).
 
 **NEXT SESSION: FINAL AUDIT A2R4 — TARGETED REMEDIATION.** Not started; do not start A3.
 
@@ -374,7 +374,7 @@ report/active-state/ledger remain updated workspace authority. Runtime SHA is un
   failure. Broad suite not repeated; historical 1,037/2/25 retained, Deno/A2-N1 unchanged.
 - Production unchanged: `8e9018d4b8061cde6006eee47fa4103522f77718` /
   `r-8e9018d4b8061cde-3dac82a792fad576`. No deployment, credentials/data, push or rewrite.
-- [Implementation/evidence](../final-audit/a2-phase-2-report.md#17-a2r4--nested-cleanup-ownership-propagation).
+- Implementation/evidence (offline reference: `../final-audit/a2-phase-2-report.md#17-a2r4--nested-cleanup-ownership-propagation`).
 
 **NEXT SESSION: FINAL AUDIT A2V2 — PHASE 2 FINAL INDEPENDENT RE-AUDIT.** Not started.
 
@@ -398,7 +398,7 @@ Final tested runtime remains `dab8e5b9a29e8edd83f90e184851c3e97cafe740`.
   one unresolved MATERIAL M1-R. Synthetic tasks/processes and transient units released.
 - Production untouched, recorded source `8e9018d4b8061cde6006eee47fa4103522f77718` /
   pin `r-8e9018d4b8061cde-3dac82a792fad576`; no SSH or deployment. Audit docs only.
-- [Independent evidence](../final-audit/a2-phase-2-report.md#18-a2v2--final-independent-re-audit--closure).
+- Independent evidence (offline reference: `../final-audit/a2-phase-2-report.md#18-a2v2--final-independent-re-audit--closure`).
 
 **NEXT SESSION: FINAL AUDIT A2R5 — TARGETED REMEDIATION.** Not started. Do not start A3.
 
@@ -417,7 +417,7 @@ Final tested runtime remains `dab8e5b9a29e8edd83f90e184851c3e97cafe740`.
   17 deselected, including actual Music controller resistance; synthetic process/unit cleanup verified.
 - Production untouched: source `8e9018d4b8061cde6006eee47fa4103522f77718`,
   pin `r-8e9018d4b8061cde-3dac82a792fad576`. No deployment or production access.
-- [Implementation and evidence](../final-audit/a2-phase-2-report.md#19-a2r5--targeted-music-nested-cleanup-remediation).
+- Implementation and evidence (offline reference: `../final-audit/a2-phase-2-report.md#19-a2r5--targeted-music-nested-cleanup-remediation`).
 
 **NEXT SESSION: FINAL AUDIT A2V3 — PHASE 2 INDEPENDENT RE-AUDIT.** Not started. Do not start A3.
 
@@ -445,7 +445,7 @@ A0/A1 remain PASS; A3–A10 remain NOT_AUDITED.
 - Only three audit documents changed. Runtime/tests, dependencies and production untouched;
   recorded source `8e9018d4b8061cde6006eee47fa4103522f77718`, pin
   `r-8e9018d4b8061cde-3dac82a792fad576`. No SSH, deployment, commit or push.
-- [Detailed independent evidence](../final-audit/a2-phase-2-report.md#20-a2v3--final-independent-re-audit).
+- Detailed independent evidence (offline reference: `../final-audit/a2-phase-2-report.md#20-a2v3--final-independent-re-audit`).
 
 **NEXT SESSION: FINAL AUDIT A3 — PHASE 3**
 Do not start it here. Integrated Audit, Phase 11 and V1 cleanup remain unstarted.

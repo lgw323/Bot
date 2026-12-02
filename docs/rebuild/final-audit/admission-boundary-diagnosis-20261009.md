@@ -16,7 +16,7 @@ gate. Original A9/A10 BLOCKED, all 23 operational obligations and deferred clean
 remain unchanged. Pi remains offline; no Pi/SSH/network/API, real data/credential
 access, installation, service, commit/push/reset or inherited-file deletion.
 
-Receipts: [`scratch/admission-boundary-diagnosis-20261009-01/`](../../../scratch/admission-boundary-diagnosis-20261009-01/).
+Receipts: `scratch/admission-boundary-diagnosis-20261009-01/` (offline reference: `../../../scratch/admission-boundary-diagnosis-20261009-01/`).
 The prior 374-file `green.zip` was reused unchanged, extracted into a new OS-temp
 directory outside the repository. Its SHA-256 remains
 `169fd3089d7e3bef00cbe19929bcee5a8f6f88e8c928ffb86e8bb081e5ee23eb`;

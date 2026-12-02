@@ -15,8 +15,8 @@ The supervisor's current assignment authorizes ONLY
 measurement-tool regressions, rather than installed-runtime admission modules.
 This implements the distinction already in C13 deployment contract lines 60-61
 and `LocalDeployment.test`: approved installed subset and mandatory full source
-development/commit gate. Earlier [freeze](candidate-freeze-evidence-20261009.md)
-and [support-boundary diagnosis](packaging-support-boundary-20261009.md) remain
+development/commit gate. Earlier freeze (offline reference: `candidate-freeze-evidence-20261009.md`)
+and support-boundary diagnosis (offline reference: `packaging-support-boundary-20261009.md`) remain
 unaltered historical evidence. Current authority, AGENTS and both reports were read.
 
 Changed files (exact before/after SHA-256 values are in `preservation.json`):
@@ -42,7 +42,7 @@ there is no `tests/integration/operations/conftest.py` file in this snapshot.
 ## Fresh results and explicit stop
 
 All receipts are under
-[`scratch/admission-selection-20261009-01/`](../../../scratch/admission-selection-20261009-01/).
+`scratch/admission-selection-20261009-01/` (offline reference: `../../../scratch/admission-selection-20261009-01/`).
 Commands, transcripts, JUnit XML, import origins and byte hashes are retained.
 Collection is never counted as behavioral PASS.
 

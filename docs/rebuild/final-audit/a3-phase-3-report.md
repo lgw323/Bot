@@ -33,7 +33,7 @@ Authority reviewed through S0's Phase 3 mapping, using relevant sections only:
 | NORMATIVE | B11 data/security/acceptance; B12 FR-001/006/009/020/025/031–032/045–047/050; B13 storage-related reliability, bounds, isolation, privacy and testability; B14 layers/storage/fail-closed ownership; B15 DB lanes and cancellation; B16 transaction/error policy; B17 DB telemetry/health/privacy; B18 persistence/credential boundaries; B19 repository/data failure strategy; B20 Phase 3 and migration/rollback gates; B21 dependency/public-contract rules |
 | Accepted normative decisions in living documents | D22 Q-B01–04/Q-B07 and Phase 3 evidence limits; D23 ADR-002/010/013/014/017/018, plus storage-specific ADR-019/021/022/023 changes |
 | Supplemental NORMATIVE | S1 product-spec §§4–5 (V1 context distinguished from V2); C3 platform ownership/termination contract; C4 [data compatibility contract](../phases/phase-03/data-compatibility-contract.md) |
-| HISTORICAL, not independent proof | [Canonical Phase 3 report](../phases/phase-03/phase-3-report.md); C5 [actual-copy rehearsal](../phases/phase-03/migration-rehearsal.md); T's Phase 3 overlay; completed [E1](../current/phase-10b-e1-evidence.json)/[E2](../current/phase-10b-e2-evidence.json) recovery receipts |
+| HISTORICAL, not independent proof | [Canonical Phase 3 report](../phases/phase-03/phase-3-report.md); C5 [actual-copy rehearsal](../phases/phase-03/migration-rehearsal.md); T's Phase 3 overlay; completed E1 (offline reference: `../current/phase-10b-e1-evidence.json`)/E2 (offline reference: `../current/phase-10b-e2-evidence.json`) recovery receipts |
 
 Permanent requirements: preserve legacy keys/values and user-global favorites;
 keep guild predicates; preserve fractional seconds, nullable legacy pairs and

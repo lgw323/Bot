@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-28 - Discord Gateway recovery
+
+- Distinguish an isolated, brief session resume from repeated disconnects, a new session, delayed recovery and SDK failure signals. Record the observed transitions in the journal and retain operator notices for degraded cases.
+- Mark the Discord service unready during a disconnected session. Restore readiness only after READY or RESUMED and the existing feature and health checks succeed.
+
+## 2026-11-20 - Music requests, log panel placement and reviewed releases
+
+- Music requests extract the URL, title, duration, uploader and thumbnail from each result. Large format lists no longer exhaust the lookup output allowance for ordinary videos and playlists.
+- After delivering new bot logs, the operations panel posts one fresh card below them. Older cards link to the current channel and their successor. Quiet channels receive in-place status refreshes.
+- The panel covers six running services and the backup, update and manual-request timers. It reports readiness for the two services that expose it and systemd evidence for the others.
+- Bring the deployed recovery and operator controls into the public source tree. A reviewed merge can be compared to the currently approved release and promoted locally using the existing ARM64 wheels. See the [Pi operations guide](docs/operations.md#승인한-코드-배포).
+
 ## 2026-10-28 - Request recovery, cleanup and diagnostic delivery
 
 - Return one safe response for unexpected music URL processing failures. Permit
@@ -28,6 +40,21 @@
   music connection failure cause remain unconfirmed. No deployment is included.
 - Contain notification formatting/enqueue errors so they cannot mask an original
   music command failure. Count dropped notices without printing the private record.
+
+## 2026-11-20 - 운영 릴리스 승인 기반 타이머 설정
+
+- 자동 업데이트가 관리자가 승인한 로컬 Git 번들을 사용하도록 설치 절차를 추가했습니다.
+- 첫 업데이트가 운영 버전을 유지했는지 확인한 뒤 두 타이머를 활성화합니다. 수동 요청이
+  없는 동안에는 매분 릴리스 검증을 반복하지 않습니다.
+- 운영 Pi에서 첫 업데이트 결과 `ok/unchanged`, Discord·Watch의 실행 식별자 유지,
+  두 타이머의 `active/waiting`과 부팅 시 자동 시작을 확인했습니다.
+
+## 2026-11-10 - Watch Together family favicon
+
+- Add a self-contained SVG favicon with a light play symbol and a teal accent on
+  a charcoal square, matching the existing personal-service icon family.
+- Preserve player behavior and the existing CSP; no new asset route or external
+  request is required. Production deployment and independent health checks completed on 2026-11-10.
 
 ## 2026-10-27 - Local cutover tests and guarded source runner
 

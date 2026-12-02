@@ -43,7 +43,14 @@ class VoiceGateway:
             return
         try:
             packet = json.loads(payload)
-            if packet.get("op") != 0:
+            opcode = packet.get("op")
+            if type(opcode) is int and (opcode == 7 or (opcode == 9 and type(packet.get("d")) is bool)):
+                fields = {"gateway_opcode": opcode}
+                if opcode == 9:
+                    fields["resume_permitted"] = packet["d"]
+                logger.info("discord.gateway_control_observed", extra={"fields": fields})
+                return
+            if opcode != 0:
                 return
             kind, data, sequence = packet.get("t"), packet.get("d"), packet.get("s")
             if kind == "READY":

@@ -136,7 +136,7 @@ matched current bytes before this review's routing insertions. Earlier patches,
 reports, archives and failed/incomplete receipts are preserved.
 
 New evidence lives in
-[`scratch/admission-independent-20261009-01/`](../../../scratch/admission-independent-20261009-01/):
+`scratch/admission-independent-20261009-01/` (offline reference: `../../../scratch/admission-independent-20261009-01/`):
 `entry.json`, `static.json`, `partition.json`, `negative-result.json`, exact command,
 phase, process, source-manifest and collection receipts, transcripts, available XML,
 `approval-rejection.json`, final preservation record and review-only patch.

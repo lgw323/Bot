@@ -25,9 +25,9 @@ Reviewed dirty tree: branch `codex/rebuild-v2`, HEAD
   require subsequent audits/remediations and their evidence routing. They separate
   the 24 original authorities from supplemental reports; neither later completion
   nor copied exports can supersede governing contracts by themselves.
-- [Original A2-N1, section 7](a2-phase-2-report.md) calls A1/A2 legitimate and
+- Original A2-N1, section 7 (offline reference: `a2-phase-2-report.md`) calls A1/A2 legitimate and
   requests a bounded canonical inventory while retaining partition/link checks.
-  [Phase 11 L04/L09](phase-11-inventory-plan-20261009.md) requires retaining tests
+  Phase 11 L04/L09 (offline reference: `phase-11-inventory-plan-20261009.md`) requires retaining tests
   and audit history. Deleting reports or merely dropping the failing test would
   violate that contract. Required authority roots plus canonical audit reachability
   are a faithful structural correction; no permanent A0-only quota remains justified.
@@ -147,7 +147,7 @@ cached `git diff --check` pass (existing Git CRLF advisory messages are not fail
 
 Only this report and compact additive notices in the three audit routing files are
 repository deliverables; reviewer scripts/receipts are retained in
-[the new scratch directory](../../../scratch/a2-n1-independent-20261009-01/).
+the new scratch directory (offline reference: `../../../scratch/a2-n1-independent-20261009-01/`).
 No implementation/test fix, runner change, archive change, installed-selection change,
 fetch, network/Pi/production/credential access, installation, commit/push, deployment
 or sandbox escalation was performed. Rollback scope is this report and the three

@@ -62,7 +62,7 @@ The extra unit is the split; the original 126 measurement cases are unchanged.
 
 All commands, JUnit XML, node IDs, phase outcomes, runner snapshots, archive/import
 hashes and before bytes are in
-[`scratch/admission-remediation-20261009-01/`](../../../scratch/admission-remediation-20261009-01/).
+`scratch/admission-remediation-20261009-01/` (offline reference: `../../../scratch/admission-remediation-20261009-01/`).
 These are test materials, not a frozen or deployable release. `final-artifact.json`
 binds the new extracted app outside the checkout. No original app/docs/scripts/Git
 fallback is permitted; only the existing cached Python dependencies and task-owned
