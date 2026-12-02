@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-02 - 세션 정리와 설치본 검증
+
+- 고급 요약 모달 전송 중 종료나 교체가 겹쳐도 원래 취소와 전송 오류를 처리하고, 각 모달을 한 번만 정리합니다.
+- Watch 세션의 WebSocket 메시지 처리와 만료 판정을 정리했습니다. 음악 검색 대기 요청 거절, 음성 참여 시간 정산, Discord 로그 리스너 해제는 각각 한 곳에서 처리합니다.
+- 운영자용 타이머 설정 테스트를 전체 소스 검증에서 실행합니다. Pi 설치본 검증이 번들에 없는 운영 도구를 불러와 중단되던 문제를 수정했습니다.
+
 ## 2026-11-28 - Discord Gateway recovery
 
 - Distinguish an isolated, brief session resume from repeated disconnects, a new session, delayed recovery and SDK failure signals. Record the observed transitions in the journal and retain operator notices for degraded cases.
