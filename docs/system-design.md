@@ -1,9 +1,11 @@
-# 시스템 설계와 기능 흐름
+# V1 시스템 설계와 기능 흐름
 
-이 문서는 현재 코드가 실제로 어떻게 동작하는지를 설명하는 현행 시스템 지도입니다.
-사용자에게 보장할 동작은 `product-spec.md`, Raspberry Pi 운영 절차는
-`operations.md`를 기준으로 하며, 이 문서는 구성요소 사이의 호출·상태·데이터
-흐름을 설명합니다.
+아래 그림과 시작 순서는 V1 시절 음악·요약·참여·동시 시청 기능이 한 프로세스에서 동작하던 구조를 기록합니다.
+
+현재 V2에서는 `discord-bot`이 Discord 연결과 명령을, `watch-web`이 브라우저 연결과 시청방 상태를 담당합니다.
+두 서비스는 각자의 준비 상태를 보고하고, Discord에서 요청한 시청방 작업은 인증된 로컬 HTTP 연결로 전달합니다.
+실행 경로는 [Discord 서비스 구성](../src/discordbot/composition/production_discord.py)과 [Watch 서비스 구성](../src/discordbot/composition/production_watch.py)에서 확인할 수 있습니다.
+기능별 보장 동작은 [제품 명세](product-spec.md), Pi 배포·복구 절차는 [운영 가이드](operations.md)를 따릅니다.
 
 ## 1. 전체 구조
 

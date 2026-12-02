@@ -108,7 +108,7 @@ python -m pytest tests/ -W error::RuntimeWarning -W error::pytest.PytestUnraisab
 | --- | --- |
 | `README.md` | 기능 개요와 로컬 시작 방법 |
 | `docs/product-spec.md` | 제품 의도, 유지해야 할 동작과 알려진 위험 |
-| `docs/system-design.md` | 전체 기능의 유즈케이스, 구성요소와 실행 흐름 |
+| `docs/system-design.md` | V1 기능 흐름과 현재 V2 서비스 구성 안내 |
 | `docs/music-engine-rebuild-plan.md` | 음악 403 분석과 안전한 재생 엔진 교체 계획 |
 | `docs/rebuild/README.md` | V2 요구사항, ADR, 단계별 구현·검증 보고서 |
 | `docs/operations.md` | Raspberry Pi 설치·운영·복구 절차 |
