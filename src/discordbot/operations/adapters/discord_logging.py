@@ -22,6 +22,7 @@ from discordbot.storage.adapters.probe_diagnostics import safe_probe_fields
 from discordbot.platform.errors import AppError, ErrorCode
 from discordbot.platform.tasks import CancellationBehavior, TaskSpec
 from discordbot.operations.adapters.gateway_observations import GatewayObservations
+from discordbot.operations.adapters.gateway_sdk_diagnostics import GatewaySDKDiagnostics
 from discordbot.operations.adapters.operation_notifications import (
     OperationNotifications, operation_key, result_content, startup_content,
 )
@@ -320,6 +321,11 @@ class DiscordLogging:
         self.release = release
         self.disconnected_at: float | None = None
         self.disconnect_observed = False
+        self.gateway_sdk = GatewaySDKDiagnostics()
+        self.gateway_failure: str | None = None
+        self.disconnect_callbacks = 0
+        self.last_recovery_at: float | None = None
+        self.delay_reported = False
         self.connection_observations = GatewayObservations()
         self.connection_observation_failures = 0
         self.reconnects = self.uncertain = self.suppressed = self.storage_failures = self.retries = 0
@@ -388,16 +394,28 @@ class DiscordLogging:
             self.next_operation_poll = self.clock.monotonic() + 60
 
     def _observe_connection(self, event: str, *, end: object = None,
-                            callback: str = 'ready', enqueued: bool = False) -> None:
+                            callback: str = 'ready', enqueued: bool = False, classification: str = 'unknown',
+                            close_code: int | None = None) -> None:
         """Optional safe metadata cannot interrupt Gateway callbacks or notify Discord."""
         try:
             try:
                 latency = getattr(self.bot, 'latency', None)
             except Exception:
                 latency = None
-            fields = (self.connection_observations.disconnected(latency) if event == 'disconnect'
-                      else self.connection_observations.recovered(
-                          self.disconnected_at, end, callback, enqueued, latency))
+            if event == 'disconnect':
+                fields = self.connection_observations.disconnected(latency)
+            elif event == 'recovered':
+                fields = self.connection_observations.recovered(
+                    self.disconnected_at, end, callback, enqueued, latency)
+                fields['recovery_class'] = classification
+            else:
+                fields = {'event': 'discord.gateway_disconnect_retry_observed',
+                          'before_initial_ready': not self.announced,
+                          'sdk_callback': 'disconnect'}
+            if event != 'recovered':
+                fields['observed_socket_close_code'] = close_code
+            fields['disconnect_callback_count'] = self.disconnect_callbacks
+            fields['sdk_failure_signal'] = self.gateway_failure
             logger.info(fields['event'], extra={'fields': fields})
         except Exception:
             self.connection_observation_failures += 1
@@ -406,30 +424,98 @@ class DiscordLogging:
         if self.closed:
             return
         if not self.announced:
-            await self.poll_operations()
             self.announced = True
+            self.gateway_sdk.take_failure()
+            await self.poll_operations()
+            if self.closed:
+                return
             row = self.operations.current if self.operations is not None else None
             text, card = startup_content(self.release, row, self._now())
             self.enqueue(Notice('🚀 봇 Discord 연결 확인',
                 text, 0x3498DB, card=card, dedup_key='lifecycle:first-connection'), priority=True)
-        elif self.disconnect_observed or self.disconnected_at is not None:
+            return
+        if self.disconnect_observed or self.disconnected_at is not None:
             end = self._connection_tick()
             elapsed = connection_interval(self.disconnected_at, end)
             self.reconnects += 1
-            enqueued = self.enqueue(Notice('🟢 Discord 연결 회복',
-                'Discord 연결이 회복되었습니다. 전체 서비스 준비 상태는 별도 확인이 필요합니다.',
-                0x2ECC71, dedup_key='lifecycle:reconnected',
-                card=CardMetadata((('관측된 연결 이벤트 간격', elapsed), ('중단 원인', '확인되지 않음'),
-                    ('측정 범위', 'SDK의 중단·복구 이벤트 사이 관측값이며, 실제 통신 장애 전체 시간이 아닙니다.')))), priority=True)
-            self._observe_connection('recovered', end=end, callback=recovery_event, enqueued=enqueued)
+            repeated = (end is not None and self.last_recovery_at is not None
+                        and 0 <= end - self.last_recovery_at < 60)
+            brief_resume = (recovery_event == 'resumed' and end is not None
+                            and self.disconnected_at is not None and 0 <= end - self.disconnected_at <= 2)
+            self.gateway_failure = self.gateway_sdk.take_failure() or self.gateway_failure
+            routine = brief_resume and not repeated and self.disconnect_callbacks == 1 and not self.gateway_failure
+            classification = 'resume' if recovery_event == 'resumed' else 'session_reestablished'
+            if routine:
+                classification = 'isolated_brief_resume'
+            elif repeated or self.disconnect_callbacks > 1:
+                classification = 'repeated_reconnect'
+            enqueued = False
+            if self.delay_reported:
+                # A queued "still waiting" message would be stale after recovery.
+                with self.lock:
+                    for item in self.queue:
+                        if item.dedup_key == 'lifecycle:recovery-pending':
+                            self.queue.remove(item)
+                            break
+            if not routine:
+                enqueued = self.enqueue(Notice('🟢 Discord 연결 회복',
+                    'Discord 연결이 회복되었습니다. 전체 서비스 준비 상태는 별도 확인이 필요합니다.',
+                    0x2ECC71, dedup_key='lifecycle:reconnected',
+                    card=CardMetadata((('관측된 연결 이벤트 간격', elapsed), ('중단 원인', '확인되지 않음'),
+                        ('측정 범위', 'SDK의 중단·복구 이벤트 사이 관측값이며, 실제 통신 장애 전체 시간이 아닙니다.')))), priority=True)
+            self._observe_connection('recovered', end=end, callback=recovery_event, enqueued=enqueued,
+                                     classification=classification)
+            self.last_recovery_at = end
         self.disconnected_at = None
         self.disconnect_observed = False
 
+    def _observed_close_code(self) -> int | None:
+        # The callback can run after discord.py has already installed the replacement socket.
+        try:
+            socket = self.bot.ws.socket
+            code = socket.close_code if socket.closed is True else None
+            if isinstance(code, int) and not isinstance(code, bool):
+                value = int.__int__(code)
+                if 1000 <= value <= 4999:
+                    return value
+        except Exception:
+            pass  # Optional socket metadata cannot break reconnection.
+        return None
+
     async def disconnected(self) -> None:
-        if not self.closed and self.announced and not self.disconnect_observed:
+        if self.closed:
+            return
+        code = self._observed_close_code()
+        signal = self.gateway_sdk.take_failure()
+        if not signal and code in {1002, 1003, 1006, 1007, 1008, 1009, 1011, 4001, 4002, 4003,
+                                   4004, 4005, 4007, 4008, 4009, 4010, 4011, 4012, 4013, 4014}:
+            signal = 'gateway_close'
+        if not self.announced or self.disconnect_observed:
+            self.disconnect_callbacks += 1
+            self.gateway_failure = signal or self.gateway_failure
+            self._observe_connection('retry', close_code=code)
+        else:
+            self.gateway_failure = signal
+            self.disconnect_callbacks = 1
+            self.delay_reported = False
             self.disconnected_at = self._connection_tick()
             self.disconnect_observed = True
-            self._observe_connection('disconnect')
+            self._observe_connection('disconnect', close_code=code)
+
+    def _check_recovery_delay(self) -> None:
+        if not self.disconnect_observed or self.delay_reported or self.disconnected_at is None:
+            return
+        now = self._connection_tick()
+        if now is not None and now - self.disconnected_at >= 60:
+            self.delay_reported = True
+            self.enqueue(Notice('🟠 Discord 연결 복구 대기',
+                '연결 중단 이벤트 이후 60초 동안 Discord 세션 복구 이벤트가 관측되지 않았습니다.',
+                0xE67E22, dedup_key='lifecycle:recovery-pending', follow_panel=False), priority=True)
+            logger.warning('discord.gateway_recovery_pending', extra={'fields': {
+                'event': 'discord.gateway_recovery_pending',
+                'connection_sequence': self.connection_observations.disconnects,
+                'disconnect_callback_count': self.disconnect_callbacks,
+            }})
 
     async def resumed(self) -> None:
         await self.ready(recovery_event='resumed')  # Shared state prevents resumed+ready double announcements.
@@ -439,6 +525,7 @@ class DiscordLogging:
             return
         self.started = True
         self.closed = False
+        self.gateway_sdk.install()
         logging.getLogger().addHandler(self.handler)
         self.bot.add_listener(self.ready, 'on_ready')
         self.bot.add_listener(self.disconnected, 'on_disconnect')
@@ -450,6 +537,7 @@ class DiscordLogging:
             return
         async def sample() -> None:
             await asyncio.sleep(1)
+            self._check_recovery_delay()
             await self.poll_operations()
             await self.deliver_one()
         try:
@@ -469,6 +557,7 @@ class DiscordLogging:
 
     def disable(self) -> None:
         self.closed = True
+        self.gateway_sdk.remove()
         logging.getLogger().removeHandler(self.handler)
         self.bot.remove_listener(self.ready, 'on_ready')
         self.bot.remove_listener(self.disconnected, 'on_disconnect')
@@ -600,6 +689,7 @@ class DiscordLogging:
 
     async def stop(self) -> None:
         self.closed = True
+        self.gateway_sdk.remove()
         logging.getLogger().removeHandler(self.handler)
         self.bot.remove_listener(self.ready, 'on_ready')
         self.bot.remove_listener(self.disconnected, 'on_disconnect')

@@ -34,6 +34,7 @@ class DiscordFeatures:
     def __init__(self, config, settings, database, clock):
         self.config, self.settings, self.database, self.clock = config, settings, database, clock
         self.bot = create_engagement_bot()
+        self.gateway = None
         self.runtime = None
         self.started = []
         self.music = self.deferred = self.summary = None
@@ -72,7 +73,8 @@ class DiscordFeatures:
                     watch_port=s.watch_health_port, now=self.clock.now))
             self.logs.on_delivered = self.operations.notice_delivered
             self.logs.panel_link_provider = self.operations.verified_link
-        resources = (engagement, self.summary, watch, Gateway(self.bot, s.secrets.discord_token), self.deferred)
+        self.gateway = Gateway(self.bot, s.secrets.discord_token)
+        resources = (engagement, self.summary, watch, self.gateway, self.deferred)
         optional = tuple(resource for resource in (self.logs, self.operations) if resource is not None)
         for resource in (*resources, *optional):
             self.started.append(resource)
@@ -92,7 +94,8 @@ class DiscordFeatures:
                 raise
 
     def ready(self):
-        return bool(self.bot.is_ready() and self.deferred and self.deferred.started
+        return bool(self.gateway and self.gateway.session_ready and self.bot.is_ready()
+                    and self.deferred and self.deferred.started
                     and not self.deferred.failed and not self.music.failed_restore
                     and not any(actor.smoke_failed for actor in self.music.actors.values()))
 

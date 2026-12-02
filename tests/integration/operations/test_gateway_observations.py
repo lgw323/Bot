@@ -1,4 +1,5 @@
 """Synthetic callback/counter checks; no loop, socket, Discord send or real data."""
+import asyncio
 import json
 import logging
 from types import SimpleNamespace
@@ -40,23 +41,23 @@ def recovery(sink, clock, begin, end):
     complete_inline(sink.ready())
 
 
-def test_frequent_short_recovery_is_measured_without_changing_sixty_second_policy(caplog):
+def test_short_resumes_are_recorded_and_a_burst_still_alerts(caplog):
     sink, clock = owner()
     caplog.set_level(logging.INFO)
     for begin in (0.0, 10.0, 61.0):
         recovery(sink, clock, begin, begin + 0.2)
     gauges = sink.gauges()
-    assert sink.reconnects == 3 and len(sink.queue) == 2
+    assert sink.reconnects == 3 and len(sink.queue) == 1
     assert gauges['discord_log_disconnect_events_total'] == 3
     assert gauges['discord_log_recovery_under_one_second_total'] == 3
-    assert gauges['discord_log_recovery_notices_enqueued_total'] == 2
-    assert gauges['discord_log_recovery_notices_not_enqueued_total'] == 1
+    assert gauges['discord_log_recovery_notices_enqueued_total'] == 1
+    assert gauges['discord_log_recovery_notices_not_enqueued_total'] == 2
     assert sink.suppressed == 1
     assert gauges['discord_log_last_heartbeat_latency_seconds'] == .125
     observed = [row for row in caplog.records if row.msg == 'discord.gateway_recovery_observed']
     assert len(observed) == 3
     assert [row.fields['connection_sequence'] for row in observed] == [1, 2, 3]
-    assert [row.fields['recovery_notice_enqueued'] for row in observed] == [True, False, True]
+    assert [row.fields['recovery_notice_enqueued'] for row in observed] == [False, True, False]
     assert all(row.fields['sdk_callback'] == 'resumed' for row in observed)
     assert all(notice(row) is None for row in caplog.records)
     for item in sink.queue:
@@ -142,7 +143,7 @@ def test_optional_observation_failure_cannot_break_recovery(monkeypatch):
     sink, clock = owner()
     monkeypatch.setattr('discordbot.operations.adapters.discord_logging.logger.info',
                         Mock(side_effect=RuntimeError('PRIVATE log sink failure')))
-    recovery(sink, clock, 10, 10.2)
+    recovery(sink, clock, 10, 13)
     assert sink.reconnects == 1 and len(sink.queue) == 1
     assert sink.disconnected_at is None and sink.disconnect_observed is False
     assert sink.connection_observation_failures == 2
@@ -156,7 +157,7 @@ def test_unavailable_latency_does_not_block_the_callback():
         def latency(self):
             raise RuntimeError('PRIVATE SDK detail')
     sink.bot = Bot()
-    recovery(sink, clock, 0, 1)
+    recovery(sink, clock, 0, 3)
     assert sink.reconnects == 1 and len(sink.queue) == 1
     assert sink.gauges()['discord_log_last_heartbeat_latency_seconds'] == -1
 
@@ -165,7 +166,7 @@ def test_queue_rejection_is_not_mislabeled_as_duplicate_suppression(monkeypatch)
     sink, clock = owner()
     original_enqueue = sink.enqueue
     monkeypatch.setattr(sink, 'enqueue', lambda *args, **kwargs: False)
-    recovery(sink, clock, 0, .2)
+    recovery(sink, clock, 0, 3)
     assert sink.gauges()['discord_log_recovery_notices_not_enqueued_total'] == 1
     assert sink.suppressed == 0
     monkeypatch.setattr(sink, 'enqueue', original_enqueue)
@@ -179,3 +180,79 @@ def test_new_instance_does_not_claim_durable_history():
     second, _ = owner()
     assert second.gauges()['discord_log_disconnect_events_total'] == 0
     assert second.gauges()['discord_log_last_observed_connection_interval_seconds'] == -1
+
+
+@pytest.mark.asyncio
+async def test_disconnect_during_initial_poll_is_preserved(monkeypatch):
+    sink, clock = owner()
+    sink.announced = False
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def pause():
+        entered.set()
+        await release.wait()
+
+    monkeypatch.setattr(sink, 'poll_operations', pause)
+    initial = asyncio.create_task(sink.ready())
+    await entered.wait()
+    await sink.ready()
+    await sink.disconnected()
+    release.set()
+    await initial
+    assert sink.disconnect_observed
+    clock[0] = 5
+    await sink.resumed()
+    assert sink.reconnects == 1 and len(sink.queue) == 2
+
+
+def test_pending_disconnect_is_logged_once_and_eventually_recovers(caplog):
+    sink, clock = owner()
+    complete_inline(sink.disconnected())
+    clock[0] = 59
+    sink._check_recovery_delay()
+    assert not sink.queue
+    clock[0] = 60
+    sink._check_recovery_delay()
+    sink._check_recovery_delay()
+    assert sum(r.msg == 'discord.gateway_recovery_pending' for r in caplog.records) == 1
+    assert len(sink.queue) == 1
+    complete_inline(sink.resumed())
+    assert len(sink.queue) == 1
+    assert sink.queue[0].dedup_key == 'lifecycle:reconnected'
+
+
+def test_known_sdk_failure_preserves_brief_resume_notice(monkeypatch):
+    sink, clock = owner()
+    monkeypatch.setattr(sink.gateway_sdk, 'take_failure', Mock(side_effect=[None, 'gateway_unresponsive']))
+    recovery(sink, clock, 0, .2)
+    assert len(sink.queue) == 1
+
+
+@pytest.mark.parametrize('closed,code,observed,alert', [
+    (True, 1006, 1006, True), (True, 1011, 1011, True), (True, 4007, 4007, True),
+    (True, 4008, 4008, True), (True, 4000, 4000, False), (True, 1000, 1000, False),
+    (False, 1006, None, False), (True, False, None, False), (True, 5000, None, False),
+    (True, 'PRIVATE', None, False),
+])
+def test_close_code_only_from_closed_socket(caplog, closed, code, observed, alert):
+    caplog.set_level(logging.INFO)
+    sink, clock = owner()
+    sink.bot.ws = SimpleNamespace(socket=SimpleNamespace(closed=closed, close_code=code))
+    recovery(sink, clock, 0, .1)
+    row = next(row for row in caplog.records if row.msg == 'discord.gateway_disconnect_observed')
+    assert row.fields['observed_socket_close_code'] == observed
+    assert bool(sink.queue) == alert
+    assert 'PRIVATE' not in str(row.fields)
+
+
+def test_disconnects_before_ready_are_recorded_without_claiming_recovery(caplog):
+    caplog.set_level(logging.INFO)
+    sink, _ = owner()
+    sink.announced = False
+    complete_inline(sink.disconnected())
+    complete_inline(sink.disconnected())
+    complete_inline(sink.ready())
+    rows = [row.fields for row in caplog.records if row.msg == 'discord.gateway_disconnect_retry_observed']
+    assert [r['disconnect_callback_count'] for r in rows] == [1, 2]
+    assert all(r['before_initial_ready'] and r['observed_socket_close_code'] is None for r in rows)
+    assert sink.reconnects == 0 and len(sink.queue) == 1

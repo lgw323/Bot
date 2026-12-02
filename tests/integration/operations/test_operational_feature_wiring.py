@@ -6,6 +6,33 @@ from unittest.mock import AsyncMock
 import pytest
 
 
+@pytest.mark.asyncio
+async def test_gateway_readiness_waits_for_resume_even_if_sdk_stays_ready(assembled):
+    from discordbot.operations.adapters.hosting import Gateway
+
+    _, feature, _, _, _ = assembled
+    listeners = {}
+    bot = SimpleNamespace(login=AsyncMock(), close=AsyncMock(),
+                          add_listener=lambda fn, name: listeners.setdefault(name, fn),
+                          remove_listener=lambda fn, name: listeners.pop(name))
+    await feature.start()
+    gateway = Gateway(bot, 'synthetic')
+    await gateway.start()
+    feature.gateway = gateway
+    try:
+        assert not feature.ready()
+        await listeners['on_ready']()
+        assert feature.ready()
+        await listeners['on_disconnect']()
+        assert feature.bot.is_ready() and not feature.ready()
+        await listeners['on_resumed']()
+        assert feature.ready()
+    finally:
+        await gateway.stop()
+        await feature.stop()
+    assert not listeners and not feature.ready()
+
+
 @pytest.fixture
 def assembled(monkeypatch, tmp_path):
     from discordbot.composition import production_discord as module
@@ -18,6 +45,7 @@ def assembled(monkeypatch, tmp_path):
 
         def __init__(self, name):
             self.name = name
+            self.session_ready = True
             self.started, self.failed, self.failed_restore = False, False, False
             self.controller = SimpleNamespace()
             self.actors = {}

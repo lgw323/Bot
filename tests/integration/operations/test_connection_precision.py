@@ -36,7 +36,7 @@ async def test_short_interval_recovery_card_has_no_zero_or_duplicate_time_and_ca
     owner,clock,channel=fixture()
     owner.announced=True
     clock[0]=10.;await owner.disconnected()
-    clock[0]=10.2;await owner.resumed();await owner.ready()
+    clock[0]=10.2;await owner.ready();await owner.resumed()
     assert len(owner.queue)==1 and owner.reconnects==1
     item=owner.queue[0]
     assert '전체 서비스 준비 상태는 별도 확인' in item.description

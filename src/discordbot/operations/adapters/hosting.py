@@ -126,12 +126,26 @@ class Gateway:
 
     def __init__(self, bot: Any, token: str) -> None:
         self.bot, self.token = bot, token
+        self.session_ready = False
+
+    async def recovered(self) -> None:
+        self.session_ready = True
+
+    async def disconnected(self) -> None:
+        self.session_ready = False
 
     async def start(self) -> None:
         # login validates the secret, but connect is explicitly awaited by main.
         await self.bot.login(self.token)
+        self.bot.add_listener(self.recovered, "on_ready")
+        self.bot.add_listener(self.recovered, "on_resumed")
+        self.bot.add_listener(self.disconnected, "on_disconnect")
 
     async def stop(self) -> None:
+        self.bot.remove_listener(self.recovered, "on_ready")
+        self.bot.remove_listener(self.recovered, "on_resumed")
+        self.bot.remove_listener(self.disconnected, "on_disconnect")
+        self.session_ready = False
         await self.bot.close()
 
 
