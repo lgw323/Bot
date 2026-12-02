@@ -555,13 +555,16 @@ class DiscordLogging:
                 self.disable()
         self.task.add_done_callback(done)
 
-    def disable(self) -> None:
+    def _detach_listeners(self) -> None:
         self.closed = True
         self.gateway_sdk.remove()
         logging.getLogger().removeHandler(self.handler)
         self.bot.remove_listener(self.ready, 'on_ready')
         self.bot.remove_listener(self.disconnected, 'on_disconnect')
         self.bot.remove_listener(self.resumed, 'on_resumed')
+
+    def disable(self) -> None:
+        self._detach_listeners()
         with self.lock:
             self.dropped += len(self.queue)
             self.queue.clear()
@@ -688,12 +691,7 @@ class DiscordLogging:
                 **self.connection_observations.gauges()}
 
     async def stop(self) -> None:
-        self.closed = True
-        self.gateway_sdk.remove()
-        logging.getLogger().removeHandler(self.handler)
-        self.bot.remove_listener(self.ready, 'on_ready')
-        self.bot.remove_listener(self.disconnected, 'on_disconnect')
-        self.bot.remove_listener(self.resumed, 'on_resumed')
+        self._detach_listeners()
         if self.task is not None:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)

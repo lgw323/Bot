@@ -58,8 +58,11 @@ def test_malformed_destination_fails_closed(tmp_path, value):
 def fixture():
     now = [0.]
     channel = SimpleNamespace(send=AsyncMock())
+    listeners = set()
     bot = SimpleNamespace(is_ready=lambda: True, get_channel=lambda _: channel,
-        fetch_channel=AsyncMock(), add_listener=lambda *args: None, remove_listener=lambda *args: None)
+        fetch_channel=AsyncMock(), listeners=listeners,
+        add_listener=lambda callback, name: listeners.add((name, callback)),
+        remove_listener=lambda callback, name: listeners.discard((name, callback)))
     owner = DiscordLogging(bot, 42, SimpleNamespace(monotonic=lambda: now[0]), None)
     owner.closed = False
     return owner, now, channel
@@ -126,7 +129,10 @@ async def test_owned_handler_and_task_cleanup_preserve_other_handlers():
     try:
         await owner.start()
         assert root.handlers.count(owner.handler) == 1
+        assert owner.bot.listeners == {('on_ready', owner.ready), ('on_disconnect', owner.disconnected),
+                                       ('on_resumed', owner.resumed)}
         await owner.stop()
+        assert not owner.bot.listeners
         assert owner.handler not in root.handlers and other in root.handlers
         assert all(task.done() for task in tasks)
     finally:
@@ -143,6 +149,7 @@ async def test_optional_capacity_failure_does_not_fail_core_start_or_retain_hand
     owner.supervisor = SimpleNamespace(start=full)
     await owner.start()
     assert owner.closed and owner.handler not in logging.getLogger().handlers
+    assert not owner.bot.listeners
     assert owner.gauges()['discord_log_worker_enabled'] == 0
     await owner.stop()
 
