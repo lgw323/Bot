@@ -159,18 +159,31 @@ class DeferredMusic:
         self.work = None
         self.started = False
         self.failed = False
+        self._music_initialized = False
+        self._stopping = False
 
     async def start(self) -> None:
         self.bot.add_listener(self.ready, "on_ready")
+        self.bot.add_listener(self.resumed, "on_resumed")
+
+    async def resumed(self) -> None:
+        if self._music_initialized:
+            await self.ready()
 
     async def ready(self) -> None:
-        if self.started or self.work is not None:
+        if self._stopping or self.started:
             return
-        async def initialize():
+        if self.work is not None and (not self.work.done() or not self._music_initialized):
+            return
+
+        async def initialize() -> None:
             try:
-                await self.music.start()
+                if not self._music_initialized:
+                    await self.music.start()
+                    self._music_initialized = True
                 await self.bot.tree.sync()
                 self.started = True
+                self.failed = False
             except BaseException:
                 self.failed = True
                 raise
@@ -178,7 +191,10 @@ class DeferredMusic:
             cancellation_behavior=CancellationBehavior.CANCEL_ON_SHUTDOWN), initialize)
 
     async def stop(self) -> None:
+        self._stopping = True
+        self.started = False
         self.bot.remove_listener(self.ready, "on_ready")
+        self.bot.remove_listener(self.resumed, "on_resumed")
         if self.work and not self.work.done():
             self.work.cancel()
             await asyncio.gather(self.work, return_exceptions=True)
