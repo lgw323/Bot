@@ -13,8 +13,8 @@ from .test_admin_panel import interaction
 from .test_unified_panel import NOW, RELEASE, observations, unified
 
 
-REMOVED = ('supper', 'forme', 'mymoney')
-EXPECTED_KEYS = ('bot', 'watch', 'salary', 'astral', 'study', 'cloudflared', 'backup', 'update', 'manual')
+REMOVED = ('supper', 'forme', 'mymoney', 'astral')
+EXPECTED_KEYS = ('bot', 'watch', 'salary', 'status', 'study', 'cloudflared', 'backup', 'update', 'manual')
 WATCH_RELEASE = 'r-' + 'c' * 16 + '-' + 'd' * 16
 WATCH_FIELD = 'Watch · Bot 구성 요소'
 
@@ -111,6 +111,7 @@ async def test_removed_and_unknown_forged_selections_are_rejected_without_echo(u
     ('bot', 'supper', 'forme'),
     ('bot', 'supper', 'forme', 'mymoney'),
     ('bot', 'watch', 'supper', 'forme', 'cloudflared', 'backup'),
+    ('bot', 'watch', 'salary', 'astral', 'study', 'cloudflared', 'backup', 'update', 'manual'),
 ])
 async def test_legacy_published_panel_upgrades_same_id_nonce_and_survives_restart(unified, old_keys):
     h = unified
@@ -247,7 +248,7 @@ async def test_primary_select_checks_authority_before_provider_or_message_edit(u
     h = unified
     count = h.services.snapshot.await_count
     click = interaction(user=user, channel=channel, message=message)
-    click.data = {'values': ['astral']}
+    click.data = {'values': ['status']}
     await h.panel.view.children[0].callback(click)
     assert h.panel.selected_service == 'bot' and h.services.snapshot.await_count == count
     h.messages[444].edit.assert_not_called()

@@ -47,7 +47,7 @@ SERVICES = (
     ServiceSpec('watch', 'Watch', 'watch-web.service',
                 'Watch 런타임 기본 준비 검사. 실제 브라우저·WebSocket 이용 검사는 아님'),
     ServiceSpec('salary', 'Salary Meter', 'salary-meter.service', 'systemd 프로세스 상태'),
-    ServiceSpec('astral', 'Astral', 'astral-legacy.service', 'systemd 프로세스 상태'),
+    ServiceSpec('status', '운영 상태판', 'pi-service-status.service', 'systemd 프로세스 상태'),
     ServiceSpec('study', 'Study', 'study-static.service', 'systemd 프로세스 상태'),
     ServiceSpec('cloudflared', 'Cloudflared', 'cloudflared.service',
                 'systemd 프로세스 상태 · 공개 경로는 별도 확인'),
@@ -60,7 +60,8 @@ PRIMARY_SERVICE_KEYS = tuple(spec.key for spec in SERVICES)
 PRIMARY_CHOICES = tuple((spec.key, spec.label) for spec in SERVICES)
 LEGACY_PRIMARY_SERVICE_KEYS = ('bot', 'supper', 'forme')
 LEGACY_MENUS = (LEGACY_PRIMARY_SERVICE_KEYS, (*LEGACY_PRIMARY_SERVICE_KEYS, 'mymoney'),
-                ('bot', 'watch', 'supper', 'forme', 'cloudflared', 'backup'))
+                ('bot', 'watch', 'supper', 'forme', 'cloudflared', 'backup'),
+                ('bot', 'watch', 'salary', 'astral', 'study', 'cloudflared', 'backup', 'update', 'manual'))
 TIMERS = {key: f'discordbot-{key}.timer' for key in ('backup', 'update', 'manual')}
 TIMER = TIMERS['backup']
 UNITS = tuple(s.unit for s in SERVICES) + tuple(TIMERS.values())
