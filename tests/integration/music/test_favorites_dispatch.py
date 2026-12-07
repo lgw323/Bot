@@ -32,7 +32,12 @@ pytestmark = pytest.mark.asyncio
 
 
 def wire(view):
-    return [item for row in view.to_components() for item in row['components']]
+    def interactive(components):
+        for item in components:
+            if 'custom_id' in item:
+                yield item
+            yield from interactive(item.get('components', ()))
+    return list(interactive(view.to_components()))
 
 
 async def dispatch(store, request, custom_id, message_id=500):
@@ -58,8 +63,9 @@ async def test_v1_v2_favorite_meaning_matches_serialized_components(rig, playing
         for emoji, identity in (('⭐', 'music:favorite'), ('💾', 'music:favorites')):
             old = next(item for item in wire(legacy) if item.get('emoji', {}).get('name') == emoji)
             new = next(item for item in wire(view) if item['custom_id'] == identity)
-            for key in ('type', 'style', 'label', 'emoji', 'disabled'):
+            for key in ('type', 'style', 'emoji', 'disabled'):
                 assert new.get(key) == old.get(key)
+            assert new['label'] == ('저장' if emoji == '⭐' else old['label'])
             assert new['disabled'] is (not playing if emoji == '⭐' else False)
         store.add_view(view, 500)
         await dispatch(store, interaction(), 'music:favorites')
@@ -159,6 +165,7 @@ async def test_ready_storm_replacement_keeps_only_latest_dispatch(rig, tmp_path)
     try:
         await runtime.start()
         for _ in range(3):
+            await (await runtime.actor(100)).ask('loop')
             await asyncio.gather(*(runtime.ready() for _ in range(15)))
             while runtime._refresh_task is not None:
                 await asyncio.wait_for(asyncio.shield(runtime._refresh_task), 2)

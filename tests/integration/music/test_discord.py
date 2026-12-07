@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -106,18 +107,86 @@ async def test_dashboard_inventory_and_stale_skip(rig):
     control, actor = controller(rig)
     await actor.ask("enqueue", tracks=(song(), song(2)))
     state = actor.projection()
-    top = tuple(SimpleNamespace(url="u", title="Top", count=i) for i in range(3))
+    top = tuple(SimpleNamespace(url=f"https://example.invalid/top/{i}", title="Top", count=i) for i in range(3))
     view = build_dashboard(control, state, top)
     modal = build_search_modal(control)
     try:
-        assert len(view.children) == 12
-        assert [str(item.emoji) for item in view.children[:5]] == ["⏸️", "⏭️", "⏹️", "⭐", "📜"]
-        assert [item.label for item in view.children[5:9]] == ["반복 없음", "추천재생: OFF", "보관함", "노래 검색"]
+        assert isinstance(view, discord.ui.LayoutView) and view.is_persistent()
+        buttons = {item.custom_id: item for item in view.walk_children() if isinstance(item, discord.ui.Button)}
+        assert set(buttons) == {f"music:{action}" for action in (
+            "pause", "skip", "leave", "favorite", "queue", "loop", "autoplay", "favorites", "search",
+            "top:0", "top:1", "top:2",
+        )}
+        assert [str(buttons["music:"+action].emoji) for action in ("pause", "skip", "leave", "favorite", "queue")] == [
+            "⏸️", "⏭️", "⏹️", "⭐", "📜",
+        ]
+        assert [buttons["music:"+action].label for action in ("loop", "autoplay", "favorites", "search")] == [
+            "반복 없음", "추천재생: OFF", "보관함", "노래 검색",
+        ]
+        control.request = AsyncMock()
+        for index, entry in enumerate(top):
+            request = interaction()
+            await buttons[f"music:top:{index}"].callback(request)
+            control.request.assert_awaited_with(request, entry.url)
         assert modal.title == "🎵 노래 검색 및 재생" and modal.timeout == 180
         await control.action(interaction(), "skip", state)
         await control.action(interaction(), "skip", state)
         assert actor.projection().current.item_id == "2"
     finally: view.stop(); modal.stop(); control.close()
+
+
+@pytest.mark.parametrize("status,expected", [
+    ("playing", "재생 중"), ("paused", "일시정지"), ("disconnected", "연결 복구"),
+    ("tts", "음성 안내"), ("retry", "다시"),
+])
+async def test_player_shows_current_track_progress_queue_and_status(rig, status, expected):
+    control, actor = controller(rig)
+    cover = "https://example.invalid/cover.jpg"
+    current = replace(song(), thumbnail=cover)
+    state = replace(actor.projection(), status=status, current=current, elapsed=61, volume=.35,
+                    queue=tuple(song(i) for i in range(2, 32)))
+    view = build_dashboard(control, state)
+    try:
+        items = tuple(view.walk_children())
+        text = "\n".join(item.content for item in items if isinstance(item, discord.ui.TextDisplay))
+        assert all(value in text for value in (current.title, current.uploader, expected, "1:01", "3:20",
+                                               "30%", "35%", "Track 2", "30곡"))
+        assert "Track 31" not in text
+        assert [item.media.url for item in items if isinstance(item, discord.ui.Thumbnail)] == [cover]
+        assert any(isinstance(item, discord.ui.Separator) for item in items)
+        assert len(items) <= 40 and view.content_length() <= 4000
+    finally:
+        view.stop()
+        control.close()
+
+
+async def test_player_fallbacks_for_idle_long_untrusted_metadata_and_error(rig):
+    control, actor = controller(rig)
+    state = actor.projection()
+    # A title can contain both Discord markup and a newline; any truncation must leave the controls usable.
+    track = replace(song(), title="@everyone\n**곡** " + "가" * 450, duration=0, uploader="",
+                    thumbnail="javascript:invalid")
+    idle = build_dashboard(control, state)
+    unknown = build_dashboard(control, replace(state, current=track, status="playing", elapsed=42))
+    failed = build_dashboard(control, replace(state, status="idle", error="playback_failed_three_times"))
+    try:
+        def text(view):
+            return "\n".join(item.content for item in view.walk_children() if isinstance(item, discord.ui.TextDisplay))
+        assert "대기" in text(idle)
+        idle_buttons = {item.custom_id: item for item in idle.walk_children() if isinstance(item, discord.ui.Button)}
+        assert {identity for identity, button in idle_buttons.items() if button.disabled} == {
+            "music:pause", "music:skip", "music:favorite",
+        }
+        display = text(unknown)
+        assert "길이 미상" in display and "알 수 없는 아티스트" in display
+        assert "가" in display and "가" * 450 not in display
+        assert "@everyone" not in display and "\n**곡**" not in display
+        assert all(not isinstance(item, discord.ui.Thumbnail) for item in unknown.walk_children())
+        assert "오류" in text(failed) and "playback_failed_three_times" not in text(failed)
+    finally:
+        for view in (idle, unknown, failed):
+            view.stop()
+        control.close()
 
 
 async def test_message_delete_before_provider_and_public_failure_tolerance(rig):

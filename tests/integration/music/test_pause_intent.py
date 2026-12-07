@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import discord
 
 from discordbot.music.adapters.discord_ui import MusicController, build_dashboard
 from discordbot.music.adapters.runtime import MusicResource
@@ -15,6 +16,10 @@ from .test_discord import interaction
 from .test_lifecycle import fake_bot
 
 pytestmark = pytest.mark.asyncio
+
+
+def pause_button(view):
+    return next(item for item in view.walk_children() if getattr(item, 'custom_id', None) == 'music:pause')
 
 
 @pytest.mark.parametrize('captured_status', ['playing', 'paused'])
@@ -28,7 +33,7 @@ async def test_frozen_pause_callback_controls_current_audio_once_per_click(rig, 
     # The callback remains installed during an edit/rate-limit wait. Its captured
     # projection can precede the currently playing state, or the previous click.
     frozen = build_dashboard(control, replace(state, status=captured_status))
-    button = next(b for b in frozen.children if b.custom_id == 'music:pause')
+    button = pause_button(frozen)
     try:
         for expected_audio, expected_state, icon in [(False, 'paused', '▶️'), (True, 'playing', '⏸️')]:
             await button.callback(interaction())
@@ -36,7 +41,7 @@ async def test_frozen_pause_callback_controls_current_audio_once_per_click(rig, 
             assert actor.projection().status == expected_state
             projected = build_dashboard(control, actor.projection())
             try:
-                assert str(next(b for b in projected.children if b.custom_id == 'music:pause').emoji) == icon
+                assert str(pause_button(projected).emoji) == icon
             finally:
                 projected.stop()
         assert rig[3].pause.await_count == rig[3].resume.await_count == 1
@@ -78,12 +83,13 @@ async def test_late_dashboard_edit_cannot_replace_newer_playback_controls(rig, t
     published = []
     async def edit(**kwargs):
         view = kwargs['view']
-        icon = str(next(b for b in view.children if b.custom_id == 'music:pause').emoji)
+        icon = str(pause_button(view).emoji)
         if icon == '⏸️':
             first_entered.set()
             await release.wait()
         published.append(icon)
-    message = SimpleNamespace(id=500, edit=AsyncMock(side_effect=edit))
+        return message
+    message = SimpleNamespace(id=500, flags=discord.MessageFlags(), edit=AsyncMock(side_effect=edit))
     rig[6].list_play_counts.return_value = ()
     executor = BoundedExecutor(workers=1, queue_capacity=8, name='pause-dashboard')
     runtime = MusicResource(bot, rig[6], rig[1], executor, cache_path=tmp_path/'cache',

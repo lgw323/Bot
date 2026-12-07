@@ -6,16 +6,20 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
-from discordbot.music.domain.model import LoopMode, Track
+from discordbot.music.domain.model import Projection, Track
 from discordbot.music.domain.pages import SongPages
-from discordbot.music.ports.repository import Favorite
+from discordbot.music.ports.repository import Favorite, PlayCount
 from discordbot.platform.diagnostics import exception_fields
 from discordbot.platform.errors import AppError, AuthorizationError, CapacityError, ConflictError, ExternalPermanentError
 from discordbot.platform.tasks import TaskSpec, TaskSupervisor, require_tasks_stopped
 from discordbot.storage.ports.contracts import DatabaseRequest
+
+if TYPE_CHECKING:
+    import discord
 
 logger = logging.getLogger(__name__)
 
@@ -466,58 +470,116 @@ def build_clear_confirmation(controller: MusicController, pages: SongPages) -> A
     return view
 
 
-def build_dashboard(controller: MusicController, state: Any, top: tuple = ()) -> Any:
-    import discord
-    view = discord.ui.View(timeout=None)
-    controls = (("", "▶️" if state.status == "paused" else "⏸️", "pause", 0), ("", "⏭️", "skip", 0),
-                ("", "⏹️", "leave", 0), ("", "⭐", "favorite", 0), ("", "📜", "queue", 0),
-                (("반복 없음", "한 곡 반복", "전체 반복")[state.loop.value], ("➡️", "🔂", "🔁")[state.loop.value], "loop", 1),
-                ("추천재생: " + ("ON" if state.autoplay else "OFF"), "🤖", "autoplay", 1),
-                ("보관함", "💾", "favorites", 1), ("노래 검색", "🔎", "search", 1))
-    for label, emoji, action, row in controls:
-        button = discord.ui.Button(label=label, emoji=emoji, row=row, custom_id="music:"+action,
-                                   style=discord.ButtonStyle.primary if action == 'search' else discord.ButtonStyle.danger if action == 'leave' else discord.ButtonStyle.secondary,
-                                   disabled=(action in {"pause", "skip", "favorite"} and state.current is None))
-        async def callback(interaction, action=action): await controller.action(interaction, action, state)
-        button.callback = callback
-        view.add_item(button)
-    for index, song in enumerate(top[:3]):
-        button = discord.ui.Button(label=f"[{('🏆 1위','🥈 2위','🥉 3위')[index]}] {song.title[:40]} ({song.count}회)"[:80],
-                                   style=discord.ButtonStyle.primary,
-                                   row=index+2, custom_id="music:top:"+str(index))
-        async def callback(interaction, song=song): await controller.request(interaction, song.url)
-        button.callback = callback
-        view.add_item(button)
-    return view
+def _short_label(value: str, limit: int, fallback: str = "제목 없음") -> str:
+    clean = " ".join(value.split()) or fallback
+    return clean if len(clean) <= limit else clean[:limit - 1] + "…"
 
 
-def dashboard_embed(state: Any) -> Any:
+def _dashboard_text(value: str, limit: int, fallback: str = "제목 없음") -> str:
     import discord
-    # Retain V1's jukebox appearance using only the actor's immutable projection.
-    if state.current:
-        song = state.current
-        embed = discord.Embed(title='**[ 💽 오디오_데이터_로드_완료 ]**', color=0x00FFFF, url=song.url)
-        if song.thumbnail:
-            embed.set_thumbnail(url=song.thumbnail)
-        progress = min(1, max(0, state.elapsed / song.duration)) if song.duration else 0
-        filled = int(12 * progress)
-        bar = '█' * filled + '▒' * (12-filled)
-        status = {'playing':'▶ 출력 중...', 'paused':'⏸ 일시 중단됨', 'preparing':'⏳ 준비 중...',
-                  'starting':'⏳ 준비 중...', 'retry':'⏳ 다시 준비 중...', 'disconnected':'🔌 연결 복구 중...',
-                  'tts':'🔊 음성 안내 중...', 'tts_starting':'🔊 음성 안내 준비 중...'}.get(state.status,'⏳ 대기 중...')
-        def label(value: str, length: int) -> str:
-            clean = value.replace('`', 'ˋ').replace('\n',' ').replace('\r',' ')
-            return clean[:length]+('...' if len(clean)>length else '')
-        embed.description = (f'```yaml\n제  목 : {label(song.title,25)}\n'
-            f'아티스트 : {label(song.uploader or "알 수 없는 아티스트",20)}\n상  태 : {status}\n'
-            f'버  퍼 : [{bar}] {int(progress*100)}%\n'
-            f'시  간 : {state.elapsed//60:02d}:{state.elapsed%60:02d} / {song.duration//60:02d}:{song.duration%60:02d}\n```')
+    text = _short_label(value, limit, fallback).replace("<", "‹").replace(">", "›")
+    # Titles can themselves contain masked links or Discord formatting.
+    return re.sub(r"([\\\[\]()*_`~|])", r"\\\1", discord.utils.escape_mentions(text))
+
+
+def _dashboard_url(value: str | None) -> str | None:
+    if not value or any(char.isspace() or char in "<>\\" for char in value):
+        return None
+    try:
+        parts = urlsplit(value)
+        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None:
+            return None
+    except ValueError:
+        return None
+    url = quote(value, safe="/:?&=%#@!$+,;-._~[]")
+    return url if len(url) <= 2048 else None
+
+
+def _player_card(state: Projection) -> "discord.ui.Container":
+    import discord
+    status, accent = {
+        "playing": ("▶ 재생 중", 0x19A886), "paused": ("⏸ 일시정지", 0xC08A28),
+        "preparing": ("곡 준비 중", 0x5865F2), "starting": ("재생 준비 중", 0x5865F2),
+        "retry": ("재생 오류 · 다시 준비 중", 0xD77A39),
+        "failed": ("재생 오류", 0xC94B55), "disconnected": ("연결 복구 중", 0xC08A28),
+        "tts": ("음성 안내 중", 0x5865F2), "tts_starting": ("음성 안내 준비 중", 0x5865F2),
+    }.get(state.status, ("대기 중", 0x697789))
+    card = discord.ui.Container(accent_colour=accent)
+    song = state.current
+    if song:
+        title = _dashboard_text(song.title, 96)
+        url = _dashboard_url(song.url)
+        if url:
+            title = f"[{title}](<{url}>)"
+        artist = _dashboard_text(song.uploader, 60, "알 수 없는 아티스트")
+        header = discord.ui.TextDisplay(f"-# {status}\n## {title}\n아티스트 · {artist}")
+        cover = _dashboard_url(song.thumbnail)
+        if cover:
+            card.add_item(discord.ui.Section(header, accessory=discord.ui.Thumbnail(cover, description="현재 곡 표지")))
+        else:
+            card.add_item(header)
+        elapsed = max(0, state.elapsed)
+        if song.duration:
+            elapsed = min(elapsed, song.duration)
+            filled = 12 * elapsed // song.duration
+            bar = "━" * filled + "●" + "─" * (12 - filled)
+            progress = (f"`{bar}`  {elapsed * 100 // song.duration}%\n"
+                        f"{elapsed // 60:02}:{elapsed % 60:02} / {song.duration // 60:02}:{song.duration % 60:02}")
+        else:
+            progress = f"{elapsed // 60:02}:{elapsed % 60:02} / 길이 미상"
+        card.add_item(discord.ui.TextDisplay(f"{progress}  ·  볼륨 {int(state.volume * 100)}%"))
     else:
-        embed = discord.Embed(title='**[ 💤 시스템 대기 모드 ]**', color=0x36393F,
-            description='```\n대기열이 비어있습니다.\n/재생 또는 [보관함]으로 노래를 추가해 주세요.\n```')
-    loop = ('➡️ 반복 없음','🔂 한 곡 반복','🔁 전체 반복')[state.loop.value]
-    next_song = state.queue[0].title if state.queue else '없음'
-    next_song = next_song[:20]+('...' if len(next_song)>20 else '')
-    embed.set_footer(text=f'🔉 볼륨: {int(state.volume*100)}% | {loop} | 🤖 자동재생 {"ON" if state.autoplay else "OFF"}\n'
-                          f'다음 트랙: {next_song} | 대기열 {len(state.queue)}곡')
-    return embed
+        card.add_item(discord.ui.TextDisplay(
+            f"-# {status}  ·  볼륨 {int(state.volume * 100)}%\n## 음악 플레이어\n"
+            "`/재생` 또는 노래 검색으로 곡을 추가하세요."))
+    if state.status == "idle" and state.error in {"playback_failed_three_times", "preparation_capacity_exhausted"}:
+        card.add_item(discord.ui.TextDisplay("-# 최근 재생 오류 · 곡을 준비하지 못했습니다."))
+    return card
+
+
+def build_dashboard(controller: MusicController, state: Projection,
+                    top: tuple[PlayCount, ...] = ()) -> "discord.ui.LayoutView":
+    import discord
+    view = discord.ui.LayoutView(timeout=None)
+    card = _player_card(state)
+
+    def button(action: str, label: str, emoji: str,
+               style: discord.ButtonStyle = discord.ButtonStyle.secondary) -> discord.ui.Button:
+        item = discord.ui.Button(label=label, emoji=emoji, custom_id="music:" + action, style=style,
+                                 disabled=state.current is None and action in {"pause", "skip", "favorite"})
+
+        async def callback(interaction: discord.Interaction) -> None:
+            await controller.action(interaction, action, state)
+
+        item.callback = callback
+        return item
+
+    paused = state.status == "paused"
+    card.add_item(discord.ui.ActionRow(
+        button("pause", "재개" if paused else "일시정지", "▶️" if paused else "⏸️", discord.ButtonStyle.primary),
+        button("skip", "스킵", "⏭️"), button("leave", "퇴장", "⏹️", discord.ButtonStyle.danger)))
+    card.add_item(discord.ui.Separator())
+    queue = (f"**다음 곡**  {_dashboard_text(state.queue[0].title, 64)}\n-# 대기열 {len(state.queue)}곡"
+             if state.queue else "대기열이 비어 있습니다.")
+    card.add_item(discord.ui.TextDisplay(queue))
+    card.add_item(discord.ui.ActionRow(
+        button("favorite", "저장", "⭐"), button("queue", "대기열", "📜"),
+        button("favorites", "보관함", "💾"), button("search", "노래 검색", "🔎", discord.ButtonStyle.primary)))
+    mode = state.loop.value
+    card.add_item(discord.ui.ActionRow(
+        button("loop", ("반복 없음", "한 곡 반복", "전체 반복")[mode], ("➡️", "🔂", "🔁")[mode]),
+        button("autoplay", "추천재생: " + ("ON" if state.autoplay else "OFF"), "🤖")))
+    view.add_item(card)
+    if top:
+        popular = discord.ui.Container(discord.ui.TextDisplay("**서버 인기곡**"))
+        for index, song in enumerate(top[:3]):
+            item = discord.ui.Button(label=f"{index + 1}위 · {_short_label(song.title, 36)} ({song.count}회)",
+                                     custom_id=f"music:top:{index}", style=discord.ButtonStyle.secondary)
+
+            async def request(interaction: discord.Interaction, song: PlayCount = song) -> None:
+                await controller.request(interaction, song.url)
+
+            item.callback = request
+            popular.add_item(discord.ui.ActionRow(item))
+        view.add_item(popular)
+    return view

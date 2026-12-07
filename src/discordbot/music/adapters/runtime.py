@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from discordbot.music.adapters.audio import DiscordAudio
 from discordbot.music.adapters.cache import DiskCache
-from discordbot.music.adapters.discord_ui import MusicController, build_dashboard, dashboard_embed
+from discordbot.music.adapters.discord_ui import MusicController, build_dashboard
 from discordbot.music.adapters.processes import ProcessPool
 from discordbot.music.adapters.providers import CachedMediaLibrary, YtDlpProvider
 from discordbot.music.adapters.snapshots import SnapshotStore
@@ -21,6 +21,22 @@ from discordbot.storage.ports.contracts import DatabaseRequest
 class Sleeper:
     async def sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
+
+
+def _is_dashboard(message: Any, channel_id: int, author_id: int) -> bool:
+    import discord
+    if (message.channel.id != channel_id or message.author.id != author_id or message.webhook_id
+            or not (message.embeds or message.flags.components_v2)):
+        return False
+    buttons = set()
+    remaining = list(message.components)
+    while remaining:
+        component = remaining.pop()
+        if component.type == discord.ComponentType.button:
+            buttons.add(component.custom_id)
+        remaining.extend(getattr(component, 'children', ()))
+    return {'music:pause', 'music:skip', 'music:leave', 'music:favorite', 'music:queue',
+            'music:loop', 'music:autoplay', 'music:favorites', 'music:search'} <= buttons
 
 
 class MusicResource:
@@ -54,6 +70,9 @@ class MusicResource:
         self.dashboard_views: dict[int, Any] = {}
         self._dashboard_locks = {guild: asyncio.Lock() for guild in channels}
         self._dashboard_revisions: dict[int, int] = {}
+        self._dashboard_render: dict[int, tuple] = {}
+        self._history_before: dict[int, Any] = {}
+        self._send_nonces: dict[int, str] = {}
         self._cleaned_sessions: dict[int, str | None] = {}
         self._lock = asyncio.Lock()
         self._dirty: dict[int, Any] = {}
@@ -118,54 +137,120 @@ class MusicResource:
             await self._publish_dashboard(guild, state)
             self._dashboard_revisions[guild] = state.revision
 
+    async def _find_dashboard(self, guild: int, channel: Any) -> Any | None:
+        import discord
+        if not channel.permissions_for(channel.guild.me).read_message_history:
+            raise ConflictError("Music dashboard history unavailable")
+        before = self._history_before.get(guild)
+        if before is None:
+            async for candidate in channel.pins(limit=None):
+                if _is_dashboard(candidate, channel.id, self.bot.user.id):
+                    return candidate
+        count = 0
+        async for candidate in channel.history(limit=100, before=before):
+            if _is_dashboard(candidate, channel.id, self.bot.user.id):
+                self._history_before.pop(guild, None)
+                return candidate
+            count += 1
+            before = discord.Object(id=candidate.id)
+        if count == 100:
+            # Continue on the next tick. A full page cannot establish absence.
+            self._history_before[guild] = before
+        else:
+            self._history_before.pop(guild, None)
+        return None
+
     async def _publish_dashboard(self, guild: int, state: Any) -> None:
+        import discord
         channel = self.bot.get_channel(self.channels[guild])
-        if channel is None or channel.guild.id != guild:
+        if channel is None or channel.id != self.channels[guild] or channel.guild.id != guild:
             raise ConflictError("Music dashboard channel unavailable")
         top = await self.repository.list_play_counts(guild, DatabaseRequest.within(3), limit=3)
         view = build_dashboard(self.controller, state, top)
+        render = (view.to_components(), state.session_id, state.generation, tuple(song.url for song in top))
+        if render == self._dashboard_render.get(guild):
+            view.stop()
+            return
+        self._dashboard_render.pop(guild, None)
         old_view = self.dashboard_views.get(guild)
-        previous_message = self.messages.get(guild)
+        message = self.messages.get(guild)
+        mentions = discord.AllowedMentions.none()
         try:
-            async with asyncio.timeout(5):
-                message = self.messages.get(guild)
+            for attempt in range(2):
                 if message is None:
-                    async for candidate in channel.history(limit=50):
-                        if candidate.author.id == self.bot.user.id and candidate.embeds:
-                            message = candidate
-                            break
-                # Keep the displayed controls dispatchable during HTTP/rate-limit
-                # waits. The SDK installs replacement callbacks after delivery.
-                if message:
-                    try:
-                        await message.edit(embed=dashboard_embed(state), view=view)
-                    except Exception as error:
-                        if getattr(error, "status", None) != 404:
-                            view.stop()
-                            raise
-                        message = None
+                    message = await self._find_dashboard(guild, channel)
+                    if guild in self._history_before:
+                        return
                 new_dashboard = message is None
-                if message is None:
-                    message = await channel.send(embed=dashboard_embed(state), view=view)
-                # Stopping the old view removes shared message/custom_id entries.
-                # Retire and re-register through the public SDK synchronously, so
-                # there is no event-loop turn without a live callback owner.
-                if old_view:
-                    old_view.stop()
+                if new_dashboard:
+                    # Reuse the nonce if Discord accepted a POST whose response was lost.
+                    replay = guild in self._send_nonces
+                    nonce = self._send_nonces.setdefault(guild, uuid4().hex[:24])
+                    try:
+                        message = await channel.send(view=view, allowed_mentions=mentions, nonce=nonce)
+                    except discord.NotFound:
+                        # Discord retained the nonce of an already-deleted message.
+                        self._send_nonces.pop(guild, None)
+                        raise
+                    self._send_nonces.pop(guild, None)
+                    if not replay:
+                        break
+                    # A nonce replay may acknowledge an older payload. Remove the
+                    # just-installed handlers before yielding, then confirm this render.
+                    view.stop()
+                    view = build_dashboard(self.controller, state, top)
+                    self.messages[guild] = message
+                try:
+                    # Supplying suppress makes discord.py copy the existing flag bits before setting V2.
+                    message = await message.edit(content=None, embeds=[], attachments=[], view=view,
+                                                 suppress=message.flags.suppress_embeds, allowed_mentions=mentions)
+                    break
+                except Exception as error:
+                    if getattr(error, "status", None) != 404:
+                        raise
+                    self.messages.pop(guild, None)
+                    if old_view is not None:
+                        old_view.stop()
+                        self.dashboard_views.pop(guild, None)
+                        old_view = None
+                    message = None
+                    if attempt:
+                        raise
+            self._send_nonces.pop(guild, None)
+            # send/edit already registered this view. stop() on a predecessor
+            # removes overlapping dispatch keys, so restore them synchronously.
+            if old_view:
+                old_view.stop()
                 self.bot.add_view(view, message_id=message.id)
-                self.messages[guild] = message
-                self.dashboard_views[guild] = view
-                # Preserve dashboard/pinned messages and bounded jukebox cleanup.
-                new_track = state.session_id is not None and self._cleaned_sessions.get(guild) != state.session_id
-                if channel.permissions_for(channel.guild.me).manage_messages and (new_dashboard or new_track):
-                    await channel.purge(limit=100, check=lambda item: item.id != message.id and not item.pinned
-                                        and (new_track or item.author.id == self.bot.user.id))
-                self._cleaned_sessions[guild] = state.session_id
+            self.messages[guild] = message
+            self.dashboard_views[guild] = view
+            # Preserve dashboard/pinned messages and bounded jukebox cleanup.
+            new_track = state.session_id is not None and self._cleaned_sessions.get(guild) != state.session_id
+            if channel.permissions_for(channel.guild.me).manage_messages and (new_dashboard or new_track):
+                await channel.purge(limit=100, check=lambda item: item.id != message.id and not item.pinned
+                                    and (new_track or item.author.id == self.bot.user.id))
+            self._cleaned_sessions[guild] = state.session_id
+            self._dashboard_render[guild] = render
         finally:
             if self.dashboard_views.get(guild) is not view:
                 view.stop()
-                if old_view and not old_view.is_finished() and previous_message is not None:
-                    self.bot.add_view(old_view, message_id=previous_message.id)
+                if old_view and not old_view.is_finished():
+                    self.bot.add_view(old_view, message_id=self.messages[guild].id)
+
+    async def dashboard_deleted(self, guild: int | None, channel: int, message_ids: set[int]) -> None:
+        if guild is None or self.channels.get(guild) != channel:
+            return
+        async with self._dashboard_locks[guild]:
+            message = self.messages.get(guild)
+            if message is None or message.id not in message_ids:
+                return
+            self.messages.pop(guild)
+            old_view = self.dashboard_views.pop(guild, None)
+            if old_view is not None:
+                old_view.stop()
+            self._dashboard_render.pop(guild, None)
+            if guild in self.actors:
+                self.changed(self.actors[guild].projection())
 
     async def ready(self) -> None:
         if self.closed or self._stopping: return
@@ -266,7 +351,18 @@ def build_music_cog(resource: MusicResource) -> Any:
             await resource.controller.request(interaction, 검색어)
 
         @commands.Cog.listener()
-        async def on_ready(self): await resource.ready()
+        async def on_ready(self):
+            # A Gateway reconnect can miss a deletion while the player is idle.
+            resource._dashboard_render.clear()
+            await resource.ready()
+
+        @commands.Cog.listener()
+        async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent):
+            await resource.dashboard_deleted(payload.guild_id, payload.channel_id, {payload.message_id})
+
+        @commands.Cog.listener()
+        async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent):
+            await resource.dashboard_deleted(payload.guild_id, payload.channel_id, payload.message_ids)
 
         @commands.Cog.listener()
         async def on_message(self, message): await resource.controller.message(message)
