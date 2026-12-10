@@ -1,7 +1,7 @@
 """LOCAL SYNTHETIC Gateway substitute; never a production Discord entrypoint.
 
 Runs actual platform/SQLite/listener adapters for credential-free Linux lifecycle
-and deploy rehearsals. It does not simulate a successful Discord/Gemini login.
+and deploy rehearsals. It does not simulate a successful Discord login.
 """
 
 import argparse

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 TARGET = Path("/etc/discordbot/production-candidate")
 DEFAULT_ORIGIN = "https://watch.lgw323.com"
-SECRET_NAMES = {"discord_token", "gemini_key", "db_key", "control_key", "capability_key"}
+SECRET_NAMES = {"discord_token", "db_key", "control_key", "capability_key"}
 
 
 def secret_valid(name: str, value: str) -> bool:
@@ -72,18 +72,17 @@ def origin_valid(value: str) -> bool:
 def collect(template: dict) -> tuple[dict, dict[str, str]]:
     values = {}
     values["discord_token"] = ask_secret("discord_token", "1. 기존 V1 봇의 Discord 봇 토큰을 입력해 주세요")
-    values["gemini_key"] = ask_secret("gemini_key", "2. 기존 V1에서 사용한 Gemini API 키를 입력해 주세요")
-    values["db_key"] = ask_secret("db_key", "3. 기존 DB_ENCRYPTION_KEY를 입력해 주세요. 새 키를 만들지 마세요")
+    values["db_key"] = ask_secret("db_key", "2. 기존 DB_ENCRYPTION_KEY를 입력해 주세요. 새 키를 만들지 마세요")
     config = json.loads(json.dumps(template))
-    config["master"] = ask_id("4. 봇 최고관리자인 본인의 Discord 사용자 ID")
-    guild = ask_id("5. 친구들이 봇을 사용하는 Discord 서버(guild) ID")
-    main = ask_id("6. 대화 요약과 생일 알림에 함께 사용할 메인 텍스트 채널 ID")
-    music = ask_id("7. 기존 음악 전용 jukebox 텍스트 채널 ID")
-    config["admin_channel"] = ask_id("8. 개인 관리 서버에서 Watch 알림·강제 종료를 받을 비공개 텍스트 채널 ID")
+    config["master"] = ask_id("3. 봇 최고관리자인 본인의 Discord 사용자 ID")
+    guild = ask_id("4. 친구들이 봇을 사용하는 Discord 서버(guild) ID")
+    main = ask_id("5. 생일 알림을 보낼 메인 텍스트 채널 ID")
+    music = ask_id("6. 기존 음악 전용 jukebox 텍스트 채널 ID")
+    config["admin_channel"] = ask_id("7. 개인 관리 서버에서 Watch 알림·강제 종료를 받을 비공개 텍스트 채널 ID")
     config["main_channels"] = [[guild, main]]
     config["music_channels"] = [[guild, music]]
     while True:
-        origin = input(f"9. Watch 공개 주소 [Enter 기본값: {DEFAULT_ORIGIN}]: ").strip() or DEFAULT_ORIGIN
+        origin = input(f"8. Watch 공개 주소 [Enter 기본값: {DEFAULT_ORIGIN}]: ").strip() or DEFAULT_ORIGIN
         if origin_valid(origin):
             config["public_origin"] = origin
             break
@@ -92,8 +91,8 @@ def collect(template: dict) -> tuple[dict, dict[str, str]]:
     values["capability_key"] = secrets.token_urlsafe(48)
     config["key_id"] = "production-key-1"
     config["environment"] = "production"
-    print("10. Watch control key: 안전한 새 무작위 키를 자동 생성했습니다. 값은 표시하지 않습니다.")
-    print("11. Watch capability key: 별도의 새 무작위 키를 자동 생성했습니다. 값은 표시하지 않습니다.")
+    print("9. Watch control key: 안전한 새 무작위 키를 자동 생성했습니다. 값은 표시하지 않습니다.")
+    print("10. Watch capability key: 별도의 새 무작위 키를 자동 생성했습니다. 값은 표시하지 않습니다.")
     return config, values
 
 
@@ -109,7 +108,7 @@ def private_file(path: Path, payload: bytes, mode: int, uid: int, gid: int) -> N
 
 def validate_config(config: dict) -> None:
     expected = {"version", "environment", "paths", "master", "admin_channel", "main_channels", "music_channels",
-                "public_origin", "ports", "gemini_model", "key_id", "limits", "backup_remote"}
+                "public_origin", "ports", "key_id", "limits", "backup_remote"}
     paths = {"database": "/var/lib/discordbot/data/bot_database.db", "state": "/var/lib/discordbot/state",
              "cache": "/var/lib/discordbot/cache", "backups": "/var/lib/discordbot/backups",
              "audit": "/var/lib/discordbot/audit", "release_root": "/opt/discordbot",
@@ -117,7 +116,7 @@ def validate_config(config: dict) -> None:
     if (set(config) != expected or config["version"] != 1 or config["environment"] != "production"
             or config["paths"] != paths or config["limits"] != {} or config["backup_remote"] is not None
             or config["ports"] != {"public": 9000, "control": 9001, "discord_health": 9010, "watch_health": 9011}
-            or config["key_id"] != "production-key-1" or config["gemini_model"] != "gemini-flash-latest"
+            or config["key_id"] != "production-key-1"
             or not origin_valid(config["public_origin"])):
         raise ValueError("Unexpected production template")
     ids = [config["master"], config["admin_channel"]]
@@ -204,7 +203,6 @@ def main() -> int:
         return 1
     print("production candidate config: 준비 완료")
     print("Discord secret: 준비 완료")
-    print("Gemini secret: 준비 완료")
     print("DB encryption key: 준비 완료")
     print("Watch secrets: 준비 완료")
     print("validation: PASS (기본 형식·누락·파일 권한 검사, 실제 로그인·systemd mount 검증은 별도)")

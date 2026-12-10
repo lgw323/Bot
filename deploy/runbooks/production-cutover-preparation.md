@@ -4,7 +4,7 @@ Precondition: PHASE 9 staging complete and explicit PHASE 10 authorization still
 checklist and command review, not authorization to run production operations.
 
 - Record clean Pi hardware/storage/filesystem/network inventory and staging SLO/soak results.
-- Verify ARM64 native dependencies, ffmpeg, Gateway/voice, Gemini, Watch browser/tunnel/TLS and actual
+- Verify ARM64 native dependencies, ffmpeg, Gateway/voice, Watch browser/tunnel/TLS and actual
   systemd/polkit/secret permissions. Compare both process release identities.
 - Approve exact release/config versions, production secret handling, private backup destination,
   remote restore proof, six-hour RPO, approximate one-hour RTO, minimum seven-day rollback and disk budget.

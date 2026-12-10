@@ -83,7 +83,7 @@ def check(source,common,value,baseline):
     for timer in ('backup','update','manual'):
         if common.systemd('discordbot-'+timer+'.timer')['ActiveState']!='inactive':
             raise RuntimeError('unexpected_timer')
-    scopes={'discord-bot.service':{'discord_token','gemini_key','control_key'},
+    scopes={'discord-bot.service':{'discord_token','control_key'},
             'watch-web.service':{'capability_key','control_key'}}
     owners={os.getpid()}
     for unit,names in scopes.items():

@@ -35,7 +35,7 @@ COVERAGE = {
     "fake": ["event inputs and wall/voice clock", "birthday delivery (10ms asyncio delay)"],
     "omitted": ["full composition root and Discord command ACK/transport", "engagement voice",
         "music actors/audio/provider/state restore", "Watch ASGI/WS/browser/lifecycle",
-        "summary/Gemini", "backup/restore/retention/remote publication",
+        "backup/restore/retention/remote publication",
         "event loop lag/CPU/RSS/FD/disk throughput", "representative concurrency/capacity/24h",
         "Pi/ARM64 ABI and installed artifact/service validation"],
     "metrics": {"operation": "real perf_counter elapsed including verification suboperations",

@@ -40,8 +40,8 @@ def test_telemetry_buffer_has_explicit_drop_behavior() -> None:
 def test_metrics_reject_unbounded_new_label_series() -> None:
     metrics = MetricRegistry(series_capacity=1)
 
-    assert metrics.increment("task_started_total", labels={"owner": "summary"}) == 1
-    assert metrics.increment("task_started_total", labels={"owner": "summary"}) == 2
+    assert metrics.increment("task_started_total", labels={"owner": "watch"}) == 1
+    assert metrics.increment("task_started_total", labels={"owner": "watch"}) == 2
     with pytest.raises(CapacityError):
         metrics.increment("task_started_total", labels={"owner": "music"})
     assert metrics.dropped_series == 1
@@ -62,7 +62,7 @@ def test_json_logging_is_explicit_and_redacts_sensitive_fields() -> None:
             extra={
                 "event": "dependency.failed token=abc123",
                 "fields": {
-                    "owner": "summary",
+                    "owner": "watch",
                     "authorization": "Bearer abc123",
                     "nested": {"watch_url": "https://example.invalid/private"},
                 },
@@ -74,7 +74,7 @@ def test_json_logging_is_explicit_and_redacts_sensitive_fields() -> None:
 
     payload = json.loads(stream.getvalue())
     assert payload["event"] == "dependency.failed token=[REDACTED]"
-    assert payload["owner"] == "summary"
+    assert payload["owner"] == "watch"
     assert payload["authorization"] == "[REDACTED]"
     assert payload["nested"]["watch_url"] == "[REDACTED]"
     assert "abc123" not in stream.getvalue()

@@ -25,8 +25,7 @@ def test_remote_config_requires_explicit_repository_and_scope(config_files, monk
     value.update(environment="production", master=101, admin_channel=102,
                  main_channels=[[103, 104]], music_channels=[[103, 105]],
                  public_origin="https://watch.synthetic.test", key_id="synthetic-key")
-    for name in ("discord_token", "gemini_key"):
-        (credentials / name).write_text("synthetic-test-only")
+    (credentials / "discord_token").write_text("synthetic-test-only")
     value["backup_remote"] = REMOTE_CONFIG
     file.write_text(json.dumps(value))
     calls = []

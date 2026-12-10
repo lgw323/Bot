@@ -51,7 +51,6 @@ def assembled(monkeypatch, tmp_path):
             self.actors = {}
             self.cache = SimpleNamespace(bytes=0)
             self.processes = SimpleNamespace(children={})
-            self.service = SimpleNamespace(waiting=0)
             self.notices = 0
 
         def notice_delivered(self, message_id):
@@ -85,20 +84,20 @@ def assembled(monkeypatch, tmp_path):
 
     monkeypatch.setattr(module, 'create_engagement_bot', lambda: bot)
     monkeypatch.setattr(module, 'validate_candidate', AsyncMock())
-    for symbol, name in [('EngagementResource', 'engagement'), ('SummaryResource', 'summary'),
+    for symbol, name in [('EngagementResource', 'engagement'),
                          ('DiscordWatchResource', 'watch'), ('MusicResource', 'music'),
                          ('DeferredMusic', 'deferred'), ('Gateway', 'gateway'),
                          ('DiscordLogging', 'logs'), ('OperationsPanel', 'panel')]:
         monkeypatch.setattr(module, symbol, factory(name))
-    for symbol, name in [('GeminiProvider', 'provider'), ('SqliteMusicRepository', 'repository'),
+    for symbol, name in [('SqliteMusicRepository', 'repository'),
                          ('Audit', 'audit'), ('RequestInbox', 'inbox'),
                          ('SystemdManualConsumer', 'availability'), ('OperationalStatus', 'status')]:
         monkeypatch.setattr(module, symbol, value(name))
     settings = SimpleNamespace(database=tmp_path/'db', state=tmp_path/'state', cache=tmp_path/'cache',
         audit=tmp_path/'audit', backups=tmp_path/'backups', operation_lock=tmp_path/'operation.lock', master=1, admin_channel=83,
         main_channels=(), music_channels=(), public_origin='https://watch.example.invalid', control_port=9001,
-        secrets=SimpleNamespace(gemini_key='synthetic', control_key='synthetic', discord_token='synthetic'),
-        gemini_model='synthetic-not-called', log_channel=76, discord_health_port=9010, watch_health_port=9011)
+        secrets=SimpleNamespace(control_key='synthetic', discord_token='synthetic'),
+        log_channel=76, discord_health_port=9010, watch_health_port=9011)
     config = SimpleNamespace(release='synthetic-release', service=SimpleNamespace(value='discord-bot'))
     feature = module.DiscordFeatures(config, settings, None,
         SimpleNamespace(now=lambda: datetime(2026, 10, 31, tzinfo=timezone.utc)))
@@ -141,7 +140,7 @@ async def test_production_wires_persistent_controls_and_safe_results_to_existing
         assert feature.gauges()['panel_worker_enabled'] == 0.0
     finally:
         await feature.stop()
-    assert events[-7:-5] == [('stop', 'panel'), ('stop', 'logs')]
+    assert events[-6:-4] == [('stop', 'panel'), ('stop', 'logs')]
 
 
 @pytest.mark.asyncio

@@ -131,7 +131,7 @@ def test_real_acl_validator_keeps_observer_running_or_hard_stops(metadata, tmp_p
     monkeypatch.setattr(guard.time, 'monotonic', lambda: clock[0])
     monkeypatch.setattr(guard.time, 'sleep', lambda _: clock.__setitem__(0, clock[0] + 5))
     monkeypatch.setattr(guard, 'diagnostics', lambda _: {'recent_stages': [
-        {'event': 'summary.request', 'result': 'external_temporary', 'http_status': 503}]})
+        {'event': 'music.work_failed', 'stage': 'prepare', 'error_code': 'external_temporary'}]})
     monkeypatch.setattr(guard, 'preserve_failure', lambda *a: stops.append(clock[0]) or {'pair_stopped': True})
     def check(*args):
         module.check_credentials(directory, {'synthetic'}, 999)
@@ -147,4 +147,4 @@ def test_real_acl_validator_keeps_observer_running_or_hard_stops(metadata, tmp_p
         assert final['last']['safety']['reason'] == 'credential_permission'
     else:
         assert final['last']['health']['9011']['ready']
-        assert final['soft_failures'][0]['http_status'] == 503
+        assert final['soft_failures'][0]['error_code'] == 'external_temporary'
