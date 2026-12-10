@@ -1,7 +1,7 @@
 """Install the reviewed Phase 8 archive for synthetic, loopback-only PHASE 9 work.
 
-Requires interactive sudo and provision_host.py completion. Never creates Discord/
-Gemini credentials, contacts an API, enables timers, or configures a public route.
+Requires interactive sudo and provision_host.py completion. Never creates Discord
+credentials, contacts an API, enables timers, or configures a public route.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ def main() -> None:
     os.chown(path, 0, gid)
     path.chmod(0o640)
     marker = ROOT / "STAGING_SYNTHETIC_ONLY"
-    marker.write_text("No approved Discord/Gemini credentials or public hostname; local tests only.\n")
+    marker.write_text("No approved Discord credentials or public hostname; local tests only.\n")
     marker.chmod(0o644)
     print(json.dumps({"staging_install_preparation": "complete", "external_credentials": False,
                       "services_started": False, "timers_enabled": False}), flush=True)

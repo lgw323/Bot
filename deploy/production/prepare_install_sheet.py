@@ -39,7 +39,7 @@ def main() -> None:
     if os.geteuid() != 0:
         raise ValueError('Interactive sudo required')
     value = prepare(json.loads((SOURCE / 'config.json').read_text()), digest(SOURCE / 'config.json'), digest(CANDIDATE))
-    for name in ('discord_token', 'gemini_key', 'control_key', 'capability_key', 'db_key'):
+    for name in ('discord_token', 'control_key', 'capability_key', 'db_key'):
         check_private(SOURCE / 'secrets' / name)
     for name in ('id_ed25519', 'known_hosts'):
         check_private(Path('/etc/discordbot/backup-ssh-candidate') / name)

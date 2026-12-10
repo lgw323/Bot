@@ -19,7 +19,7 @@ explicit archive planning instead of silent evidence deletion.
 
 Readiness is distinct from liveness: database/migration, Gateway/core initialization, Watch stale
 cleanup/lease and all required listeners must be ready. Metrics include bounded task/cardinality,
-DB probe latency/admission/recent failures, backup age/RPO, Watch sessions/clients, Summary waiting,
+DB probe latency/admission/recent failures, backup age/RPO, Watch sessions/clients,
 Music actors/cache bytes/process count. Missing probe progress fails readiness after 15 seconds.
 Compare release identities before assuming a restart fixed anything.
 

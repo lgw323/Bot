@@ -13,7 +13,6 @@ import time
 import hashlib
 
 EVENTS={'music.request_received','music.ui_failed','music.command_failed','music.work_started','music.work_failed',
-        'summary.request','summary.response','summary.preload',
         'music.work_succeeded','music.voice_connected','music.enqueued','music.media_acquisition_started',
         'music.media_acquired','music.cache_leased','music.ffmpeg_started','music.first_pcm',
         'music.smoke_failed','music.playback_accepted','music.playback_ended','music.decoder_failed','database.probe_failed',
@@ -114,10 +113,6 @@ def failure_trigger(events):
                 or name=='music.playback_ended' and event.get('result')=='failed'
                 or name=='music.command_failed' and event.get('stage')=='connect'):
             return 'music_failure'
-        if (name=='summary.request' and event.get('result') in
-                {'external_temporary','external_permanent','deadline_exceeded','internal','database_unavailable','data_integrity'}
-                or name=='summary.response' and event.get('result')=='delivery_failed'):
-            return 'summary_failure'
     return None
 
 
@@ -174,7 +169,7 @@ def file_inventory(directory):
     return hashlib.sha256(json.dumps(rows,separators=(',',':')).encode()).hexdigest()
 
 
-SWEEP_GATES=('startup','gateway','command_sync','profile','ranking','summary','favorites','volume',
+SWEEP_GATES=('startup','gateway','command_sync','profile','ranking','favorites','volume',
     'music_url','music_search','selection','queue','music_audible','stop','voice_disconnect',
     'tts_audible','tts_not_overwritten','music_after_tts','tts_pause','watch_create','watch_connect',
     'watch_presence','watch_refresh','watch_reconnect','watch_tab_return','watch_hydration','watch_sync',

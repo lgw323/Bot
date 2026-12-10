@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROOT = ROOT / "src" / "discordbot"
-FEATURE_CONTEXTS = {"music", "summary", "engagement", "watch", "operations"}
+FEATURE_CONTEXTS = {"music", "engagement", "watch", "operations"}
 INFRASTRUCTURE_CONTEXTS = {"storage"}
 LAYERS = {"domain", "application", "ports", "adapters"}
 ALLOWED_LAYERS = {
@@ -186,7 +186,7 @@ def test_discord_and_watch_composition_modules_remain_separate() -> None:
         "discord_app" not in imported
         and not any(
             f".{context}." in imported
-            for context in {"music", "summary", "engagement"}
+            for context in {"music", "engagement"}
         )
         for imported in watch_imports
     )

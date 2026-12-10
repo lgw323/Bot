@@ -34,8 +34,8 @@ _delivering = ContextVar('discord_log_delivery', default=False)
 EVENTS = frozenset({'database.probe_failed', 'database.probe_contention', 'database.probe_recovered',
     'music.command_failed', 'music.work_failed', 'music.ui_failed', 'music.decoder_failed',
     'music.smoke_failed', 'task.failed', 'task.deadline_exceeded', 'runtime.failed',
-    'process.failed', 'runtime.shutdown_failed', 'summary.request', 'summary.response',
-    'summary.preload', 'watch.invite', 'watch.maintenance', 'watch.shutdown', 'watch.metadata'})
+    'process.failed', 'runtime.shutdown_failed',
+    'watch.invite', 'watch.maintenance', 'watch.shutdown', 'watch.metadata'})
 STAGES = frozenset('connect enqueue lookup started ended result tts leave close control prepare start retry '
     'prefetch autoplay reconnect disconnect speech restore action pcm_decode live_smoke probe shutdown empty join-tts '
     'request message_request selection'.split())
@@ -46,8 +46,6 @@ ERRORS = frozenset(code.value for code in ErrorCode)
 # Admit only known operational outcomes; expected user rejection/cancellation and
 # cleanup-pending observations do not become new error notifications.
 FAILURE_RESULTS = {
-    'summary.request': ERRORS - {'validation', 'authorization', 'not_found', 'conflict', 'cancellation'},
-    'summary.response': frozenset({'delivery_failed'}),
     'watch.shutdown': frozenset({'deadline', 'uncertain_close'}),
     'watch.metadata': frozenset({'unavailable'}),
 }

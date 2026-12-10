@@ -16,7 +16,6 @@
   "music_channels": [["REPLACE_WITH_INTEGER_GUILD_ID", "REPLACE_WITH_INTEGER_MUSIC_CHANNEL_ID"]],
   "public_origin": "https://watch.lgw323.com",
   "ports": {"public": 9000, "control": 9001, "discord_health": 9010, "watch_health": 9011},
-  "gemini_model": "gemini-flash-latest",
   "key_id": "REPLACE_WITH_NONSECRET_KEY_ID",
   "limits": {},
   "backup_remote": null

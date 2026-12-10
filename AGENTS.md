@@ -1,7 +1,7 @@
 # DiscordBot Agent Rules
 
 이 문서는 DiscordBot 프로젝트를 수정하는 AI 에이전트와 개발자가 따라야 할 작업 원칙을 정의합니다.
-이 프로젝트는 친구들이 사용하는 단일 Discord 커뮤니티의 음악 봇에서 시작했으며, 음악 재생, 대화 요약,
+이 프로젝트는 친구들이 사용하는 단일 Discord 커뮤니티의 음악 봇에서 시작했으며, 음악 재생,
 경험치와 생일 관리, Watch Together, 관리자 로그 기능을 함께 제공합니다.
 
 ## 1. 가장 중요한 원칙
@@ -55,9 +55,8 @@
 - 음악 채널은 대화용이 아닌 전용 jukebox 채널입니다. 기존 dashboard 유지와 메시지 정리 동작을 보존합니다.
 - 음악 즐겨찾기는 guild별이 아니라 Discord 사용자별 공용 목록입니다. 명시적 요청 없이 guild 범위를 추가하지 않습니다.
 - 재시작 후에는 이전 음성 채널, 재생 위치, 대기열, 반복·자동 재생 설정을 모두 복원하는 것을 목표 동작으로 유지합니다.
-- `summary/`는 메시지 수집과 Gemini 통신을 구분합니다.
 - `leveling/`과 `birthday/`는 기존 XP 공식, 사용자 데이터, 알림 시간을 보존합니다.
-- 요약 대상 채널과 생일 알림 채널은 친구들이 대화하는 같은 메인 채널을 사용하는 것이 현재 의도입니다.
+- 생일 알림은 친구들이 대화하는 기존 메인 채널로 보냅니다.
 - `watch_together/`는 Discord 초대, FastAPI/WebSocket 서버, 브라우저 화면을 구분합니다.
 - Watch Together는 신뢰하는 친구들이 초대 링크를 공유하는 방식입니다. 별도 로그인이나 방장 권한을 임의로 추가하지 않되, 개인 관리 서버에는 새 세션 알림과 관리자 전용 강제 종료 수단을 유지합니다. 브라우저 입력값에는 escaping과 validation을 적용합니다.
 - `logging/`은 다른 library의 handler를 무조건 제거하거나 reconnect마다 중복 handler를 추가하지 않도록 주의합니다.
@@ -75,7 +74,7 @@
 ## 4. Test 원칙
 
 - 기본 전체 test 명령은 `pytest tests/`입니다.
-- test 실행 전에 test가 실제 DB, network, Discord, Gemini, YouTube, systemd에 접근하지 않는지 확인합니다.
+- test 실행 전에 test가 실제 DB, network, Discord, YouTube, systemd에 접근하지 않는지 확인합니다.
 - 외부 통신은 mock 또는 fake adapter로 대체합니다.
 - background task, Uvicorn server, Discord View, logging handler는 test 종료 시 정리합니다.
 - DB 변경은 임시 DB에서 schema, CRUD, backup, restore를 검증합니다.

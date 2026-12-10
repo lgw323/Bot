@@ -12,8 +12,6 @@ discord.py[voice]>=2.7.1
 
 # Utilities/Others
 cryptography==42.0.5
-# AI Services
-google-genai>=2.14.0
 
 # Media Downloading
 yt-dlp[default]==2026.8.19

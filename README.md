@@ -1,14 +1,13 @@
 # DiscordBot
 
 친구들과 사용하는 Discord 서버를 위한 다기능 봇입니다. 음악 전용 채널의
-주크박스, 대화 요약, 경험치와 랭킹, 생일 알림, YouTube 동시 시청, 관리자 로그를
+주크박스, 경험치와 랭킹, 생일 알림, YouTube 동시 시청, 관리자 로그를
 한 프로그램에서 제공합니다.
 
 ## 주요 기능
 
 - 음악 재생, 대기열, 반복, 자동 재생, 사용자별 즐겨찾기
 - 봇 재시작 후 음성 채널, 재생 위치와 대기열 복원
-- 지정 채널 대화 수집 및 Gemini 요약
 - 채팅·음성 활동 기반 경험치, 내 정보와 랭킹
 - 생일 등록, 목록과 오전 9시 알림
 - 링크로 입장하는 Watch Together 동시 시청방
@@ -43,7 +42,7 @@ python -m pytest tests/
 차단하고, 실행 셸에서 상속된 앱 설정을 제거합니다. 필요한 설정은 테스트가 명시적인
 합성 값으로 제공합니다. 이 보호는 일반 fixture보다 먼저 적용되며 운영 실행에는 적용되지 않습니다.
 테스트는 `tests/conftest.py`가 준비한 임시 SQLite DB와 임시 백업 경로를
-사용합니다. 실제 `data/bot_database.db`, 실제 SQL 백업, Discord, Gemini,
+사용합니다. 실제 `data/bot_database.db`, 실제 SQL 백업, Discord,
 YouTube, GitHub와 systemd에는 접근하지 않습니다.
 
 Linux process 종료 회귀는 명시적으로 선택한 비운영 Linux/systemd 환경에서만 실행합니다.
@@ -95,7 +94,7 @@ python -m pytest tests/ -W error::RuntimeWarning -W error::pytest.PytestUnraisab
 
 | 위치 | 역할 |
 | --- | --- |
-| `src/discordbot/` | 현재 V2 platform, 저장소, Engagement, Summary, Music, Watch와 composition |
+| `src/discordbot/` | 현재 V2 platform, 저장소, Engagement, Music, Watch와 composition |
 | `compatibility/v1/` | 출처와 해시가 기록된 DB·Engagement·Music 비교 참조; 운영 runtime에서 import 금지 |
 | `scripts/` | 격리된 데이터 호환성 리허설과 명시적으로 선택하는 검증 도구 |
 | `deploy/` | V2 immutable release, systemd 자산과 운영 절차 |

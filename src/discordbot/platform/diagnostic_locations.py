@@ -16,7 +16,6 @@ PUBLIC_FRAME_PATHS = frozenset(
     discordbot/composition/production_discord.py
     discordbot/composition/production_watch.py
     discordbot/composition/runtime.py
-    discordbot/composition/summary.py
     discordbot/composition/watch_app.py
     discordbot/composition/worker.py
     discordbot/engagement/__init__.py
@@ -111,20 +110,6 @@ PUBLIC_FRAME_PATHS = frozenset(
     discordbot/storage/adapters/watch_schema.py
     discordbot/storage/ports/__init__.py
     discordbot/storage/ports/contracts.py
-    discordbot/summary/__init__.py
-    discordbot/summary/adapters/__init__.py
-    discordbot/summary/adapters/discord_io.py
-    discordbot/summary/adapters/discord_ui.py
-    discordbot/summary/adapters/gemini.py
-    discordbot/summary/adapters/runtime.py
-    discordbot/summary/application/__init__.py
-    discordbot/summary/application/capture.py
-    discordbot/summary/application/service.py
-    discordbot/summary/domain/__init__.py
-    discordbot/summary/domain/failures.py
-    discordbot/summary/domain/models.py
-    discordbot/summary/ports/__init__.py
-    discordbot/summary/ports/io.py
     discordbot/watch/__init__.py
     discordbot/watch/adapters/__init__.py
     discordbot/watch/adapters/control_client.py

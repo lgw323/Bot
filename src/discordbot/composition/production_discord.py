@@ -21,8 +21,6 @@ from discordbot.platform.clock import SystemClock, Uuid4Generator
 from discordbot.platform.tasks import TaskSupervisor
 from discordbot.storage.adapters.execution import DatabaseConfig, SqliteDatabase
 from discordbot.operations.adapters.cli import validate_candidate
-from discordbot.summary.adapters.gemini import GeminiProvider
-from discordbot.summary.adapters.runtime import Scope, SummaryConfig, SummaryResource
 from discordbot.watch.adapters.discord_runtime import DiscordWatchResource
 
 
@@ -37,7 +35,7 @@ class DiscordFeatures:
         self.gateway = None
         self.runtime = None
         self.started = []
-        self.music = self.deferred = self.summary = None
+        self.music = self.deferred = None
         self.logs = None
         self.operations = None
         self._operational_readiness: Callable[[], bool] = lambda: False
@@ -47,8 +45,6 @@ class DiscordFeatures:
         await validate_candidate(s.database)
         engagement = EngagementResource(self.bot, self.database, EngagementConfig(s.master, s.main_channels), self.clock,
             TaskSupervisor(capacity=2, history_capacity=8, clock=self.clock), Uuid4Generator().new_id())
-        self.summary = SummaryResource(self.bot, SummaryConfig(tuple(Scope(g, c) for g, c in s.main_channels)),
-            GeminiProvider(s.secrets.gemini_key, s.gemini_model), self.clock, r.telemetry)
         watch = DiscordWatchResource(self.bot, s.public_origin, f"http://127.0.0.1:{s.control_port}",
             s.secrets.control_key, s.admin_channel, s.master, self.clock, r.telemetry)
         watch.controller.diagnostics = receive_watch_diagnostics
@@ -74,7 +70,7 @@ class DiscordFeatures:
             self.logs.on_delivered = self.operations.notice_delivered
             self.logs.panel_link_provider = self.operations.verified_link
         self.gateway = Gateway(self.bot, s.secrets.discord_token)
-        resources = (engagement, self.summary, watch, self.gateway, self.deferred)
+        resources = (engagement, watch, self.gateway, self.deferred)
         optional = tuple(resource for resource in (self.logs, self.operations) if resource is not None)
         for resource in (*resources, *optional):
             self.started.append(resource)
@@ -108,7 +104,6 @@ class DiscordFeatures:
         return {"music_actors": len(self.music.actors) if self.music else 0,
                 "music_cache_bytes": self.music.cache.bytes if self.music else 0,
                 "music_processes": len(self.music.processes.children) if self.music else 0,
-                "summary_waiting": self.summary.service.waiting if self.summary else 0,
                 **(self.logs.gauges() if self.logs is not None else {}),
                 **(self.operations.gauges() if self.operations is not None else {})}
 

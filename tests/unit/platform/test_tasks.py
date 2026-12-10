@@ -31,7 +31,7 @@ def _spec(
 ) -> TaskSpec:
     return TaskSpec(
         name=name,
-        owner="summary",
+        owner="watch",
         work_id="job-7",
         correlation_id="correlation-9",
         deadline_seconds=deadline,
@@ -61,7 +61,7 @@ async def test_supervisor_owns_metadata_context_and_success_observation() -> Non
 
     task = supervisor.start(_spec(), work)
     snapshot = supervisor.snapshot()
-    assert task.get_name() == "summary:job-7:worker"
+    assert task.get_name() == "watch:job-7:worker"
     assert snapshot.active[0].spec.work_id == "job-7"
     assert snapshot.active[0].deadline_at > snapshot.active[0].started_at
 
@@ -206,7 +206,7 @@ def test_restart_and_task_metadata_are_bounded_and_validated() -> None:
     with pytest.raises(ValueError, match="work_id"):
         TaskSpec(
             name="worker",
-            owner="summary",
+            owner="watch",
             work_id="",
             correlation_id="correlation",
             deadline_seconds=1,

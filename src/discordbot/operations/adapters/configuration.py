@@ -18,7 +18,6 @@ from discordbot.platform.errors import ConfigurationError
 @dataclass(frozen=True, slots=True)
 class Secrets:
     discord_token: str = field(default="", repr=False)
-    gemini_key: str = field(default="", repr=False)
     db_key: bytes = field(default=b"", repr=False)
     control_key: str = field(default="", repr=False)
     capability_key: str = field(default="", repr=False)
@@ -52,7 +51,6 @@ class Settings:
     control_port: int
     discord_health_port: int
     watch_health_port: int
-    gemini_model: str
     key_id: str
     limits: tuple[tuple[str, int], ...]
     secrets: Secrets = field(repr=False)
@@ -125,8 +123,9 @@ def load_settings(path: Path, credentials: Path, service: str) -> Settings:
     try:
         value = read_json(path, 65536, reject_duplicates=True)
         expected = {"version", "environment", "paths", "master", "admin_channel", "main_channels", "music_channels",
-                    "public_origin", "ports", "gemini_model", "key_id", "limits", "backup_remote"}
-        if set(value) != expected or value["version"] != 1 or value["environment"] not in {"staging", "production"}:
+                    "public_origin", "ports", "key_id", "limits", "backup_remote"}
+        # Older release configs may still name the retired summary provider.
+        if set(value) - {"gemini_model"} != expected or value["version"] != 1 or value["environment"] not in {"staging", "production"}:
             raise ValueError
         if service not in {"discord-bot", "watch-web", "operations"}:
             raise ValueError
@@ -177,8 +176,6 @@ def load_settings(path: Path, credentials: Path, service: str) -> Settings:
                 raise ValueError
         from discordbot.operations.adapters.filesystem import identifier
         identifier(value["key_id"])
-        if not isinstance(value["gemini_model"], str) or not value["gemini_model"].strip():
-            raise ValueError
         if value["environment"] == "production":
             # The shipped staging example must never become production merely by
             # changing its environment label. Real resource existence remains a live gate.
@@ -187,11 +184,11 @@ def load_settings(path: Path, credentials: Path, service: str) -> Settings:
             if (any(item in {1, 2, 3, 4, 5} for item in ids)
                     or origin.hostname in {"localhost", "watch.yourdomain.com"}
                     or origin.hostname.endswith((".invalid", ".example", ".localhost"))
-                    or any(placeholder(value[key]) for key in ("public_origin", "gemini_model", "key_id"))
+                    or any(placeholder(value[key]) for key in ("public_origin", "key_id"))
                     or value["key_id"].lower().startswith(("staging", "phase9-synthetic"))):
                 raise ConfigurationError("production placeholders must be replaced before startup")
         secret_values = {}
-        names = {"discord-bot": ("discord_token", "gemini_key", "control_key"),
+        names = {"discord-bot": ("discord_token", "control_key"),
                  "watch-web": ("capability_key", "control_key"), "operations": ("db_key",)}[service]
         for name in names:
             text = read_secret(credentials, name)
@@ -217,7 +214,7 @@ def load_settings(path: Path, credentials: Path, service: str) -> Settings:
         return Settings(service, value["environment"], **parsed, master=value["master"], admin_channel=value["admin_channel"],
                         **channels, public_origin=value["public_origin"], public_port=ports["public"], control_port=ports["control"],
                         discord_health_port=ports["discord_health"], watch_health_port=ports["watch_health"],
-                        gemini_model=value["gemini_model"], key_id=value["key_id"],
+                        key_id=value["key_id"],
                         limits=tuple(sorted(value["limits"].items())), secrets=Secrets(**secret_values),
                         backup_remote=backup_remote, log_channel=log_channel)
     except ConfigurationError:
