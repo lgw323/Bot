@@ -108,7 +108,7 @@ class MusicActor:
             elapsed += max(0, self.clock.monotonic() - self._started_at)
         return Projection(self.guild_id, self._revision, self._generation, tuple(self._queue), self._current,
                           self._session, self._attempt, self._status,
-                          int(min(elapsed, self._current.duration)) if self._current else 0,
+                          int(min(elapsed, self._current.duration or 86400)) if self._current else 0,
                           self._volume, self._loop, self._autoplay, self._text_channel, self._voice_channel,
                           self._retry_at, self._error, self._status == "paused" or self._resume_paused)
 
@@ -441,10 +441,12 @@ class MusicActor:
         elif op == "loop":
             self._loop = LoopMode((self._loop.value + 1) % 3)
         elif op == "autoplay":
-            self._autoplay = bool(p["enabled"])
+            self._autoplay = bool(p.get("enabled", not self._autoplay))
             if not self._autoplay:
                 self._cancel("autoplay")
         elif op == "volume":
+            if p.get("expected_volume", self._volume) != self._volume:
+                raise ConflictError("stale volume setting", safe_message="음량 설정이 바뀌었습니다. 다시 열어 주세요.")
             value = volume_value(p["value"])
             await self.repository.set_volume(self.guild_id, value, DatabaseRequest.within(3))
             self._volume = value

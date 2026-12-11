@@ -36,7 +36,9 @@ async def test_frozen_pause_callback_controls_current_audio_once_per_click(rig, 
     button = pause_button(frozen)
     try:
         for expected_audio, expected_state, icon in [(False, 'paused', '▶️'), (True, 'playing', '⏸️')]:
-            await button.callback(interaction())
+            request = interaction()
+            request.data = {"custom_id": button.custom_id, "component_type": 2, "id": button.id}
+            await button.callback(request)
             assert audible[0] is expected_audio, 'one click must affect actual audio, even with a stale View'
             assert actor.projection().status == expected_state
             projected = build_dashboard(control, actor.projection())

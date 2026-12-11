@@ -30,7 +30,10 @@ async def test_public_connect_failure_replies_once_and_next_request_recovers(rig
     rig[3].connect.side_effect=error('private synthetic')
     try:
         await control.message(request)
-        request.channel.send.assert_awaited_once_with('노래 정보를 가져오는 중 오류가 발생했습니다.',delete_after=8)
+        request.channel.send.assert_awaited_once()
+        assert request.channel.send.call_args.args == ('노래 정보를 가져오는 중 오류가 발생했습니다.',)
+        assert request.channel.send.call_args.kwargs['delete_after'] == 8
+        assert request.channel.send.call_args.kwargs['allowed_mentions'].to_dict() == {'parse': []}
         assert actor.projection().current is None
         rig[3].connect.side_effect=None
         request.id=78
@@ -120,7 +123,7 @@ async def test_selection_accepted_or_uncertain_enqueue_stays_consumed(rig, failu
         return value
     actor.ask=ask
     request=interaction()
-    if failure=='response': request.followup.send.side_effect=TimeoutError('uncertain response')
+    if failure=='response': request.edit_original_response.side_effect=TimeoutError('uncertain response')
     try:
         if failure=='cancel':
             with pytest.raises(asyncio.CancelledError):
@@ -130,7 +133,9 @@ async def test_selection_accepted_or_uncertain_enqueue_stays_consumed(rig, failu
         await view.perform(interaction(),'add')
         await settle(lambda:actor.projection().status=='playing')
         assert not actor.projection().queue and rig[6].record_start.await_count==1
-        if failure=='response': assert request.followup.send.await_count==1
+        if failure=='response':
+            assert request.edit_original_response.await_count==1
+            request.followup.send.assert_not_awaited()
     finally: view.stop(); await control.stop()
 
 
@@ -159,9 +164,9 @@ async def test_partial_favorite_delete_failure_stays_consumed(rig):
     view.selected={'1','2'}; view.deleting=True
     rig[6].remove_favorite.side_effect=[True,TimeoutError('ambiguous delete')]
     try:
-        await view.perform(interaction(),'add')
+        await view.perform(interaction(),'delete')
         assert view.consumed and not view.adding
-        await view.perform(interaction(),'add')
+        await view.perform(interaction(),'delete')
         assert rig[6].remove_favorite.await_count==2
     finally: view.stop(); await control.stop()
 
@@ -207,7 +212,9 @@ async def test_sdk_selection_same_view_recovers_after_connect_failure(rig):
         rig[3].connect.side_effect=None
         second=await dispatch(2)
         await settle(lambda:actor.projection().status=='playing')
-        assert second.followup.send.await_count==1 and view.is_finished()
+        second.edit_original_response.assert_awaited_once()
+        result = second.edit_original_response.call_args.kwargs['view']
+        assert not result.is_dispatchable() and view.is_finished()
         assert rig[6].record_start.await_count==1
     finally: view.stop(); await control.stop()
 

@@ -153,6 +153,7 @@ async def test_dashboard_refresh_retains_real_discord_component_dispatch(rig, tm
         provider=rig[5], library=rig[4], audio_factory=lambda _: rig[3])
     try:
         actor = await runtime.actor(100)
+        await actor.ask("connect", channel_id=123)
         for _ in range(3):
             await actor.ask("loop")
             await runtime.dashboard(100, actor.projection())

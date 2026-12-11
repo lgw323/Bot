@@ -7,12 +7,13 @@ from uuid import uuid4
 
 from discordbot.music.adapters.audio import DiscordAudio
 from discordbot.music.adapters.cache import DiskCache
-from discordbot.music.adapters.discord_ui import MusicController, build_dashboard
+from discordbot.music.adapters.discord_ui import MusicController, build_dashboard, dashboard_buttons
 from discordbot.music.adapters.processes import ProcessPool
 from discordbot.music.adapters.providers import CachedMediaLibrary, YtDlpProvider
 from discordbot.music.adapters.snapshots import SnapshotStore
 from discordbot.music.application.actor import MusicActor
-from discordbot.music.domain.model import Bounds
+from discordbot.music.domain.model import Bounds, Projection
+from discordbot.music.ports.repository import PlayCount
 from discordbot.platform.errors import ShutdownError, CapacityError, ConflictError
 from discordbot.platform.tasks import require_tasks_stopped, TaskSpec, TaskSupervisor
 from discordbot.storage.ports.contracts import DatabaseRequest
@@ -24,17 +25,10 @@ class Sleeper:
 
 
 def _is_dashboard(message: Any, channel_id: int, author_id: int) -> bool:
-    import discord
     if (message.channel.id != channel_id or message.author.id != author_id or message.webhook_id
             or not (message.embeds or message.flags.components_v2)):
         return False
-    buttons = set()
-    remaining = list(message.components)
-    while remaining:
-        component = remaining.pop()
-        if component.type == discord.ComponentType.button:
-            buttons.add(component.custom_id)
-        remaining.extend(getattr(component, 'children', ()))
+    buttons = {component.custom_id for component in dashboard_buttons(message)}
     return {'music:pause', 'music:skip', 'music:leave', 'music:favorite', 'music:queue',
             'music:loop', 'music:autoplay', 'music:favorites', 'music:search'} <= buttons
 
@@ -69,13 +63,14 @@ class MusicResource:
         self.messages: dict[int, Any] = {}
         self.dashboard_views: dict[int, Any] = {}
         self._dashboard_locks = {guild: asyncio.Lock() for guild in channels}
-        self._dashboard_revisions: dict[int, int] = {}
+        self._dashboard_positions: dict[int, tuple[int, int]] = {}
+        self._checkpoint_positions: dict[int, tuple[int, int]] = {}
+        self._rankings: dict[int, tuple[int, tuple[PlayCount, ...]]] = {}
         self._dashboard_render: dict[int, tuple] = {}
         self._history_before: dict[int, Any] = {}
         self._send_nonces: dict[int, str] = {}
-        self._cleaned_sessions: dict[int, str | None] = {}
         self._lock = asyncio.Lock()
-        self._dirty: dict[int, Any] = {}
+        self._dirty: dict[int, Projection] = {}
         self._refresh_task = self._tick_task = None
         self.controller = MusicController(self.actor, repository, clock, channels, master)
         self.started = self.closed = self.restoring = False
@@ -102,7 +97,7 @@ class MusicResource:
                     bounds=self.bounds, changed=self.changed, fail_fast=self.fail_fast, full_sweep=self.full_sweep)
             return self.actors[guild]
 
-    def changed(self, state: Any) -> None:
+    def changed(self, state: Projection) -> None:
         if self.closed or self._stopping or self.restoring or state.guild_id in self.failed_restore:
             return
         self._dirty[state.guild_id] = state
@@ -114,10 +109,13 @@ class MusicResource:
             await asyncio.sleep(.25)
             pending, self._dirty = self._dirty, {}
             for guild, state in pending.items():
-                try:
-                    await self.snapshots.save(state)
-                except Exception:
-                    self.error = "checkpoint_failed"
+                position = (state.revision, state.elapsed)
+                if self._checkpoint_positions.get(guild) != position:
+                    try:
+                        await self.snapshots.save(state)
+                        self._checkpoint_positions[guild] = position
+                    except Exception:
+                        self.error = "checkpoint_failed"
                 try:
                     await self.dashboard(guild, state)
                 except Exception:
@@ -127,15 +125,20 @@ class MusicResource:
             if self._dirty and not self.closed and not self._stopping:
                 self._refresh_task = self._spawn("dashboard-checkpoint", self._refresh)
 
-    async def dashboard(self, guild: int, state: Any) -> None:
+    async def dashboard(self, guild: int, state: Projection) -> None:
         async with self._dashboard_locks[guild]:
             actor = self.actors.get(guild)
             if actor is not None:
                 state = actor.projection()
-            if state.revision < self._dashboard_revisions.get(guild, -1):
+            revision, elapsed = self._dashboard_positions.get(guild, (-1, 0))
+            if state.revision < revision:
+                return
+            # Revision changes publish immediately. Only advancing time uses the 20s cadence.
+            if (guild in self._dashboard_render and state.revision == revision
+                    and 0 <= state.elapsed - elapsed < 20):
                 return
             await self._publish_dashboard(guild, state)
-            self._dashboard_revisions[guild] = state.revision
+            self._dashboard_positions[guild] = (state.revision, state.elapsed)
 
     async def _find_dashboard(self, guild: int, channel: Any) -> Any | None:
         import discord
@@ -165,7 +168,11 @@ class MusicResource:
         channel = self.bot.get_channel(self.channels[guild])
         if channel is None or channel.id != self.channels[guild] or channel.guild.id != guild:
             raise ConflictError("Music dashboard channel unavailable")
-        top = await self.repository.list_play_counts(guild, DatabaseRequest.within(3), limit=3)
+        revision, top = self._rankings.get(guild, (-1, ()))
+        if revision != state.revision:
+            # Playback starts advance the actor revision; progress alone cannot change the ranking.
+            top = await self.repository.list_play_counts(guild, DatabaseRequest.within(3), limit=3)
+            self._rankings[guild] = (state.revision, top)
         view = build_dashboard(self.controller, state, top)
         render = (view.to_components(), state.session_id, state.generation, tuple(song.url for song in top))
         if render == self._dashboard_render.get(guild):
@@ -224,12 +231,9 @@ class MusicResource:
                 self.bot.add_view(view, message_id=message.id)
             self.messages[guild] = message
             self.dashboard_views[guild] = view
-            # Preserve dashboard/pinned messages and bounded jukebox cleanup.
-            new_track = state.session_id is not None and self._cleaned_sessions.get(guild) != state.session_id
-            if channel.permissions_for(channel.guild.me).manage_messages and (new_dashboard or new_track):
+            if (old_view is None or new_dashboard) and channel.permissions_for(channel.guild.me).manage_messages:
                 await channel.purge(limit=100, check=lambda item: item.id != message.id and not item.pinned
-                                    and (new_track or item.author.id == self.bot.user.id))
-            self._cleaned_sessions[guild] = state.session_id
+                                    and _is_dashboard(item, channel.id, self.bot.user.id))
             self._dashboard_render[guild] = render
         finally:
             if self.dashboard_views.get(guild) is not view:
@@ -257,7 +261,11 @@ class MusicResource:
         for guild in self.channels:
             if guild in self.failed_restore: continue
             actor = await self.actor(guild)
-            self.changed(actor.projection())
+            state = actor.projection()
+            if (guild not in self._dashboard_render
+                    or self._dashboard_positions[guild][0] != state.revision
+                    or self._checkpoint_positions.get(guild) != (state.revision, state.elapsed)):
+                self.changed(state)
 
     def _schedule_tick(self) -> None:
         if self.closed or self._stopping or self._tick_task is not None: return
