@@ -19,8 +19,6 @@ def healthy():
 
 
 @pytest.mark.parametrize('event',[
-    {'event':'summary.request','result':'external_temporary','http_status':503},
-    {'event':'summary.request','result':'external_temporary','http_status':429},
     {'event':'music.work_failed','stage':'prepare','error_code':'external_permanent'},
     {'event':'music.work_failed','stage':'tts','error_code':'external_temporary'},
     {'event':'music.ui_failed','stage':'action','error_code':'internal'},
@@ -30,7 +28,7 @@ def test_functional_failure_keeps_healthy_pair_for_independent_watch(event):
     hard,soft=m.full_sweep_failures(diag)
     assert hard is None and soft==[event]
     assert m.health_trigger(healthy(),healthy(),RELEASE,0) is None
-    # Original strict observer keeps its legacy Summary/Music stop policy.
+    # Original strict observer keeps its Music stop policy.
     if event['event']!='music.ui_failed': assert m.failure_trigger([event])
 
 
@@ -56,7 +54,7 @@ def test_failure_classification_never_invokes_subprocess_or_network(monkeypatch)
     m=observer()
     monkeypatch.setattr(m.subprocess,'run',lambda *a,**k: pytest.fail('unexpected process or request'))
     for _ in range(5):
-        hard,soft=m.full_sweep_failures({'recent_stages':[{'event':'summary.request','result':'external_temporary','http_status':503}]})
+        hard,soft=m.full_sweep_failures({'recent_stages':[{'event':'music.command_failed','stage':'connect','error_code':'external_temporary'}]})
         assert hard is None and soft
     assert m.full_sweep_failures({'event_counts':{'task.retrying':1}})[0]=='automatic_retry_during_sweep'
 
@@ -126,14 +124,14 @@ def test_handoff_requires_every_gate_and_human_confirmation(tmp_path):
           'replacement_guard':'phase10-retry-'+RELEASE[2:18]+'-post-cutover-test.service'}
     path=control/'all-gates-pass.json';path.write_text(json.dumps(data))
     assert m.handoff_ready(control,RELEASE,state,[])
-    assert not m.handoff_ready(control,RELEASE,state,[{'event':'summary.request'}])
-    data['gates']['summary']='FAIL';path.write_text(json.dumps(data))
+    assert not m.handoff_ready(control,RELEASE,state,[{'event':'music.work_failed'}])
+    data['gates']['profile']='FAIL';path.write_text(json.dumps(data))
     assert not m.handoff_ready(control,RELEASE,state,[])
 
 
-def test_full_observation_continues_across_summary_music_tts_then_stops_at_deadline(tmp_path,monkeypatch):
+def test_full_observation_continues_across_connect_music_tts_then_stops_at_deadline(tmp_path,monkeypatch):
     m=observer();clock=[0.];samples=[];stops=[];written=[]
-    events=[{'event':'summary.request','result':'external_temporary','http_status':503},
+    events=[{'event':'music.command_failed','stage':'connect','error_code':'external_temporary'},
             {'event':'music.work_failed','stage':'prepare','error_code':'external_permanent'},
             {'event':'music.work_failed','stage':'tts','error_code':'external_temporary'}]
     monkeypatch.setattr(m.time,'monotonic',lambda:clock[0])

@@ -164,11 +164,6 @@ def test_recovery_incident_ids_and_timestamps_do_not_bypass_duplicate_window():
     *[('music.ui_failed' if stage == 'selection' else 'music.command_failed',
        'failed', {'stage': stage, 'error_code': 'internal'}, 'internal')
       for stage in ('request', 'message_request', 'selection')],
-    *[('summary.request', result, {'reason': 'transport_error'}, result)
-      for result in ('external_temporary', 'external_permanent', 'database_unavailable',
-                     'deadline_exceeded', 'capacity')],
-    ('summary.preload', 'failed', {}, 'unspecified'),
-    ('summary.response', 'delivery_failed', {}, 'unspecified'),
     ('watch.invite', 'failed', {}, 'unspecified'),
     ('watch.maintenance', 'failed', {}, 'unspecified'),
     ('watch.shutdown', 'deadline', {}, 'deadline_exceeded'),
@@ -215,19 +210,16 @@ async def test_feature_failure_identity_survives_actual_telemetry_send(
 
 
 @pytest.mark.parametrize('event,result', [
-    ('summary.request', 'success'), ('summary.request', 'cancellation'),
-    ('summary.request', 'not_found'), ('summary.request', 'validation'),
-    ('summary.request', 'authorization'), ('summary.request', 'conflict'),
     ('watch.cleanup', 'pending'), ('watch.invite_cleanup', 'pending'),
     ('watch.compensation', 'pending_expiry'), ('watch.metadata', 'success'),
-    ('other.request', 'external_temporary'), ('summary.request', 'private result'),
+    ('other.request', 'external_temporary'), ('watch.metadata', 'private result'),
 ])
 def test_feature_result_admission_does_not_promote_routine_or_unknown_events(event, result):
     assert notice(record(logging.INFO, 'discordbot.events', fields={'event': event, 'result': result})) is None
 
 
-def test_summary_failure_code_precedence_http_bounds_and_extended_fields_are_safe():
-    fields = {'event': 'summary.request', 'result': 'external_temporary',
+def test_watch_failure_code_precedence_http_bounds_and_extended_fields_are_safe():
+    fields = {'event': 'watch.metadata', 'result': 'unavailable',
               'reason': 'http_server_error', 'http_status': 503}
     item = notice(record(logging.INFO, 'discordbot.events', fields=fields))
     assert item is not None and 'Code: external_temporary' in item.description
@@ -242,20 +234,20 @@ def test_summary_failure_code_precedence_http_bounds_and_extended_fields_are_saf
     assert notice(record(logging.INFO, 'external', fields=fields)) is None
 
 
-def test_summary_typed_failure_dedup_ignores_identity_but_separates_error_codes():
+def test_watch_failure_dedup_ignores_identity_but_separates_error_codes():
     owner, now, _ = fixture()
     try:
         for number in range(20):
-            owner.enqueue(notice(record(logging.INFO, fields={'event': 'summary.request',
-                'result': 'external_temporary', 'reason': 'http_server_error', 'http_status': 503,
+            owner.enqueue(notice(record(logging.INFO, fields={'event': 'watch.metadata',
+                'result': 'unavailable', 'reason': 'http_server_error', 'http_status': 503,
                 'work_id': f'{number:032x}'})))
         assert len(owner.queue) == 1
-        owner.enqueue(notice(record(logging.INFO, fields={'event': 'summary.request',
-            'result': 'external_permanent'})))
+        owner.enqueue(notice(record(logging.INFO, fields={'event': 'watch.metadata',
+            'result': 'unavailable', 'error_code': 'external_permanent'})))
         assert len(owner.queue) == 2
         now[0] = 60
-        owner.enqueue(notice(record(logging.INFO, fields={'event': 'summary.request',
-            'result': 'external_permanent'})))
+        owner.enqueue(notice(record(logging.INFO, fields={'event': 'watch.metadata',
+            'result': 'unavailable', 'error_code': 'external_permanent'})))
         assert len(owner.queue) == 3
     finally:
         owner.handler.close()

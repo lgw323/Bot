@@ -13,7 +13,7 @@ def test_wizard_collects_ordered_hidden_inputs_and_generates_independent_watch_k
     template = json.loads((Path(__file__).resolve().parents[3] / "deploy/production/config.template.json").read_text())
     key = base64.urlsafe_b64encode(b"s" * 32).decode()
     hidden = iter(("synthetic-token", "mismatch", "synthetic-token", "synthetic-token",
-                   "synthetic-gemini", "synthetic-gemini", key, key))
+                   key, key))
     visible = iter(("not-an-id", "1", "100001", "100002", "100003", "100004", "100005", ""))
     monkeypatch.setattr(setup.getpass, "getpass", lambda _: next(hidden))
     monkeypatch.setattr("builtins.input", lambda _: next(visible))

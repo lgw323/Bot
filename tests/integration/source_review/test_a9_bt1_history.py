@@ -39,7 +39,7 @@ def test_prechange_rejection_and_routing(tmp_path, monkeypatch):
     baseline = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, baseline)
     spec.loader.exec_module(baseline)
-    value = json.loads((ROOT / "deploy/config.example.json").read_text())
+    value = json.loads(subprocess.check_output(["git", "show", HEAD + ":deploy/config.example.json"], cwd=ROOT))
     value["paths"] = {key: str(tmp_path / key) for key in value["paths"]}
     value["backup_remote"] = ISOLATED
     file = tmp_path / "config.json"

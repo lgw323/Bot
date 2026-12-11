@@ -29,7 +29,7 @@ def config_files(tmp_path):
     config["paths"] = {key: str(tmp_path / key) for key in config["paths"]}
     file = tmp_path / "config.json"
     file.write_text(json.dumps(config))
-    for name, value in {"discord_token": "fake-token", "gemini_key": "fake-gemini", "db_key": Fernet.generate_key().decode(),
+    for name, value in {"discord_token": "fake-token", "db_key": Fernet.generate_key().decode(),
                         "control_key": "c" * 32, "capability_key": "k" * 32}.items():
         path = tmp_path / name
         path.write_text(value)
@@ -45,6 +45,38 @@ def test_secret_is_not_in_repr_and_service_credentials_are_separate(config_files
     (credentials / "discord_token").unlink()
     assert load_settings(file, credentials, "watch-web").secrets.capability_key
     with pytest.raises(ConfigurationError): load_settings(file, credentials, "discord-bot")
+
+
+@pytest.mark.asyncio
+async def test_command_sync_after_summary_retirement(config_files, monkeypatch):
+    from discordbot.composition.production_discord import assemble
+    from discordbot.storage.adapters.recovery import DataRecovery
+    from discordbot.storage.ports.contracts import DatabaseRequest
+    from discordbot.watch.adapters.control_client import LoopbackClient
+
+    file, credentials = config_files
+    settings = load_settings(file, credentials, "discord-bot")
+    config = PlatformConfig(ServiceKind.DISCORD_BOT, Environment.TEST, "release")
+    runtime, features, *_ = assemble(config, settings)
+    bot = features.bot
+    monkeypatch.setattr(bot, "login", AsyncMock())
+    monkeypatch.setattr(LoopbackClient, "call", AsyncMock(return_value={"ready": True}))
+    sync = AsyncMock()
+    monkeypatch.setattr(bot.tree, "sync", sync)
+    try:
+        await DataRecovery(features.database).bootstrap(DatabaseRequest.within(5))
+        await runtime.start()
+        await features.deferred.ready()
+        await features.deferred.work
+        sync.assert_awaited_once_with()
+        commands = {command.name for command in bot.tree.get_commands()}
+        assert {"재생", "시청", "내정보", "랭킹", "생일목록", "생일등록", "생일삭제"} <= commands
+        assert "요약" not in commands
+        assert "summary_waiting" not in features.gauges()
+        engagement = next(resource for resource in features.started if resource.name == "engagement")
+        assert engagement.service.config.birthday_channels == settings.main_channels
+    finally:
+        await runtime.shutdown()
 
 
 @pytest.mark.parametrize("mode,owner", [(stat.S_IFREG | 0o644, 1), (stat.S_IFREG | 0o600, 999), (stat.S_IFDIR | 0o700, 1)])

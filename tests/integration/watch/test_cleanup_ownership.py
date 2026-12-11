@@ -111,12 +111,12 @@ async def test_required_aggregate_retains_failed_partial_child(monkeypatch, clea
     bot.add_cog = add
     if cleanup == 'failure':
         watch.client.stop.side_effect = RuntimeError('synthetic child cleanup failure')
-    settings = NS(database=Path('unused'), master=1, main_channels=(), secrets=NS(gemini_key='synthetic',
-        control_key='synthetic', discord_token='synthetic'), gemini_model='synthetic', public_origin='https://watch.example.test',
+    settings = NS(database=Path('unused'), master=1, main_channels=(), secrets=NS(
+        control_key='synthetic', discord_token='synthetic'), public_origin='https://watch.example.test',
         control_port=9001, admin_channel=1, log_channel=None, cache=Path('unused'), state=Path('unused'), music_channels=())
     replacements = dict(create_engagement_bot=lambda: bot, validate_candidate=AsyncMock(),
-        EngagementResource=lambda *a: Resource('engagement', events), SummaryResource=lambda *a: Resource('summary', events),
-        GeminiProvider=lambda *a: object(), DiscordWatchResource=lambda *a: watch,
+        EngagementResource=lambda *a: Resource('engagement', events),
+        DiscordWatchResource=lambda *a: watch,
         MusicResource=lambda *a, **k: Resource('music', events), SqliteMusicRepository=lambda *a: object(),
         DeferredMusic=lambda *a: Resource('deferred', events), Gateway=lambda *a: Resource('gateway', events))
     for name, value in replacements.items():
@@ -142,7 +142,7 @@ async def test_required_aggregate_retains_failed_partial_child(monkeypatch, clea
         if cleanup == 'clean':
             require_clean_shutdown(report)
             assert features.started == [] and app._partial_resources == []
-            assert events[-3:] == ['stop:summary', 'stop:engagement', 'stop:database']
+            assert events[-2:] == ['stop:engagement', 'stop:database']
             assert watch.closed
         else:
             assert watch in features.started and app._partial_resources == [features]
@@ -161,19 +161,16 @@ async def test_required_aggregate_retains_failed_partial_child(monkeypatch, clea
         await shell.executor.close()
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('kind', ['summary-service', 'summary-resource', 'watch-service', 'engagement', 'music'])
+@pytest.mark.parametrize('kind', ['watch-service', 'engagement', 'music'])
 async def test_equivalent_nested_report_consumers_preserve_dependencies(kind):
     from unittest.mock import MagicMock
     from discordbot.platform.tasks import ShutdownReport
-    from discordbot.summary.application.service import SummaryService
-    from discordbot.summary.adapters.runtime import SummaryResource
     from discordbot.watch.application.service import WatchService
     from discordbot.engagement.adapters.discord_runtime import EngagementResource
     from discordbot.music.adapters.runtime import MusicResource
     supervisor = NS(shutdown=AsyncMock(return_value=ShutdownReport(0, 0, 1)))
     dependency = AsyncMock()
-    owner = NS(supervisor=supervisor, background=supervisor, provider=NS(close=dependency),
-        capture=MagicMock(), _results={}, _closed=False, _owns_bot=True, _stopped=False,
+    owner = NS(supervisor=supervisor, _closed=False, _owns_bot=True, _stopped=False,
         _maintenance=None, health=MagicMock(), sessions={}, writer=NS(release=dependency),
         metadata=NS(close=dependency), epoch='synthetic', bot=MagicMock(), cog=None,
         controller=NS(close=MagicMock(), stop=AsyncMock()), service=NS(stop=dependency),
@@ -184,8 +181,7 @@ async def test_equivalent_nested_report_consumers_preserve_dependencies(kind):
     owner.bot.remove_cog, owner.bot.close = AsyncMock(), dependency
     if kind == 'engagement':
         owner.cog = NS(qualified_name='synthetic')
-    stop = {'summary-service': SummaryService.stop, 'summary-resource': SummaryResource.stop,
-            'watch-service': WatchService.stop, 'engagement': EngagementResource.stop,
+    stop = {'watch-service': WatchService.stop, 'engagement': EngagementResource.stop,
             'music': MusicResource.stop}[kind]
     with pytest.raises(ShutdownError):
         await asyncio.wait_for(stop(owner), .5)

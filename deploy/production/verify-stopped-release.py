@@ -38,7 +38,7 @@ PRESERVED = {
     'phase10-retry-de3aae30a8282843-live-smoke-batch-full-sweep-20260920-01-guard-preservation': DB_SHA,
 }
 CONFIG_SHA = '41edd03aa0c022e7d52bbe8da0814029ab3477eb66824fba438f67a78fd85f40'
-SCOPES = {'discord-bot': ('discord_token', 'gemini_key', 'control_key'),
+SCOPES = {'discord-bot': ('discord_token', 'control_key'),
           'watch-web': ('capability_key', 'control_key'),
           'operations': ('db_key', 'backup_ssh_key', 'known_hosts')}
 CREDENTIAL_SOURCES = {name:CONFIG.parent/'secrets'/name for names in SCOPES.values() for name in names}

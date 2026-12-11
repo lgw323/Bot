@@ -134,7 +134,7 @@ loader; do not chmod an existing immutable release or relax credential access. P
 `PYTHONDONTWRITEBYTECODE`, so source-loading helpers also set `sys.dont_write_bytecode` before imports.
 See the [PHASE 9 evidence](../../docs/rebuild/phases/phase-09/phase-9-report.md).
 
-If staging Discord/Gemini credentials are unavailable, do not borrow PC `.env` values. The explicit
+If staging Discord credentials are unavailable, do not borrow PC `.env` values. The explicit
 `deploy/staging/local_discord.py` fixture can exercise local platform/DB/listeners with a visibly
 synthetic identity. This does not validate actual Discord composition, Gateway or Music restoration.
 Staging helpers refuse existing paths by default; resume only with verified source identity and

@@ -42,6 +42,6 @@ def test_preflight_uses_only_scoped_files_and_does_not_start_application(config_
 def test_hidden_input_rejects_placeholder_and_malformed_keys():
     entry = tool("production/enter_secret.py")
     for name, value in (("db_key", "not-a-key"), ("discord_token", "censored"),
-                        ("gemini_key", "two words"), ("control_key", "short")):
+                        ("discord_token", "two words"), ("control_key", "short")):
         with pytest.raises(ValueError):
             entry.validate(name, value)

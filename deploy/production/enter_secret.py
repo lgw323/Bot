@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 
-NAMES = {"discord_token", "gemini_key", "db_key", "control_key", "capability_key"}
+NAMES = {"discord_token", "db_key", "control_key", "capability_key"}
 
 
 def validate(name: str, value: str) -> None:

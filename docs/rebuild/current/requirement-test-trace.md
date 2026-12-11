@@ -1,5 +1,7 @@
 # Requirement-to-Test Trace
 
+**2026-12-10 현재 상태** — F006–F010(대화 수집·보관·기본/고급 요약·결과 UI)은 지원 종료됐다. 아래 Phase 0·5 표는 당시 검증 기록이다. 현행 회귀 테스트는 `test_command_sync_after_summary_retirement`와 `test_retired_summary_settings_are_optional`이다.
+
 ## Purpose and status vocabulary
 
 기존 F001–F045 표는 2026-09-04 PHASE 0에서 V1 코드와 당시 130개 pytest를 직접

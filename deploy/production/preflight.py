@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 
-SCOPES = {"discord-bot": {"discord_token", "gemini_key", "control_key"},
+SCOPES = {"discord-bot": {"discord_token", "control_key"},
           "watch-web": {"capability_key", "control_key"}, "operations": {"db_key"}}
 
 

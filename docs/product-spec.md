@@ -55,12 +55,11 @@
   유지합니다. 이 경로의 mweb 추출에는 곡별 PO Token을 사용하지만, 일부 스트림이
   FFmpeg의 열린 HTTP Range 요청을 403으로 거부할 수 있습니다.
 
-### 대화 요약
+### 종료된 대화 요약
 
-- 목적은 자리를 비운 친구가 메인 채널의 최근 대화 흐름을 빠르게 파악하도록
-  돕는 것입니다.
-- 요약은 지정된 채널의 메시지만 수집해 Gemini에 전달합니다.
-- 요약 대상 시간과 공개 응답 방식을 포함한 기존 슬래시 명령 동작을 유지합니다.
+2026-12-10에 대화 요약을 종료했습니다. 명령 동기화 후에는 `/요약`이 사라지고,
+요약을 위한 채널 기록 조회·대화 수집·Gemini 전송도 종료됩니다. 기존 Discord 요약 메시지는
+채널에 남으며 버튼 지원은 종료됩니다. 생일 알림은 계속 서버별 메인 채널로 보냅니다.
 
 ### 경험치와 랭킹
 
@@ -111,7 +110,6 @@
 | `main_bot.py` | 환경 설정을 읽고 Discord 봇과 기능 모듈을 시작 |
 | `database_manager.py` | SQLite 연결, 스키마, 기능별 데이터와 SQL 백업·복구 |
 | `cogs/music/` | Discord 음악 요청, 실제 재생, 버튼 UI와 재시작 상태 |
-| `cogs/summary/` | 메시지 수집과 Gemini 요약 |
 | `cogs/leveling/`, `cogs/birthday/` | 활동 경험치와 생일 관리 |
 | `cogs/watch_together/` | Discord 초대, HTTP·WebSocket 서버와 웹 화면 |
 | `cogs/logging/` | 로컬·Discord 오류 로그와 관리자 제어 화면 |
@@ -243,16 +241,7 @@ Python 환경까지 완전히 원자적으로 되돌리는 구조는 아닙니�
 직접 패키지를 제거합니다.
 
 음악의 장기 재생·자동재생·UI 작업은 상태 정리 시 취소 완료까지 기다립니다. Cog
-종료 중에는 새 UI 작업을 만들지 않습니다. 요약 메시지 정리 작업은 객체 생성만으로
-시작하지 않고 Discord가 Cog를 로드할 때 시작하며, 언로드할 때 취소합니다.
-
-## V2 Summary 구현 상태
-
-PHASE 5의 capture/retention, source ACL/privacy, bounded Gemini와 Discord Summary adapter는
-별도 opt-in 구성으로 구현했습니다. 공개 기본·고급·refresh, 비공개 topic detail을 유지하며
-60초 전체 deadline과 active 1/waiting 4, 25개 초과 topic pagination을 적용합니다. 세부 한도와
-기존 V1 의미 차이는 [Summary 계약](rebuild/phases/phase-05/summary-contract.md)에 기록합니다.
-V1 운영 route와 실제 DB·외부 API·Pi에는 연결하지 않았습니다.
+종료 중에는 새 UI 작업을 만들지 않습니다.
 
 ## DB probe deadline recovery
 
@@ -307,9 +296,8 @@ Selection failures before enqueue may be retried in the same window; concurrent
 clicks are serialized. Successful or uncertain enqueue and partial favorite
 deletion retain consumption to prevent duplicate effects.
 
-Summary and Watch shutdown attempts preserve live-task dependencies, clean
+Watch shutdown attempts preserve live-task dependencies, clean
 independent resources after close errors, and retry unfinished ownership steps.
-Gemini transport ownership is released only after session close succeeds.
 
 ## 음악 검색과 운영 제어판
 

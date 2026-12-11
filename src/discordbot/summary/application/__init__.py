@@ -1,1 +1,0 @@
-"""Summary use-case boundary."""

@@ -46,7 +46,7 @@ def test_retry_preflight_uses_installed_production_credential_sources():
     sources = verifier().CREDENTIAL_SOURCES
     assert sources['backup_ssh_key'].as_posix()=='/etc/discordbot/backup-ssh/id_ed25519'
     assert sources['known_hosts'].as_posix()=='/etc/discordbot/backup-ssh/known_hosts'
-    for name in ('db_key','discord_token','gemini_key','control_key','capability_key'):
+    for name in ('db_key','discord_token','control_key','capability_key'):
         assert sources[name].as_posix()=='/etc/discordbot/secrets/'+name
 
 

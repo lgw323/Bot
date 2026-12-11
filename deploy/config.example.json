@@ -16,7 +16,6 @@
   "music_channels": [[3, 5]],
   "public_origin": "https://watch.example.invalid",
   "ports": {"public": 9000, "control": 9001, "discord_health": 9010, "watch_health": 9011},
-  "gemini_model": "gemini-flash-latest",
   "key_id": "staging-key-1",
   "limits": {},
   "backup_remote": null
