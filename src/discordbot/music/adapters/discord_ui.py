@@ -5,7 +5,7 @@ import inspect
 import logging
 import re
 from contextlib import asynccontextmanager
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlsplit
@@ -197,20 +197,26 @@ class MusicController:
             report_failure('request', error)
             await responder.send("노래 정보를 가져오는 중 오류가 발생했습니다.", ephemeral=True, delete_after=5)
 
-    async def message(self, message: Any) -> None:
+    async def message(self, message: Any, *,
+                      wait_for_dashboard: Callable[[int], Awaitable[None]] | None = None) -> None:
         if message.author.bot or not message.guild or self.channels.get(message.guild.id) != message.channel.id:
             return
         match = re.search(r"https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/[^\s<>]+", message.content)
         if not match:
             return
+        import discord
+        url = match.group()
         try:
             actor = await self.actor(message.guild.id)
             await self.voice(actor, message.author)
-            future = await actor.ask("lookup", query=match.group(), requester_id=message.author.id,
+            future = await actor.ask("lookup", query=url, requester_id=message.author.id,
                                      request_id=str(message.id), enqueue=True)
             tracks = await future
-            text = (f"재생목록에서 {len(tracks)}곡을 대기열에 추가했습니다." if "list=" in match.group()
-                    else f"**{_dashboard_text(tracks[0].title, 96)}** 곡을 대기열에 추가했습니다." if tracks else "노래 정보를 찾을 수 없습니다.")
+            if not tracks:
+                text = "재생목록을 처리할 수 없거나 비어있습니다." if "list=" in url else "노래 정보를 찾을 수 없습니다."
+            else:
+                text = (f"재생목록에서 {len(tracks)}곡을 대기열에 추가했습니다." if "list=" in url
+                        else f"**{_dashboard_text(tracks[0].title, 96)}** 곡을 대기열에 추가했습니다.")
             delete_after = 5
         except asyncio.CancelledError:
             raise
@@ -220,8 +226,24 @@ class MusicController:
         except Exception as error:
             report_failure('message_request', error)
             text, delete_after = "노래 정보를 가져오는 중 오류가 발생했습니다.", 8
+        else:
+            if tracks and wait_for_dashboard:
+                try:
+                    await wait_for_dashboard(message.guild.id)
+                except Exception as error:
+                    report_failure('dashboard', error)
+            # Check the cached message again after lookup and publication, in case it changed.
+            if (tracks and message.content.strip() in (url, f"<{url}>")
+                    and not getattr(message, "pinned", False) and not getattr(message, "attachments", ())):
+                try:
+                    async with asyncio.timeout(3):
+                        await message.delete()
+                except discord.NotFound:
+                    pass  # Already removed by the author or a moderator.
+                except Exception as error:
+                    self.delete_failures += 1
+                    report_failure('message_delete', error)
         # A failed send can have reached Discord. Never send a second fallback.
-        import discord
         await message.channel.send(text, delete_after=delete_after, allowed_mentions=discord.AllowedMentions.none())
 
     async def favorites(self, guild: int, user: int) -> SongPages:

@@ -82,6 +82,10 @@ async def test_restart_recovers_only_matching_message_and_restores_sdk_dispatch(
         provider=rig[5], library=rig[4], audio_factory=lambda _: rig[3])
     runtime.controller.action = AsyncMock()
     try:
+        if not pinned:
+            await runtime.dashboard(100, state)
+            assert 100 not in runtime._dashboard_positions and not edits
+            channel.send.assert_not_awaited()
         await asyncio.gather(*(runtime.dashboard(100, state) for _ in range(4)))
         assert len(edits) == 1
         delivery = edits[0]

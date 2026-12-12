@@ -310,7 +310,7 @@ async def test_player_bounds_long_track_progress_and_untrusted_text(rig, elapsed
         control.close()
 
 
-async def test_public_url_request_preserves_original_message_and_suppresses_mentions(rig):
+async def test_public_url_request_deletes_only_after_enqueue_and_suppresses_mentions(rig):
     control, actor = controller(rig)
     order = []
     async def lookup(*args, **kwargs): order.append("lookup"); return (song(),)
@@ -320,9 +320,13 @@ async def test_public_url_request_preserves_original_message_and_suppresses_ment
     message = SimpleNamespace(id=77, author=request.user, guild=SimpleNamespace(id=100),
         content="https://youtube.com/watch?v=synthetic", channel=SimpleNamespace(id=55, send=AsyncMock()), delete=AsyncMock())
     try:
+        async def delete():
+            assert actor.projection().current == song()
+            order.append("delete")
+        message.delete.side_effect = delete
         await control.message(message)
-        message.delete.assert_not_awaited()
-        assert order == ["lookup"]
+        message.delete.assert_awaited_once_with()
+        assert order == ["lookup", "delete"]
         assert message.channel.send.call_args.kwargs["allowed_mentions"].to_dict() == {"parse": []}
         assert "ephemeral" not in message.channel.send.call_args.kwargs
         assert message.channel.send.call_args.kwargs["delete_after"] == 5

@@ -125,6 +125,17 @@ class MusicResource:
             if self._dirty and not self.closed and not self._stopping:
                 self._refresh_task = self._spawn("dashboard-checkpoint", self._refresh)
 
+    async def wait_for_dashboard(self, guild: int) -> None:
+        # A lookup may finish while the previous batch is already publishing.
+        revision = self.actors[guild].projection().revision
+        try:
+            async with asyncio.timeout(3):
+                while self._refresh_task and self._dashboard_positions.get(guild, (-1, 0))[0] < revision:
+                    await asyncio.shield(self._refresh_task)
+        except TimeoutError:
+            # A slow Discord edit must not undo an accepted request or cancel the shared refresh.
+            return
+
     async def dashboard(self, guild: int, state: Projection) -> None:
         async with self._dashboard_locks[guild]:
             actor = self.actors.get(guild)
@@ -138,7 +149,8 @@ class MusicResource:
                     and 0 <= state.elapsed - elapsed < 20):
                 return
             await self._publish_dashboard(guild, state)
-            self._dashboard_positions[guild] = (state.revision, state.elapsed)
+            if guild in self._dashboard_render:
+                self._dashboard_positions[guild] = (state.revision, state.elapsed)
 
     async def _find_dashboard(self, guild: int, channel: Any) -> Any | None:
         import discord
@@ -373,7 +385,8 @@ def build_music_cog(resource: MusicResource) -> Any:
             await resource.dashboard_deleted(payload.guild_id, payload.channel_id, payload.message_ids)
 
         @commands.Cog.listener()
-        async def on_message(self, message): await resource.controller.message(message)
+        async def on_message(self, message):
+            await resource.controller.message(message, wait_for_dashboard=resource.wait_for_dashboard)
 
         @commands.Cog.listener()
         async def on_voice_state_update(self, member, before, after):

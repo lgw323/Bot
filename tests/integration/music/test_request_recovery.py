@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import discord
 import pytest
 from discord.ui.view import ViewStore
 
@@ -23,6 +24,37 @@ def message():
         channel=SimpleNamespace(id=55,send=AsyncMock()),delete=AsyncMock())
 
 
+async def test_sdk_link_and_temporary_reply_cleanup(rig, monkeypatch):
+    control, _ = controller(rig)
+    request = message()
+    client = discord.Client(intents=discord.Intents.none())
+    channel = request.channel
+    channel._get_channel = AsyncMock(return_value=channel)
+    channel._state = client._connection
+    channel.send = discord.abc.Messageable.send.__get__(channel)
+    client.http.send_message = AsyncMock(return_value={
+        "id": "78", "type": 0, "content": "synthetic", "attachments": [], "embeds": [],
+        "pinned": False, "edited_timestamp": None, "mention_everyone": False, "tts": False,
+    })
+    client.http.delete_message = AsyncMock()
+    delete = discord.Message.delete
+
+    async def immediate_delete(reply, *, delay=None):
+        assert delay == 5
+        await delete(reply)
+
+    monkeypatch.setattr(discord.Message, "delete", immediate_delete)
+    request.delete = discord.PartialMessage.delete.__get__(SimpleNamespace(
+        channel=channel, id=request.id, _state=client._connection))
+    try:
+        await control.message(request)
+        client.http.send_message.assert_awaited_once()
+        assert [call.args for call in client.http.delete_message.await_args_list] == [(55, 77), (55, 78)]
+    finally:
+        await control.stop()
+        await client.close()
+
+
 @pytest.mark.parametrize('error',[RuntimeError,TimeoutError])
 async def test_public_connect_failure_replies_once_and_next_request_recovers(rig,error):
     control,actor=controller(rig)
@@ -35,11 +67,13 @@ async def test_public_connect_failure_replies_once_and_next_request_recovers(rig
         assert request.channel.send.call_args.kwargs['delete_after'] == 8
         assert request.channel.send.call_args.kwargs['allowed_mentions'].to_dict() == {'parse': []}
         assert actor.projection().current is None
+        request.delete.assert_not_awaited()
         rig[3].connect.side_effect=None
         request.id=78
         await control.message(request)
         await settle(lambda:actor.projection().status=='playing')
         assert request.channel.send.await_count==2
+        request.delete.assert_awaited_once_with()
     finally: await control.stop()
 
 
@@ -69,7 +103,107 @@ async def test_public_ambiguous_send_never_gets_second_response(rig,error):
     try:
         with pytest.raises(error): await control.message(request)
         assert request.channel.send.await_count==1
+        request.delete.assert_awaited_once_with()
     finally: await control.stop()
+
+
+@pytest.mark.parametrize("case", ["empty", "playlist", "provider", "voice", "full"])
+async def test_rejected_link_keeps_original_and_gives_one_reason(rig, case):
+    control, actor = controller(rig)
+    request = message()
+    if case == "playlist":
+        request.content += "&list=empty"
+    if case == "voice":
+        request.author.voice = None
+    elif case == "provider":
+        rig[5].lookup.side_effect = TimeoutError("private")
+    elif case == "full":
+        await actor.ask("enqueue", tracks=tuple(song(i) for i in range(actor.bounds.queue)))
+        rig[5].lookup.return_value = (song(999), song(1000))
+    else:
+        rig[5].lookup.return_value = ()
+    try:
+        await control.message(request)
+        request.delete.assert_not_awaited()
+        request.channel.send.assert_awaited_once()
+        reason = request.channel.send.await_args.args[0]
+        assert reason and "추가했습니다" not in reason and "private" not in reason
+        if case == "playlist":
+            assert "비어있습니다" in reason
+        if case == "voice":
+            assert "음성 채널" in reason
+    finally:
+        await control.stop()
+
+
+@pytest.mark.parametrize("case", ["bot", "dm", "guild", "channel", "other", "chat", "caption", "pinned", "file"])
+async def test_only_standalone_music_requests_are_cleaned_up(rig, case):
+    control, _ = controller(rig)
+    request = message()
+    if case == "bot": request.author.bot = True
+    if case == "dm": request.guild = None
+    if case == "guild": request.guild.id = 101
+    if case == "channel": request.channel.id = 56
+    if case == "other": request.content = "https://youtube.com.invalid/watch?v=test"
+    if case == "chat": request.content = "일반 대화"
+    if case == "caption": request.content = "참고 자료 " + request.content
+    if case == "pinned": request.pinned = True
+    if case == "file": request.attachments = [object()]
+    try:
+        await control.message(request)
+        request.delete.assert_not_awaited()
+        if case in {"caption", "pinned", "file"}:
+            rig[5].lookup.assert_awaited_once()
+        else:
+            rig[5].lookup.assert_not_awaited()
+            request.channel.send.assert_not_awaited()
+    finally:
+        await control.stop()
+
+
+@pytest.mark.parametrize("case", ["edit", "pin", "attachment", "refresh_failed"])
+async def test_recheck_request_after_dashboard_wait(rig, case):
+    control, actor = controller(rig)
+    request = message()
+
+    async def refresh(guild):
+        assert guild == 100
+        if case == "edit":
+            request.content = "일반 대화"
+        elif case == "pin":
+            request.pinned = True
+        elif case == "attachment":
+            request.attachments = [object()]
+        else:
+            raise CapacityError("synthetic")
+
+    try:
+        await control.message(request, wait_for_dashboard=refresh)
+        assert actor.projection().current == song()
+        assert request.delete.await_count == int(case == "refresh_failed")
+        request.channel.send.assert_awaited_once()
+        assert "추가했습니다" in request.channel.send.await_args.args[0]
+    finally:
+        await control.stop()
+
+
+@pytest.mark.parametrize("status", [403, 404, 503])
+async def test_delete_failure_keeps_accepted_playlist_and_one_reply(rig, status):
+    control, actor = controller(rig)
+    request = message()
+    request.content = " <https://music.youtube.com/playlist?list=synthetic> "
+    error = {403: discord.Forbidden, 404: discord.NotFound, 503: discord.HTTPException}[status]
+    request.delete.side_effect = error(SimpleNamespace(status=status, reason="synthetic"), "private")
+    rig[5].lookup.return_value = (song(), song(2))
+    try:
+        await control.message(request)
+        request.delete.assert_awaited_once_with()
+        assert control.delete_failures == int(status != 404)
+        assert actor.projection().current == song() and actor.projection().queue == (song(2),)
+        request.channel.send.assert_awaited_once()
+        assert "2곡" in request.channel.send.await_args.args[0]
+    finally:
+        await control.stop()
 
 
 @pytest.mark.parametrize('failure',['voice','connect'])
