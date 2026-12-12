@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any, Mapping
@@ -57,11 +58,11 @@ class Track:
 
 
 def normalize_title(title: str) -> str:
-    title = re.sub(r"\([^)]*\)|\[[^]]*\]", "", title.lower())
-    for keyword in ("mv", "music video", "official", "audio", "live", "cover", "lyrics", "가사", "공식", "커버", "라이브", "lyric video"):
-        title = title.replace(keyword, "")
-    title = re.sub(r"[-–—]", " ", title)
-    return " ".join(re.sub(r"[^a-z0-9\s가-힣]", "", title).split())
+    original = unicodedata.normalize("NFKC", title).casefold()
+    title = re.sub(r"\([^)]*\)|\[[^]]*\]|【[^】]*】", " ", original)
+    title = re.sub(r"\b(?:official(?: video)?|music video|lyric video|audio|live|cover|lyrics?|m/?v|remix|"
+                   r"가사|공식|커버|라이브)\b", " ", title)
+    return " ".join(re.sub(r"[\W_]+", " ", title).split()) or original.strip()
 
 
 @dataclass(frozen=True, slots=True)
