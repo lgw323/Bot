@@ -13,7 +13,8 @@ from discord.ui.view import ViewStore
 
 from compatibility.v1.cogs.music.music_ui import MusicPlayerView
 from compatibility.v1.cogs.music.music_utils import LoopMode as LegacyLoopMode
-from discordbot.music.adapters.discord_ui import MusicController, build_dashboard
+from discordbot.music.adapters.discord_ui import MusicController, build_dashboard, build_song_view
+from discordbot.music.domain.pages import SongPages
 from discordbot.music.adapters.runtime import MusicResource
 from discordbot.music.adapters.sqlite_repository import SqliteMusicRepository
 from discordbot.music.ports.repository import Favorite
@@ -25,23 +26,73 @@ from discordbot.storage.adapters.execution import SqliteDatabase
 from discordbot.storage.adapters.recovery import DataRecovery
 from discordbot.storage.ports.contracts import DatabaseConfig, DatabaseRequest
 from .conftest import song
-from .test_discord import interaction
+from .test_discord import controller, interaction
 from .test_lifecycle import fake_bot
 
 pytestmark = pytest.mark.asyncio
 
 
 def wire(view):
-    return [item for row in view.to_components() for item in row['components']]
+    def interactive(components):
+        for item in components:
+            if 'custom_id' in item:
+                yield item
+            yield from interactive(item.get('components', ()))
+    return list(interactive(view.to_components()))
 
 
-async def dispatch(store, request, custom_id, message_id=500):
+async def dispatch(store, request, custom_id, message_id=500, component_id=None):
     request.message = SimpleNamespace(id=message_id)
     request.data = {'custom_id': custom_id, 'component_type': 2}
+    if component_id is not None:
+        request.data['id'] = component_id
     store.dispatch_view(2, custom_id, request)
     tasks = tuple(store._ViewStore__tasks)
     assert tasks, 'SDK could not dispatch the registered component'
     await asyncio.wait_for(asyncio.gather(*tasks), 2)
+
+
+async def test_private_edit_failure_keeps_original_selection_and_sdk_dispatch(rig):
+    control, _ = controller(rig)
+    view = build_song_view(control, SongPages(100, 10, 280, (song(), song(2))), 'favorites')
+    store = ViewStore(SimpleNamespace())
+    store.add_view(view, 500)
+    original = view.to_components()
+    entered, release = asyncio.Event(), asyncio.Event()
+    request = interaction()
+
+    async def delayed_failure(**kwargs):
+        entered.set()
+        await release.wait()
+        raise TimeoutError('synthetic ambiguous edit')
+
+    request.response.edit_message.side_effect = delayed_failure
+    task = asyncio.create_task(dispatch(store, request, 'music:favorites:all'))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        other = interaction()
+        other.message = SimpleNamespace(id=500)
+        other.data = {'custom_id': 'music:favorites:mode', 'component_type': 2}
+        store.dispatch_view(2, 'music:favorites:mode', other)
+        for _ in range(20):
+            if other.response.send_message.await_count:
+                break
+            await asyncio.sleep(0)
+        other.response.send_message.assert_awaited_once()
+        assert other.response.send_message.call_args.kwargs['ephemeral'] is True
+        release.set()
+        await task
+        assert view.selected == set() and not view.deleting and view.to_components() == original
+        assert all(item.view is view for item in store._views[500].values())
+        retry = interaction()
+        await dispatch(store, retry, 'music:favorites:all')
+        retry.response.edit_message.assert_awaited_once()
+        assert view.selected == {'1', '2'}
+    finally:
+        release.set()
+        await task
+        view.stop()
+        await control.stop()
 
 
 @pytest.mark.parametrize('playing', [False, True])
@@ -58,14 +109,16 @@ async def test_v1_v2_favorite_meaning_matches_serialized_components(rig, playing
         for emoji, identity in (('⭐', 'music:favorite'), ('💾', 'music:favorites')):
             old = next(item for item in wire(legacy) if item.get('emoji', {}).get('name') == emoji)
             new = next(item for item in wire(view) if item['custom_id'] == identity)
-            for key in ('type', 'style', 'label', 'emoji', 'disabled'):
+            for key in ('type', 'style', 'disabled'):
                 assert new.get(key) == old.get(key)
+            assert new['label'] == ('곡 저장' if identity == 'music:favorite' else '보관함')
             assert new['disabled'] is (not playing if emoji == '⭐' else False)
         store.add_view(view, 500)
         await dispatch(store, interaction(), 'music:favorites')
         assert control.action.await_args.args[1:] == ('favorites', state)
         if playing:
-            await dispatch(store, interaction(), 'music:favorite')
+            component_id = next(item['id'] for item in wire(view) if item['custom_id'] == 'music:favorite')
+            await dispatch(store, interaction(), 'music:favorite', component_id=component_id)
             assert control.action.await_args.args[1:] == ('favorite', state)
     finally:
         view.stop()
@@ -93,10 +146,10 @@ async def test_sdk_favorites_to_sqlite_global_scope_paging_owner_and_expiry(rig,
             store.add_view(view, guild)
             request = interaction(guild=guild, channel=55 if guild == 100 else 66, voice=None)
             await dispatch(store, request, 'music:favorites', guild)
-            request.response.send_message.assert_awaited_once()
-            assert request.response.send_message.call_args.kwargs['ephemeral'] is True
+            request.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+            request.edit_original_response.assert_awaited_once()
             request.followup.send.assert_not_awaited()
-            favorites = request.response.send_message.call_args.kwargs['view']
+            favorites = request.edit_original_response.call_args.kwargs['view']
             opened.append(favorites)
             assert len(favorites.songs) == count
             assert favorites.pages.user_id == 10 and favorites.pages.guild_id == guild
@@ -159,6 +212,7 @@ async def test_ready_storm_replacement_keeps_only_latest_dispatch(rig, tmp_path)
     try:
         await runtime.start()
         for _ in range(3):
+            await (await runtime.actor(100)).ask('loop')
             await asyncio.gather(*(runtime.ready() for _ in range(15)))
             while runtime._refresh_task is not None:
                 await asyncio.wait_for(asyncio.shield(runtime._refresh_task), 2)
@@ -170,8 +224,10 @@ async def test_ready_storm_replacement_keeps_only_latest_dispatch(rig, tmp_path)
             assert {item.view for item in store._views[message.id].values()} == {current}
             request = interaction()
             await dispatch(store, request, 'music:favorites', message.id)
-            request.response.send_message.assert_awaited_once()
-            assert request.response.send_message.call_args.kwargs['content'] == '💾 보관함'
+            request.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+            request.edit_original_response.assert_awaited_once()
+            private = request.edit_original_response.call_args.kwargs['view']
+            assert any('내 보관함' in getattr(item, 'content', '') for item in private.walk_children())
         assert len(versions) == 3 and channel.send.await_count == 1
     finally:
         await runtime.stop()
@@ -189,8 +245,9 @@ async def test_sdk_favorites_failure_has_private_ack_and_safe_typed_event(rig, c
         store.add_view(view, 500)
         request = interaction()
         await dispatch(store, request, 'music:favorites')
-        request.response.send_message.assert_awaited_once()
-        assert request.response.send_message.call_args.kwargs['ephemeral'] is True
+        request.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+        request.followup.send.assert_awaited_once()
+        assert request.followup.send.call_args.kwargs['ephemeral'] is True
         record = next(record for record in caplog.records if record.msg == 'music.ui_failed')
         assert set(record.fields) == {'stage','error_code','exception_type','stack_frames','trace_limited'}
         assert record.fields['stage'] == 'action'

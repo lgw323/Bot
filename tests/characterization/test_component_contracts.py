@@ -124,7 +124,11 @@ def test_f010_f013_f022_f025_fr021_correct_components_paginate_without_data_loss
     queue = build_song_view(MagicMock(), pages, "queue")
     try:
         assert len(queue.songs) == 26
-        assert any(getattr(item, "label", None) == "다음" for item in queue.children)
+        next_page = next(item for item in queue.walk_children()
+                         if isinstance(item, discord.ui.Button) and item.label == "다음")
+        assert not next_page.disabled
+        selector = next(item for item in queue.walk_children() if isinstance(item, discord.ui.Select))
+        assert [option.value for option in selector.options] == [song.item_id for song in songs[:25]]
         assert pages.page(1)[0].item_id == "25"
         assert pages.select(("25",), 100, 10, 1)[0] == songs[25]
     finally:

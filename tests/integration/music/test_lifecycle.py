@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import discord
 
 from discordbot.music.adapters.audio import DiscordAudio
 from discordbot.music.adapters.processes import ProcessPool
@@ -13,6 +14,7 @@ from discordbot.music.adapters.runtime import MusicResource
 from discordbot.music.ports.playback import Media
 from discordbot.platform.executors import BoundedExecutor
 from .conftest import settle, song
+from .test_request_recovery import message as public_request
 
 pytestmark = pytest.mark.asyncio
 
@@ -20,12 +22,52 @@ pytestmark = pytest.mark.asyncio
 def fake_bot():
     async def history(**kwargs):
         for item in (): yield item
-    message = SimpleNamespace(id=500, edit=AsyncMock())
-    channel = SimpleNamespace(id=55, guild=SimpleNamespace(id=100, me=object()), history=history,
-        send=AsyncMock(return_value=message), permissions_for=lambda _: SimpleNamespace(manage_messages=False))
+    message = SimpleNamespace(id=500, flags=discord.MessageFlags(), edit=AsyncMock())
+    message.edit.return_value = message
+    channel = SimpleNamespace(id=55, guild=SimpleNamespace(id=100, me=object()), history=history, pins=history,
+        send=AsyncMock(return_value=message),
+        permissions_for=lambda _: SimpleNamespace(manage_messages=False, read_message_history=True))
     bot = SimpleNamespace(user=SimpleNamespace(id=88), get_channel=lambda _: channel, add_cog=AsyncMock(),
                           remove_cog=AsyncMock(), add_view=MagicMock())
     return bot, channel
+
+
+async def test_simultaneous_links_update_one_dashboard_before_cleanup(rig, tmp_path):
+    bot, channel = fake_bot()
+    repo = rig[6]
+    repo.get_volume.return_value = None
+    repo.list_play_counts.return_value = ()
+    rig[5].lookup.side_effect = [(song(),), (song(2),)]
+    executor = BoundedExecutor(workers=1, queue_capacity=8, name="link-cleanup")
+    runtime = MusicResource(bot, repo, rig[1], executor, cache_path=tmp_path/"cache",
+                            snapshot_path=tmp_path/"state.json", channels={100:55}, master=99,
+                            provider=rig[5], library=rig[4], audio_factory=lambda _: rig[3])
+    requests = [public_request(), public_request()]
+    requests[1].id, requests[1].author.id = 78, 11
+    requests[1].content = "https://youtu.be/second"
+    displays = []
+    async def deleted():
+        view = runtime.dashboard_views.get(100)
+        displays.append("".join(item.content for item in view.walk_children()
+                                if isinstance(item, discord.ui.TextDisplay)) if view else "")
+    try:
+        await runtime.start()
+        for request in requests:
+            request.delete.side_effect = deleted
+        await asyncio.gather(*(runtime.cog.on_message(request) for request in requests))
+        assert len(displays) == 2
+        assert all("Track 1" in text and "Track 2" in text for text in displays)
+        channel.send.assert_awaited_once()
+        assert len(runtime.dashboard_views) == 1
+        for request in requests:
+            request.delete.assert_awaited_once_with()
+            request.channel.send.assert_awaited_once()
+            assert request.channel.send.await_args.kwargs["delete_after"] == 5
+        actor = runtime.actors[100]
+        assert actor.projection().current == song() and actor.projection().queue == (song(2),)
+    finally:
+        await runtime.stop()
+        await executor.close(grace_seconds=2)
 
 
 async def test_cf16_ready_storm_dashboard_coalesce_and_cf20_shutdown(rig, tmp_path):
@@ -78,7 +120,7 @@ async def test_partial_restore_source_retained_until_successful_actor_ack(rig, t
 
 async def test_dashboard_delete_recovery_failure_health_and_cleanup_timing(rig, tmp_path):
     bot, channel = fake_bot()
-    channel.permissions_for = lambda _: SimpleNamespace(manage_messages=True)
+    channel.permissions_for = lambda _: SimpleNamespace(manage_messages=True, read_message_history=True)
     channel.purge = AsyncMock()
     executor = BoundedExecutor(workers=1, queue_capacity=8, name="dashboard-failure")
     rig[6].get_volume.return_value = None
@@ -94,10 +136,11 @@ async def test_dashboard_delete_recovery_failure_health_and_cleanup_timing(rig, 
         assert channel.purge.await_count == 1  # elapsed refresh is not channel cleanup
         class Missing(Exception): status=404
         runtime.messages[100].edit.side_effect = Missing()
+        await actor.ask("loop")
         await runtime.dashboard(100, actor.projection())
         assert channel.send.await_count == 2
         runtime.messages[100].edit.side_effect = RuntimeError("synthetic delivery failure")
-        runtime.changed(actor.projection())
+        await actor.ask("loop")
         await asyncio.wait_for(asyncio.shield(runtime._refresh_task), 2)
         assert runtime.error == "dashboard_failed"
         bot.remove_cog.side_effect = RuntimeError("synthetic cog removal failure")
@@ -149,7 +192,9 @@ async def test_dashboard_refresh_retains_real_discord_component_dispatch(rig, tm
         provider=rig[5], library=rig[4], audio_factory=lambda _: rig[3])
     try:
         actor = await runtime.actor(100)
+        await actor.ask("connect", channel_id=123)
         for _ in range(3):
+            await actor.ask("loop")
             await runtime.dashboard(100, actor.projection())
             current = runtime.dashboard_views[100]
             registered = store._views.get(message.id, {})

@@ -108,7 +108,7 @@ class MusicActor:
             elapsed += max(0, self.clock.monotonic() - self._started_at)
         return Projection(self.guild_id, self._revision, self._generation, tuple(self._queue), self._current,
                           self._session, self._attempt, self._status,
-                          int(min(elapsed, self._current.duration)) if self._current else 0,
+                          int(min(elapsed, self._current.duration or 86400)) if self._current else 0,
                           self._volume, self._loop, self._autoplay, self._text_channel, self._voice_channel,
                           self._retry_at, self._error, self._status == "paused" or self._resume_paused)
 
@@ -220,6 +220,8 @@ class MusicActor:
         self._status = "preparing"
         try:
             self._work("prepare", lambda: self.library.acquire(track), self.bounds.acquire_seconds)
+            if self._error in {"playback_failed_three_times", "preparation_capacity_exhausted"}:
+                self._error = None
         except CapacityError:
             self._status = "idle"
             self._error = "preparation_capacity_exhausted"
@@ -441,10 +443,14 @@ class MusicActor:
         elif op == "loop":
             self._loop = LoopMode((self._loop.value + 1) % 3)
         elif op == "autoplay":
-            self._autoplay = bool(p["enabled"])
+            self._autoplay = bool(p.get("enabled", not self._autoplay))
             if not self._autoplay:
                 self._cancel("autoplay")
+            if "enabled" not in p:
+                return self.projection()
         elif op == "volume":
+            if p.get("expected_volume", self._volume) != self._volume:
+                raise ConflictError("stale volume setting", safe_message="음량 설정이 바뀌었습니다. 다시 열어 주세요.")
             value = volume_value(p["value"])
             await self.repository.set_volume(self.guild_id, value, DatabaseRequest.within(3))
             self._volume = value
@@ -575,9 +581,10 @@ class MusicActor:
                             "노래 정보를 가져오는 중 오류가 발생했습니다.")
                     raise ValidationError("music provider failed", safe_message=safe)
                 tracks = tuple(value[:50])
-                if enqueue:
-                    self._enqueue(tracks)
-                self._receipts.append(receipt)
+                if tracks:
+                    if enqueue:
+                        self._enqueue(tracks)
+                    self._receipts.append(receipt)
                 if not future.done():
                     future.set_result(tracks)
             except Exception as exc:
@@ -599,6 +606,8 @@ class MusicActor:
             self._start(value)
         elif name == "retry":
             self._retry_at = None
+            # A pending announcement can defer preparation until its own result.
+            self._status = "idle"
             self._prepare()
         elif name == "autoplay":
             candidates = []

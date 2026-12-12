@@ -13,6 +13,16 @@ from .test_actor import playing
 pytestmark = pytest.mark.asyncio
 
 
+async def test_unrelated_voice_exit_when_bot_channel_is_uncached(rig):
+    actor = rig[0]()
+    await playing(actor)
+    bot = SimpleNamespace(user=SimpleNamespace(id=88), get_channel=lambda _: None)
+    cog = build_music_cog(SimpleNamespace(actors={100: actor}, bot=bot, tts_enabled=True))
+    member = SimpleNamespace(id=99, guild=SimpleNamespace(id=100), display_name="test")
+    await cog.on_voice_state_update(member, SimpleNamespace(channel=object()), SimpleNamespace(channel=None))
+    rig[4].speech.assert_not_awaited()
+
+
 def voice_events(actor):
     resource = SimpleNamespace(actors={100: actor},
         bot=SimpleNamespace(user=SimpleNamespace(id=88)), tts_enabled=True)

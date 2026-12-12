@@ -55,10 +55,11 @@ async def test_current_inventory_distinguishes_runtime_readiness_process_and_tim
     snapshot = await status.snapshot()
     assert module.validate_observations(snapshot) == snapshot
     rows = {row.key: row for row in snapshot}
-    assert tuple(rows) == ('bot', 'watch', 'salary', 'astral', 'study', 'cloudflared', 'backup', 'update', 'manual')
+    assert tuple(rows) == ('bot', 'watch', 'salary', 'status', 'study', 'cloudflared', 'backup', 'update', 'manual')
+    assert 'pi-service-status.service' in module.UNITS and 'astral-legacy.service' not in module.UNITS
     assert all(row.observed_at == NOW for row in snapshot)
     assert rows['bot'].version == rows['watch'].version == RELEASE
-    for key in ('salary', 'astral', 'study', 'cloudflared'):
+    for key in ('salary', 'status', 'study', 'cloudflared'):
         assert rows[key].state == '실행 중' and rows[key].health == '미확인' and rows[key].version is None
         assert 'systemd' in rows[key].health_scope
     for key in ('backup', 'update', 'manual'):

@@ -4,18 +4,23 @@ import hashlib
 import inspect
 import logging
 import re
-from collections.abc import Callable
+from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
-from discordbot.music.domain.model import LoopMode, Track
+from discordbot.music.domain.model import Projection, Track
 from discordbot.music.domain.pages import SongPages
-from discordbot.music.ports.repository import Favorite
+from discordbot.music.ports.repository import Favorite, PlayCount
 from discordbot.platform.diagnostics import exception_fields
 from discordbot.platform.errors import AppError, AuthorizationError, CapacityError, ConflictError, ExternalPermanentError
 from discordbot.platform.tasks import TaskSpec, TaskSupervisor, require_tasks_stopped
 from discordbot.storage.ports.contracts import DatabaseRequest
+
+if TYPE_CHECKING:
+    import discord
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +73,9 @@ class Responder:
     async def edit(self, **kwargs: Any) -> Any:
         if self.finished:
             return None
+        callback = self.interaction.edit_original_response if self.acknowledged else self.interaction.response.edit_message
         self.finished = self.acknowledged = True
-        return await self._call(lambda: self.interaction.response.edit_message(**kwargs))
+        return await self._call(lambda: callback(**kwargs))
 
     async def modal(self, modal: Any) -> None:
         if self.finished or self.acknowledged:
@@ -177,9 +183,10 @@ class MusicController:
                 await responder.send(text, ephemeral=True, delete_after=5)
             elif not url:
                 pages = SongPages(interaction.guild_id, interaction.user.id, self.clock.monotonic()+180, tracks)
-                await responder.send("**🔎 검색 결과:**", ephemeral=True, view=self.own(build_song_view(self, pages, "search")))
+                await responder.edit(view=self.own(build_song_view(self, pages, "search")))
             else:
-                text = f"✅ 재생목록에서 **{len(tracks)}**개의 노래를 대기열에 추가했습니다." if "list=" in query else f"✅ 대기열에 **'{tracks[0].title}'** 을(를) 추가했습니다."
+                text = (f"재생목록에서 {len(tracks)}곡을 대기열에 추가했습니다." if "list=" in query
+                        else f"**{_dashboard_text(tracks[0].title, 96)}** 곡을 대기열에 추가했습니다.")
                 await responder.send(text, ephemeral=True, delete_after=5)
         except asyncio.CancelledError:
             raise
@@ -190,25 +197,26 @@ class MusicController:
             report_failure('request', error)
             await responder.send("노래 정보를 가져오는 중 오류가 발생했습니다.", ephemeral=True, delete_after=5)
 
-    async def message(self, message: Any) -> None:
+    async def message(self, message: Any, *,
+                      wait_for_dashboard: Callable[[int], Awaitable[None]] | None = None) -> None:
         if message.author.bot or not message.guild or self.channels.get(message.guild.id) != message.channel.id:
             return
         match = re.search(r"https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/[^\s<>]+", message.content)
         if not match:
             return
-        try:
-            await message.delete()
-        except Exception:
-            # Failed deletion must not prevent the original public request.
-            self.delete_failures += 1
+        import discord
+        url = match.group()
         try:
             actor = await self.actor(message.guild.id)
             await self.voice(actor, message.author)
-            future = await actor.ask("lookup", query=match.group(), requester_id=message.author.id,
+            future = await actor.ask("lookup", query=url, requester_id=message.author.id,
                                      request_id=str(message.id), enqueue=True)
             tracks = await future
-            text = (f"✅ 재생목록에서 **{len(tracks)}**개의 노래를 대기열에 추가했습니다." if "list=" in match.group()
-                    else f"✅ 대기열에 **'{tracks[0].title}'** 을(를) 추가했습니다." if tracks else "노래 정보를 찾을 수 없습니다.")
+            if not tracks:
+                text = "재생목록을 처리할 수 없거나 비어있습니다." if "list=" in url else "노래 정보를 찾을 수 없습니다."
+            else:
+                text = (f"재생목록에서 {len(tracks)}곡을 대기열에 추가했습니다." if "list=" in url
+                        else f"**{_dashboard_text(tracks[0].title, 96)}** 곡을 대기열에 추가했습니다.")
             delete_after = 5
         except asyncio.CancelledError:
             raise
@@ -218,8 +226,25 @@ class MusicController:
         except Exception as error:
             report_failure('message_request', error)
             text, delete_after = "노래 정보를 가져오는 중 오류가 발생했습니다.", 8
+        else:
+            if tracks and wait_for_dashboard:
+                try:
+                    await wait_for_dashboard(message.guild.id)
+                except Exception as error:
+                    report_failure('dashboard', error)
+            # Check the cached message again after lookup and publication, in case it changed.
+            if (tracks and message.content.strip() in (url, f"<{url}>")
+                    and not getattr(message, "pinned", False) and not getattr(message, "attachments", ())):
+                try:
+                    async with asyncio.timeout(3):
+                        await message.delete()
+                except discord.NotFound:
+                    pass  # Already removed by the author or a moderator.
+                except Exception as error:
+                    self.delete_failures += 1
+                    report_failure('message_delete', error)
         # A failed send can have reached Discord. Never send a second fallback.
-        await message.channel.send(text, delete_after=delete_after)
+        await message.channel.send(text, delete_after=delete_after, allowed_mentions=discord.AllowedMentions.none())
 
     async def favorites(self, guild: int, user: int) -> SongPages:
         tracks = []
@@ -253,51 +278,51 @@ class MusicController:
     async def action(self, interaction: Any, action: str, state: Any) -> None:
         responder = self.responder(interaction)
         try:
-            if interaction.guild_id != state.guild_id:
+            if interaction.guild_id != state.guild_id or self.channels.get(state.guild_id) != interaction.channel_id:
                 raise AuthorizationError("cross-guild Music component")
-            actor = await self.actor(state.guild_id)
             if action == "search":
-                await responder.modal(self.own(build_search_modal(self)))
-            elif action == "pause":
+                await responder.modal(self.own(build_search_modal(self, state.guild_id, interaction.user.id)))
+                return
+            if action == "volume":
+                await responder.modal(self.own(build_volume_modal(self, state, interaction.user.id)))
+                return
+            if action in {"pause", "loop"}:
                 await responder.defer(ephemeral=False, thinking=False)
+            else:
+                await responder.defer()
+            actor = await self.actor(state.guild_id)
+            if action == "pause":
                 # A displayed View remains dispatchable during HTTP edits. Decide
                 # the toggle inside the actor, not from that captured projection.
                 await actor.ask("toggle_pause", session_id=state.session_id)
             elif action == "loop":
-                await responder.defer(ephemeral=False, thinking=False)
                 await actor.ask("loop")
             elif action == "skip":
                 result = await actor.ask("skip", session_id=state.session_id, generation=state.generation)
                 await responder.send("⏭️ 현재 노래를 건너뛰었습니다." if result else "건너뛸 노래가 없습니다.", ephemeral=True, **({"delete_after": 5} if result else {}))
             elif action == "leave":
-                await responder.defer()
                 await actor.ask("leave")
                 await responder.send("🚪 음성 채널에서 퇴장했습니다.", ephemeral=True)
             elif action == "autoplay":
-                enabled = not actor.projection().autoplay
-                await actor.ask("autoplay", enabled=enabled)
-                await responder.send(f"🎶 자동 재생을 {'활성화' if enabled else '비활성화'}했습니다.", ephemeral=True, delete_after=5)
+                result = await actor.ask("autoplay")
+                await responder.send(f"추천 재생을 {'켰습니다' if result.autoplay else '껐습니다'}.", ephemeral=True, delete_after=5)
             elif action == "favorite":
                 current = actor.projection()
                 if not current.current or current.session_id != state.session_id:
                     await responder.send("재생 중인 노래가 없습니다.", ephemeral=True)
                     return
-                await responder.defer()
                 pages = await self.favorites(state.guild_id, interaction.user.id)
                 if any(song.url == current.current.url for song in pages.songs):
                     await responder.send("이미 즐겨찾기에 추가된 노래입니다.", ephemeral=True)
                     return
                 await self.repository.put_favorite(interaction.user.id, Favorite(current.current.url, current.current.title), DatabaseRequest.within(3))
-                await responder.send(f"⭐ '{current.current.title}'을(를) 즐겨찾기에 추가했습니다!", ephemeral=True)
+                await responder.send(f"**{_dashboard_text(current.current.title, 96)}** 곡을 내 보관함에 저장했습니다.", ephemeral=True)
             elif action in {"queue", "favorites"}:
                 current = actor.projection()
                 pages = (await self.favorites(state.guild_id, interaction.user.id) if action == "favorites" else
                          SongPages(state.guild_id, interaction.user.id, self.clock.monotonic()+180, current.queue, current.revision))
-                if not pages.songs and action == "favorites":
-                    await responder.send("즐겨찾기 목록이 비어있습니다.", ephemeral=True)
-                else:
-                    await responder.send("🎶 노래 대기열" if action == "queue" else "💾 보관함", ephemeral=True,
-                                         view=self.own(build_song_view(self, pages, action)))
+                view = build_song_view(self, pages, action)
+                await responder.edit(view=self.own(view) if pages.songs else view)
         except AppError as error:
             report_failure('action', error)
             await responder.send(error.safe_message, ephemeral=True)
@@ -306,21 +331,67 @@ class MusicController:
             await responder.send("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.", ephemeral=True)
 
 
-def build_search_modal(controller: MusicController) -> Any:
+def build_search_modal(controller: MusicController, guild_id: int, user_id: int) -> Any:
     import discord
-    class SearchModal(discord.ui.Modal, title="🎵 노래 검색 및 재생"):
+    class SearchModal(discord.ui.Modal, title="노래 검색"):
         def __init__(self):
             super().__init__(timeout=180)
-            self.query = discord.ui.TextInput(label="검색어 또는 유튜브 URL 입력", placeholder="예: 아이유 밤편지 또는 https://youtu.be/...", required=True, max_length=2048)
-            self.add_item(self.query)
+            self.query = discord.ui.TextInput(placeholder="아이유 밤편지 또는 https://youtu.be/…", max_length=2048)
+            self.add_item(discord.ui.Label(text="곡명, 아티스트 또는 YouTube 링크", component=self.query))
         async def on_submit(self, interaction):
+            if interaction.guild_id != guild_id or interaction.user.id != user_id:
+                await controller.responder(interaction).send("이 검색창을 연 사람만 사용할 수 있습니다.", ephemeral=True)
+                return
             await controller.request(interaction, self.query.value, modal=True)
     return SearchModal()
 
 
+def _volume_percent(volume: float) -> str:
+    # PCMVolumeTransformer caps the gain at 2.0, even for larger legacy settings.
+    return f"{min(volume, 2.0) * 100:.4f}".rstrip("0").rstrip(".")
+
+
+def build_volume_modal(controller: MusicController, state: Projection, user_id: int) -> "discord.ui.Modal":
+    import discord
+
+    class VolumeModal(discord.ui.Modal, title="음량 설정"):
+        def __init__(self) -> None:
+            super().__init__(timeout=180)
+            self.percent = discord.ui.TextInput(default=_volume_percent(state.volume), max_length=16)
+            self.add_item(discord.ui.Label(text="음량 (%)", description="0~200 사이의 숫자 · 다음 음악 재생부터 적용됩니다.",
+                                           component=self.percent))
+
+        async def on_submit(self, interaction: discord.Interaction) -> None:
+            responder = controller.responder(interaction)
+            try:
+                if (interaction.user.id != user_id or interaction.guild_id != state.guild_id
+                        or interaction.channel_id != controller.channels.get(state.guild_id)):
+                    await responder.send("이 음악 채널에서 설정을 연 사람만 변경할 수 있습니다.", ephemeral=True)
+                    return
+                raw = self.percent.value.strip()
+                if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]+)?", raw) or float(raw) > 200:
+                    await responder.send("0~200 사이의 숫자를 입력해 주세요.", ephemeral=True)
+                    return
+                await responder.defer()
+                actor = await controller.actor(state.guild_id)
+                value = float(raw) / 100
+                if raw == self.percent.default and state.volume <= 2.0:
+                    value = state.volume
+                await actor.ask("volume", value=value, expected_volume=state.volume)
+                await responder.send(f"다음 음악 재생부터 음량 {_volume_percent(value)}%를 적용합니다.", ephemeral=True)
+            except AppError as error:
+                report_failure("volume", error)
+                await responder.send(error.safe_message, ephemeral=True)
+            except Exception as error:
+                report_failure("volume", error)
+                await responder.send("음량을 저장하지 못했습니다. 다시 시도해 주세요.", ephemeral=True)
+
+    return VolumeModal()
+
+
 def build_song_view(controller: MusicController, pages: SongPages, kind: str) -> Any:
     import discord
-    class SongView(discord.ui.View):
+    class SongView(discord.ui.LayoutView):
         def __init__(self):
             super().__init__(timeout=180)
             self.songs, self.pages, self.page_index = pages.songs, pages, 0
@@ -328,97 +399,190 @@ def build_song_view(controller: MusicController, pages: SongPages, kind: str) ->
             self.deleting = False
             self.consumed = False
             self.adding = False
+            self.updating = False
             self.render()
 
         async def interaction_check(self, interaction):
             try:
                 pages.select((), interaction.guild_id, interaction.user.id, controller.clock.monotonic())
+                if self.updating or self.adding:
+                    raise ConflictError("Music view is busy", safe_message="이전 요청을 처리하고 있습니다.")
                 return True
             except AppError as error:
                 await controller.responder(interaction).send(error.safe_message, ephemeral=True)
                 return False
 
+        @asynccontextmanager
+        async def update(self, responder):
+            old_card = self.children[0]
+            previous = (self.pages, self.page_index, self.selected.copy(), self.deleting, self.render_id)
+            self.updating = True
+            try:
+                yield
+                self.render()
+                # Keep the SDK's registered items dispatchable until it accepts the edit.
+                pending = discord.ui.LayoutView(timeout=None)
+                pending.add_item(old_card)
+                await responder.edit(view=self)
+            except BaseException:
+                self.pages, self.page_index, self.selected, self.deleting, self.render_id = previous
+                self.songs = self.pages.songs
+                self.clear_items()
+                self.add_item(old_card)
+                raise
+            finally:
+                self.updating = False
+
         def render(self):
             self.clear_items()
-            options = [discord.SelectOption(label=track.title[:100], value=track.item_id,
-                       description=f"채널: {track.uploader[:60]} | 길이: {track.duration//60}:{track.duration%60:02d}",
-                       default=track.item_id in self.selected) for track in pages.page(self.page_index)]
-            if options:
-                select = discord.ui.Select(placeholder="재생할 노래를 선택하세요..." if kind == "search" else "노래를 선택하세요...",
-                    options=options, max_values=len(options) if kind == "favorites" else 1, custom_id="music:"+kind+":select", row=0)
-                async def selected(interaction):
-                    if not await self.interaction_check(interaction): return
-                    visible = {track.item_id for track in pages.page(self.page_index)}
-                    if not set(select.values) <= visible:
-                        await controller.responder(interaction).send("입력값을 확인해 주세요.", ephemeral=True)
-                        return
-                    self.selected.difference_update(visible)
-                    self.selected.update(select.values)
-                    if kind == "search": await self.perform(interaction, "add")
-                    else:
-                        self.render()
-                        await controller.responder(interaction).edit(view=self)
-                select.callback = selected
-                self.add_item(select)
-            if kind == "queue":
-                for label, action, custom_id in (("맨 위로", "move", "q_move_top"), ("삭제", "remove", "q_remove"),
-                                                  ("섞기", "shuffle", "music:shuffle"), ("전체삭제", "clear", "music:clear")):
-                    self.button(label, action, custom_id)
-            elif kind == "favorites":
-                for label, action in (("전체 선택", "all"), ("선택 해제", "none"), ("삭제" if self.deleting else "대기열에 추가", "add"),
-                                      ("추가 모드로 전환" if self.deleting else "삭제 모드로 전환", "mode")):
-                    self.button(label, action, "music:favorites:"+action)
-            if pages.count > 1:
-                self.button("이전", "previous", "music:previous", row=2, disabled=self.page_index == 0)
-                self.button("다음", "next", "music:next", row=2, disabled=self.page_index + 1 == pages.count)
+            self.render_id = uuid4().hex
+            page = self.pages.page(self.page_index)
+            offset = self.page_index * 25
+            title = {"search": "검색 결과", "favorites": "내 보관함", "queue": "재생 대기열"}[kind]
+            details = [f"{len(self.songs)}곡"]
+            if self.pages.count > 1:
+                details.append(f"{self.page_index + 1}/{self.pages.count}페이지")
+            if kind == "favorites" and page:
+                details.append("삭제 모드" if self.deleting else "대기열 추가 모드")
+                details.append(f"{len(self.selected)}곡 선택")
+            card = discord.ui.Container(discord.ui.TextDisplay(f"## {title}\n-# {' · '.join(details)}"))
+            self.add_item(card)
+            options = []
+            for number, track in enumerate(page, offset + 1):
+                duration = _play_time(track.duration) if track.duration else ""
+                metadata = " · ".join(filter(None, (_short_label(track.uploader, 60, ""), duration)))
+                options.append(discord.SelectOption(label=_short_label(f"{number}. {_short_label(track.title, 96)}", 100),
+                    value=track.item_id, description=metadata or None, default=track.item_id in self.selected))
+            if not options:
+                hint = ("곡을 재생할 때 플레이어의 저장 버튼으로 보관함에 담으세요."
+                        if kind == "favorites" else "노래 검색에서 다음 곡을 추가하세요.")
+                card.add_item(discord.ui.TextDisplay(hint))
+                return
+            lines = []
+            for number, track in enumerate(page[:3], offset + 1):
+                artist = f" · {_dashboard_text(track.uploader, 32)}" if track.uploader else ""
+                lines.append(f"{number}. **{_dashboard_text(track.title, 58)}**{artist}")
+            card.add_item(discord.ui.TextDisplay("\n".join(lines)))
+            placeholders = {"search": "대기열에 추가할 곡 선택", "queue": "관리할 곡 선택", "favorites": "곡 선택 (여러 곡 가능)"}
+            select = discord.ui.Select(placeholder=placeholders[kind], options=options,
+                max_values=len(options) if kind == "favorites" else 1, custom_id="music:"+kind+":select")
 
-        def button(self, label, action, custom_id, row=1, disabled=False):
-            button = discord.ui.Button(label=label, custom_id=custom_id, row=row, disabled=disabled)
-            async def callback(interaction): await self.perform(interaction, action)
+            async def selected(interaction):
+                if not await self.interaction_check(interaction):
+                    return
+                visible = {track.item_id for track in self.pages.page(self.page_index)}
+                chosen = set(select.values)
+                if not chosen or not chosen <= visible:
+                    await controller.responder(interaction).send("목록이 변경됐습니다. 곡을 다시 선택하세요.", ephemeral=True)
+                    return
+                if kind == "search":
+                    self.selected = chosen
+                    await self.perform(interaction, "add")
+                else:
+                    responder = controller.responder(interaction)
+                    try:
+                        async with self.update(responder):
+                            if kind == "favorites":
+                                self.selected.difference_update(visible)
+                            else:
+                                self.selected.clear()
+                            self.selected.update(chosen)
+                    except Exception as error:
+                        report_failure("selection", error)
+
+            select.callback = selected
+            card.add_item(discord.ui.ActionRow(select))
+            if kind == "queue":
+                card.add_item(discord.ui.ActionRow(
+                    self.button("맨 위로", "move", "q_move_top", disabled=not self.selected or len(self.songs) < 2),
+                    self.button("선택 곡 삭제", "remove", "q_remove", disabled=not self.selected)))
+                card.add_item(discord.ui.ActionRow(
+                    self.button("섞기", "shuffle", "music:shuffle", disabled=len(self.songs) < 2),
+                    self.button("전체 삭제", "clear", "music:clear")))
+            elif kind == "favorites":
+                card.add_item(discord.ui.ActionRow(
+                    self.button("전체 선택", "all", "music:favorites:all", disabled=len(self.selected) == len(self.songs)),
+                    self.button("선택 해제", "none", "music:favorites:none", disabled=not self.selected)))
+                action = "delete" if self.deleting else "add"
+                can_apply = 0 < len(self.selected) <= 50
+                action_style = discord.ButtonStyle.danger if self.deleting else discord.ButtonStyle.success
+                card.add_item(discord.ui.ActionRow(
+                    self.button("선택 곡 삭제" if self.deleting else "대기열에 추가", action, "music:favorites:"+action,
+                                disabled=not can_apply, style=action_style if can_apply else discord.ButtonStyle.secondary),
+                    self.button("추가 모드" if self.deleting else "삭제 모드", "mode", "music:favorites:mode")))
+                if len(self.selected) > 50:
+                    card.add_item(discord.ui.TextDisplay("한 번에 최대 50곡을 선택할 수 있습니다."))
+            if self.pages.count > 1:
+                card.add_item(discord.ui.ActionRow(
+                    self.button("이전", "previous", "music:previous", disabled=self.page_index == 0),
+                    self.button("다음", "next", "music:next", disabled=self.page_index + 1 == self.pages.count)))
+
+        def button(self, label, action, custom_id, *, disabled=False, style=discord.ButtonStyle.secondary):
+            render_id = self.render_id
+            changes_songs = action in {"move", "remove", "shuffle", "clear", "add", "delete"}
+            if changes_songs:
+                custom_id = f"{custom_id}:{render_id}"
+            button = discord.ui.Button(label=label, custom_id=custom_id, disabled=disabled, style=style)
+            async def callback(interaction):
+                if changes_songs and render_id != self.render_id:
+                    await controller.responder(interaction).send("목록이 변경됐습니다. 곡을 다시 선택하세요.", ephemeral=True)
+                    return
+                await self.perform(interaction, action)
             button.callback = callback
-            self.add_item(button)
+            return button
 
         async def perform(self, interaction, action):
             responder = controller.responder(interaction)
             try:
-                selected = pages.select(tuple(song.item_id for song in pages.songs if song.item_id in self.selected),
+                current = self.pages
+                selected = current.select(tuple(song.item_id for song in current.songs if song.item_id in self.selected),
                                         interaction.guild_id, interaction.user.id, controller.clock.monotonic())
+                if self.updating or self.adding:
+                    raise ConflictError("Music view is busy", safe_message="이전 요청을 처리하고 있습니다.")
                 if action in {"previous", "next", "all", "none", "mode"}:
-                    if action == "previous": self.page_index = max(0, self.page_index-1)
-                    if action == "next": self.page_index = min(pages.count-1, self.page_index+1)
-                    if action == "all": self.selected = {song.item_id for song in pages.songs}
-                    if action == "none": self.selected.clear()
-                    if action == "mode": self.deleting = not self.deleting
-                    self.render()
-                    await responder.edit(view=self)
+                    async with self.update(responder):
+                        if action == "previous": self.page_index = max(0, self.page_index-1)
+                        if action == "next": self.page_index = min(current.count-1, self.page_index+1)
+                        if action in {"previous", "next"} and kind == "queue": self.selected.clear()
+                        if action == "all": self.selected = {song.item_id for song in current.songs}
+                        if action == "none": self.selected.clear()
+                        if action == "mode": self.deleting = not self.deleting
                     return
-                actor = await controller.actor(pages.guild_id)
                 if action == "clear":
-                    view = build_clear_confirmation(controller, pages)
-                    await responder.send("대기열을 모두 삭제하시겠습니까?", ephemeral=True, view=controller.own(view, 30))
+                    view = build_clear_confirmation(controller, current)
+                    await responder.send(ephemeral=True, view=controller.own(view, 30))
                     return
-                await responder.defer()
                 if action in {"move", "remove", "shuffle"}:
                     if action != "shuffle" and len(selected) != 1: raise ConflictError("select one queue item")
-                    await actor.ask("edit", action=action, item_id=selected[0].item_id if selected else None, revision=pages.revision)
-                    await responder.send("🔀 대기열을 섞었습니다!" if action == "shuffle" else "대기열을 수정했습니다.", ephemeral=True, delete_after=5)
-                elif action == "add":
+                    async with self.update(responder):
+                        await responder.defer(thinking=False)
+                        actor = await controller.actor(current.guild_id)
+                        await actor.ask("edit", action=action, item_id=selected[0].item_id if selected else None, revision=current.revision)
+                        state = actor.projection()
+                        self.songs = state.queue
+                        self.pages = replace(current, songs=state.queue, revision=state.revision)
+                        self.page_index = min(self.page_index, self.pages.count - 1)
+                        self.selected.clear()
+                elif action in {"add", "delete"}:
                     if not selected: raise ConflictError("no selected Music items")
-                    if self.consumed or self.adding: raise ConflictError("Music selection already consumed")
+                    if self.consumed: raise ConflictError("Music selection already consumed")
                     if len(selected) > 50:
                         raise CapacityError("select at most fifty favorites per request")
                     self.adding = True
                     try:
-                        if kind == "favorites" and self.deleting:
+                        await responder.defer(thinking=False)
+                        if action == "delete":
+                            if kind != "favorites" or not self.deleting: raise ConflictError("stale delete button")
                             # A batch can partly commit before failure.
                             self.consumed = True
                             count = 0
                             for song in selected:
                                 count += await controller.repository.remove_favorite(interaction.user.id, song.url, DatabaseRequest.within(3))
-                            await responder.send(f"🗑️ 즐겨찾기에서 {count}개의 노래를 삭제했습니다.", ephemeral=True)
+                            text = f"내 보관함에서 {count}곡을 삭제했습니다."
                         else:
                             # Voice admission has no enqueue effect. Keep retries
                             # available if it fails, but serialize concurrent clicks.
+                            actor = await controller.actor(current.guild_id)
                             await controller.voice(actor, interaction.user)
                             self.consumed = True
                             if kind == "search":
@@ -431,8 +595,9 @@ def build_song_view(controller: MusicController, pages: SongPages, kind: str) ->
                                 added = len(selected)
                             else:
                                 added = await controller.add_favorites(actor, selected, interaction.user.id, str(interaction.id))
-                            await responder.send(f"✅ 대기열에 {added}개의 노래를 추가했습니다.", ephemeral=True, delete_after=5)
+                            text = f"대기열에 {added}곡을 추가했습니다." if added else "추가할 곡을 불러오지 못했습니다. 잠시 후 다시 시도하세요."
                         self.stop()
+                        await responder.edit(view=_result_view(text))
                     finally:
                         self.adding = False
             except AppError as error:
@@ -444,80 +609,211 @@ def build_song_view(controller: MusicController, pages: SongPages, kind: str) ->
     return SongView()
 
 
+def _result_view(text: str) -> "discord.ui.LayoutView":
+    import discord
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.TextDisplay(text))
+    return view
+
+
 def build_clear_confirmation(controller: MusicController, pages: SongPages) -> Any:
     import discord
-    view = discord.ui.View(timeout=30)
+    view = discord.ui.LayoutView(timeout=30)
+    row = discord.ui.ActionRow()
+    view.add_item(discord.ui.Container(discord.ui.TextDisplay(
+        f"## 대기열 전체 삭제\n다음 {len(pages.songs)}곡을 삭제할까요? 현재 곡은 계속 재생됩니다."), row))
     expiry = controller.clock.monotonic()+30
-    for label, confirmed in (("확인", True), ("취소", False)):
-        button = discord.ui.Button(label=label, custom_id="music:clear:"+str(confirmed))
+    claimed = False
+    for label, confirmed in (("전체 삭제", True), ("취소", False)):
+        button = discord.ui.Button(label=label, custom_id="music:clear:"+str(confirmed),
+            style=discord.ButtonStyle.danger if confirmed else discord.ButtonStyle.secondary)
         async def callback(interaction, confirmed=confirmed):
+            nonlocal claimed
             responder = controller.responder(interaction)
             try:
                 pages.select((), interaction.guild_id, interaction.user.id, controller.clock.monotonic())
-                if controller.clock.monotonic() >= expiry: raise ConflictError("confirmation expired")
+                if controller.clock.monotonic() >= expiry or claimed: raise ConflictError("confirmation expired")
+                claimed = True
                 if confirmed:
+                    await responder.defer(thinking=False)
                     actor = await controller.actor(pages.guild_id)
                     await actor.ask("edit", action="clear", revision=pages.revision)
-                await responder.edit(content=f"🗑️ 대기열의 노래 {len(pages.songs)}개를 모두 삭제했습니다." if confirmed else "취소했습니다.", view=None)
                 view.stop()
+                text = f"대기열에서 {len(pages.songs)}곡을 삭제했습니다." if confirmed else "전체 삭제를 취소했습니다."
+                await responder.edit(view=_result_view(text))
             except AppError as error: await responder.send(error.safe_message, ephemeral=True)
+            except Exception as error:
+                report_failure("queue_confirmation", error)
+                await responder.send("대기열을 확인하지 못했습니다. 다시 열어 주세요.", ephemeral=True)
         button.callback = callback
-        view.add_item(button)
+        row.add_item(button)
     return view
 
 
-def build_dashboard(controller: MusicController, state: Any, top: tuple = ()) -> Any:
-    import discord
-    view = discord.ui.View(timeout=None)
-    controls = (("", "▶️" if state.status == "paused" else "⏸️", "pause", 0), ("", "⏭️", "skip", 0),
-                ("", "⏹️", "leave", 0), ("", "⭐", "favorite", 0), ("", "📜", "queue", 0),
-                (("반복 없음", "한 곡 반복", "전체 반복")[state.loop.value], ("➡️", "🔂", "🔁")[state.loop.value], "loop", 1),
-                ("추천재생: " + ("ON" if state.autoplay else "OFF"), "🤖", "autoplay", 1),
-                ("보관함", "💾", "favorites", 1), ("노래 검색", "🔎", "search", 1))
-    for label, emoji, action, row in controls:
-        button = discord.ui.Button(label=label, emoji=emoji, row=row, custom_id="music:"+action,
-                                   style=discord.ButtonStyle.primary if action == 'search' else discord.ButtonStyle.danger if action == 'leave' else discord.ButtonStyle.secondary,
-                                   disabled=(action in {"pause", "skip", "favorite"} and state.current is None))
-        async def callback(interaction, action=action): await controller.action(interaction, action, state)
-        button.callback = callback
-        view.add_item(button)
-    for index, song in enumerate(top[:3]):
-        button = discord.ui.Button(label=f"[{('🏆 1위','🥈 2위','🥉 3위')[index]}] {song.title[:40]} ({song.count}회)"[:80],
-                                   style=discord.ButtonStyle.primary,
-                                   row=index+2, custom_id="music:top:"+str(index))
-        async def callback(interaction, song=song): await controller.request(interaction, song.url)
-        button.callback = callback
-        view.add_item(button)
-    return view
+def _short_label(value: str, limit: int, fallback: str = "제목 없음") -> str:
+    # Direction overrides and control characters can disguise labels and links.
+    line = " ".join(value.split())
+    clean = re.sub(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]", "", line).strip() or fallback
+    return clean if len(clean) <= limit else clean[:limit - 1] + "…"
 
 
-def dashboard_embed(state: Any) -> Any:
+def _dashboard_text(value: str, limit: int, fallback: str = "제목 없음") -> str:
     import discord
-    # Retain V1's jukebox appearance using only the actor's immutable projection.
-    if state.current:
-        song = state.current
-        embed = discord.Embed(title='**[ 💽 오디오_데이터_로드_완료 ]**', color=0x00FFFF, url=song.url)
-        if song.thumbnail:
-            embed.set_thumbnail(url=song.thumbnail)
-        progress = min(1, max(0, state.elapsed / song.duration)) if song.duration else 0
-        filled = int(12 * progress)
-        bar = '█' * filled + '▒' * (12-filled)
-        status = {'playing':'▶ 출력 중...', 'paused':'⏸ 일시 중단됨', 'preparing':'⏳ 준비 중...',
-                  'starting':'⏳ 준비 중...', 'retry':'⏳ 다시 준비 중...', 'disconnected':'🔌 연결 복구 중...',
-                  'tts':'🔊 음성 안내 중...', 'tts_starting':'🔊 음성 안내 준비 중...'}.get(state.status,'⏳ 대기 중...')
-        def label(value: str, length: int) -> str:
-            clean = value.replace('`', 'ˋ').replace('\n',' ').replace('\r',' ')
-            return clean[:length]+('...' if len(clean)>length else '')
-        embed.description = (f'```yaml\n제  목 : {label(song.title,25)}\n'
-            f'아티스트 : {label(song.uploader or "알 수 없는 아티스트",20)}\n상  태 : {status}\n'
-            f'버  퍼 : [{bar}] {int(progress*100)}%\n'
-            f'시  간 : {state.elapsed//60:02d}:{state.elapsed%60:02d} / {song.duration//60:02d}:{song.duration%60:02d}\n```')
+    text = _short_label(value, limit, fallback).replace("<", "‹").replace(">", "›")
+    # Metadata is plain text, including when a title looks like a Discord link.
+    text = re.sub(r"(https?:|discord\.)(?=//|gg/)", r"\1" + "\u200b", text, flags=re.IGNORECASE)
+    return re.sub(r"([\\\[\]()*_`~|#])", r"\\\1", discord.utils.escape_mentions(text))
+
+
+def _dashboard_url(value: str | None) -> str | None:
+    if not value or any(char.isspace() or not char.isprintable() or char in "<>\\" for char in value):
+        return None
+    try:
+        parts = urlsplit(value)
+        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None:
+            return None
+    except ValueError:
+        return None
+    url = quote(value, safe="/:?&=%#@!$+,;-._~[]")
+    return url if len(url) <= 2048 else None
+
+
+def _play_time(seconds: int) -> str:
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+
+
+def _player_card(state: Projection) -> "discord.ui.Container":
+    import discord
+    status, accent = {
+        "playing": ("재생 중", 0x339481), "paused": ("일시정지", 0xBA8B46),
+        "preparing": ("곡 준비 중", 0x718680), "starting": ("재생 준비 중", 0x718680),
+        "retry": ("재생 오류 · 다시 시도 중", 0xBC8050), "failed": ("재생 오류", 0xB96966),
+        "disconnected": ("음성 연결 복구 중", 0xBA8B46),
+        "tts": ("음성 안내 중", 0x718680), "tts_starting": ("음성 안내 준비 중", 0x718680),
+    }.get(state.status, ("재생 대기", 0x718680))
+    card = discord.ui.Container(accent_colour=accent)
+    song = state.current
+    if song:
+        title = _dashboard_text(song.title, 100)
+        artist = _dashboard_text(song.uploader, 60, "알 수 없는 아티스트")
+        url = _dashboard_url(song.url)
+        if url:
+            artist += f"  ·  [원곡](<{url}>)"
+        header = discord.ui.TextDisplay(f"-# {status}\n## {title}\n{artist}")
+        cover = _dashboard_url(song.thumbnail)
+        if cover:
+            thumbnail = discord.ui.Thumbnail(cover, description=f"{_short_label(song.title, 100)} 표지")
+            card.add_item(discord.ui.Section(header, accessory=thumbnail))
+        else:
+            card.add_item(header)
+        elapsed = max(0, state.elapsed)
+        if song.duration:
+            elapsed = min(elapsed, song.duration)
+            # Leave space for hour-long timestamps on narrow mobile screens.
+            segments = 8 if song.duration >= 3600 else 10
+            filled = segments * elapsed // song.duration
+            bar = "■" * filled + "□" * (segments - filled)
+            progress = f"`{_play_time(elapsed)}  {bar}  {_play_time(song.duration)}`\n-# {100 * elapsed // song.duration}% 재생"
+        else:
+            progress = f"`{_play_time(elapsed)}` 경과\n-# 길이 미상"
+        card.add_item(discord.ui.TextDisplay(f"{progress}  ·  다음 재생 음량 {_volume_percent(state.volume)}%"))
     else:
-        embed = discord.Embed(title='**[ 💤 시스템 대기 모드 ]**', color=0x36393F,
-            description='```\n대기열이 비어있습니다.\n/재생 또는 [보관함]으로 노래를 추가해 주세요.\n```')
-    loop = ('➡️ 반복 없음','🔂 한 곡 반복','🔁 전체 반복')[state.loop.value]
-    next_song = state.queue[0].title if state.queue else '없음'
-    next_song = next_song[:20]+('...' if len(next_song)>20 else '')
-    embed.set_footer(text=f'🔉 볼륨: {int(state.volume*100)}% | {loop} | 🤖 자동재생 {"ON" if state.autoplay else "OFF"}\n'
-                          f'다음 트랙: {next_song} | 대기열 {len(state.queue)}곡')
-    return embed
+        if state.status == "idle":
+            status = "재생 대기 · 음성 채널 연결됨" if state.voice_channel_id else "음성 채널 연결 대기"
+        hint = ("**노래 검색**으로 다음 곡을 골라 주세요." if state.voice_channel_id
+                else "음성 채널에 참여하고 **노래 검색**으로 첫 곡을 골라 주세요.")
+        card.add_item(discord.ui.TextDisplay(
+            f"-# {status}  ·  다음 재생 음량 {_volume_percent(state.volume)}%\n## 음악 주크박스\n{hint}"))
+    if state.status == "idle" and state.error in {"playback_failed_three_times", "preparation_capacity_exhausted"}:
+        card.add_item(discord.ui.TextDisplay("재생 오류 · 곡을 준비하지 못했어요. 다른 곡을 선택해 주세요."))
+    return card
+
+
+def dashboard_buttons(message: "discord.Message") -> Iterator["discord.Button"]:
+    import discord
+    remaining = list(message.components)
+    while remaining:
+        component = remaining.pop()
+        if component.type is discord.ComponentType.button:
+            yield component
+        remaining.extend(getattr(component, "children", ()))
+
+
+def build_dashboard(controller: MusicController, state: Projection,
+                    top: tuple[PlayCount, ...] = ()) -> "discord.ui.LayoutView":
+    import discord
+    view = discord.ui.LayoutView(timeout=None)
+    card = _player_card(state)
+    # Stable custom IDs support rollback. The numeric wire IDs identify the displayed track.
+    stamp = hashlib.sha256(f"{state.session_id}:{state.generation}".encode()).digest()
+    track_id = (int.from_bytes(stamp[:4], "big") & 0x3FFFFFFC) | 0x40000000
+    track_controls = {"pause": track_id, "skip": track_id + 1, "favorite": track_id + 2}
+
+    def button(action: str, label: str, emoji: str | None = None, *, active: bool = False,
+               disabled: bool = False) -> discord.ui.Button:
+        item = discord.ui.Button(label=label, emoji=emoji, custom_id="music:" + action, disabled=disabled,
+                                 id=track_controls.get(action),
+                                 style=discord.ButtonStyle.success if active else discord.ButtonStyle.secondary)
+
+        async def callback(interaction: discord.Interaction) -> None:
+            if action in track_controls:
+                wire_id = (interaction.data or {}).get("id")
+                if wire_id is None and interaction.message is not None:
+                    wire_id = next((component.id for component in dashboard_buttons(interaction.message)
+                                    if component.custom_id == item.custom_id), None)
+                if str(wire_id) != str(track_controls[action]):
+                    await controller.responder(interaction).send("곡이 바뀌었습니다. 플레이어에서 다시 눌러 주세요.", ephemeral=True)
+                    return
+            await controller.action(interaction, action, state)
+
+        item.callback = callback
+        return item
+
+    paused = state.status == "paused"
+    no_song = state.current is None
+    card.add_item(discord.ui.ActionRow(
+        button("pause", "계속 재생" if paused else "일시정지", "▶️" if paused else "⏸️",
+               active=paused, disabled=no_song or state.status not in {"playing", "paused"}),
+        button("skip", "건너뛰기", "⏭️", disabled=no_song),
+        button("favorite", "곡 저장", disabled=no_song)))
+    mode = state.loop.value
+    card.add_item(discord.ui.ActionRow(
+        button("loop", ("반복 없음", "한 곡 반복", "전체 반복")[mode]),
+        button("autoplay", "추천 켜짐" if state.autoplay else "추천 꺼짐"),
+        button("volume", "음량"),
+        button("leave", "음성 퇴장", disabled=no_song and not state.queue and state.voice_channel_id is None)))
+    card.add_item(discord.ui.Separator())
+    if state.queue:
+        lines = [f"**다음 재생**  ·  {len(state.queue)}곡"]
+        for index, track in enumerate(state.queue[:2], 1):
+            detail = f"  ·  {_dashboard_text(track.uploader, 32)}" if track.uploader else ""
+            lines.append(f"`{index}`  {_dashboard_text(track.title, 54)}{detail}")
+        card.add_item(discord.ui.TextDisplay("\n".join(lines)))
+    else:
+        card.add_item(discord.ui.TextDisplay("-# 대기열이 비어 있습니다."))
+    card.add_item(discord.ui.ActionRow(
+        button("search", "노래 검색", active=no_song), button("queue", "대기열"), button("favorites", "보관함")))
+    if top:
+        choices = {hashlib.sha256(song.url.encode()).hexdigest(): song for song in top[:3]}
+        popular = discord.ui.Select(placeholder="서버 인기곡에서 추가", custom_id="music:popular", options=[
+            discord.SelectOption(label=_short_label(song.title, 88), value=key,
+                                 description=f"{rank}위 · {song.count}회 재생")
+            for rank, (key, song) in enumerate(choices.items(), 1)])
+
+        async def request(interaction: discord.Interaction) -> None:
+            match (interaction.data or {}).get("values"):
+                case [str(key)]:
+                    song = choices.get(key)
+                case _:
+                    song = None
+            if song is None or interaction.guild_id != state.guild_id:
+                await controller.responder(interaction).send("인기곡 목록에서 다시 선택해 주세요.", ephemeral=True)
+                return
+            await controller.request(interaction, song.url)
+
+        popular.callback = request
+        card.add_item(discord.ui.ActionRow(popular))
+    view.add_item(card)
+    return view

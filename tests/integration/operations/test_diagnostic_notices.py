@@ -161,9 +161,9 @@ def test_recovery_incident_ids_and_timestamps_do_not_bypass_duplicate_window():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('event,result,fields,code', [
-    *[('music.ui_failed' if stage == 'selection' else 'music.command_failed',
+    *[('music.ui_failed' if stage in {'selection', 'message_delete', 'dashboard'} else 'music.command_failed',
        'failed', {'stage': stage, 'error_code': 'internal'}, 'internal')
-      for stage in ('request', 'message_request', 'selection')],
+      for stage in ('request', 'message_request', 'message_delete', 'dashboard', 'selection')],
     ('watch.invite', 'failed', {}, 'unspecified'),
     ('watch.maintenance', 'failed', {}, 'unspecified'),
     ('watch.shutdown', 'deadline', {}, 'deadline_exceeded'),

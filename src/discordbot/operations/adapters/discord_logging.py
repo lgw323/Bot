@@ -38,7 +38,7 @@ EVENTS = frozenset({'database.probe_failed', 'database.probe_contention', 'datab
     'watch.invite', 'watch.maintenance', 'watch.shutdown', 'watch.metadata'})
 STAGES = frozenset('connect enqueue lookup started ended result tts leave close control prepare start retry '
     'prefetch autoplay reconnect disconnect speech restore action pcm_decode live_smoke probe shutdown empty join-tts '
-    'request message_request selection'.split())
+    'request message_request message_delete dashboard selection'.split())
 STATES = frozenset('idle preparing starting playing paused retry disconnected tts tts_starting connecting'.split())
 DISPOSITIONS = frozenset('bounded_busy hard deadline_pending recovery_expired'.split())
 ERRORS = frozenset(code.value for code in ErrorCode)
