@@ -282,8 +282,8 @@ class MusicController:
                 await actor.ask("leave")
                 await responder.send("🚪 음성 채널에서 퇴장했습니다.", ephemeral=True)
             elif action == "autoplay":
-                await actor.ask("autoplay")
-                await responder.send(f"추천 재생을 {'켰습니다' if actor.projection().autoplay else '껐습니다'}.", ephemeral=True, delete_after=5)
+                result = await actor.ask("autoplay")
+                await responder.send(f"추천 재생을 {'켰습니다' if result.autoplay else '껐습니다'}.", ephemeral=True, delete_after=5)
             elif action == "favorite":
                 current = actor.projection()
                 if not current.current or current.session_id != state.session_id:

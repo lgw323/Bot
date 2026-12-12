@@ -446,6 +446,8 @@ class MusicActor:
             self._autoplay = bool(p.get("enabled", not self._autoplay))
             if not self._autoplay:
                 self._cancel("autoplay")
+            if "enabled" not in p:
+                return self.projection()
         elif op == "volume":
             if p.get("expected_volume", self._volume) != self._volume:
                 raise ConflictError("stale volume setting", safe_message="음량 설정이 바뀌었습니다. 다시 열어 주세요.")
