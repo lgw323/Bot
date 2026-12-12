@@ -391,6 +391,8 @@ def build_music_cog(resource: MusicResource) -> Any:
             state = actor.projection()
             if not state.voice_channel_id: return
             channel = resource.bot.get_channel(state.voice_channel_id)
+            if channel is None:
+                return
             if after.channel == channel and before.channel != channel:
                 name = member.display_name
                 name = name[:10]+"..." if len(name)>10 else name

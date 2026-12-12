@@ -220,6 +220,8 @@ class MusicActor:
         self._status = "preparing"
         try:
             self._work("prepare", lambda: self.library.acquire(track), self.bounds.acquire_seconds)
+            if self._error in {"playback_failed_three_times", "preparation_capacity_exhausted"}:
+                self._error = None
         except CapacityError:
             self._status = "idle"
             self._error = "preparation_capacity_exhausted"
@@ -577,9 +579,10 @@ class MusicActor:
                             "노래 정보를 가져오는 중 오류가 발생했습니다.")
                     raise ValidationError("music provider failed", safe_message=safe)
                 tracks = tuple(value[:50])
-                if enqueue:
-                    self._enqueue(tracks)
-                self._receipts.append(receipt)
+                if tracks:
+                    if enqueue:
+                        self._enqueue(tracks)
+                    self._receipts.append(receipt)
                 if not future.done():
                     future.set_result(tracks)
             except Exception as exc:
@@ -601,6 +604,8 @@ class MusicActor:
             self._start(value)
         elif name == "retry":
             self._retry_at = None
+            # A pending announcement can defer preparation until its own result.
+            self._status = "idle"
             self._prepare()
         elif name == "autoplay":
             candidates = []
