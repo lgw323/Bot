@@ -50,6 +50,7 @@ PUBLIC_FRAME_PATHS = frozenset(
     discordbot/music/domain/failures.py
     discordbot/music/domain/model.py
     discordbot/music/domain/pages.py
+    discordbot/music/domain/recommendations.py
     discordbot/music/ports/__init__.py
     discordbot/music/ports/playback.py
     discordbot/music/ports/repository.py

@@ -9,20 +9,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-import re
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from discordbot.music.domain.model import Bounds, LoopMode, Projection, Track, normalize_title, volume_value
+from discordbot.music.domain.model import Bounds, LoopMode, Projection, Track, volume_value
+from discordbot.music.domain.recommendations import choose, queries
 from discordbot.music.domain.failures import safe_failure_fields
 from discordbot.music.ports.playback import Audio, Media, MediaLibrary, Provider, Sleeper
 from discordbot.music.ports.repository import MusicRepository
 from discordbot.platform.clock import Clock
 from discordbot.platform.diagnostics import exception_fields
-from discordbot.platform.errors import AppError, CapacityError, ConflictError, ShutdownError, ValidationError
+from discordbot.platform.errors import (AppError, CapacityError, ConflictError, ExternalPermanentError,
+                                        ShutdownError, ValidationError)
 from discordbot.platform.tasks import TaskSpec, TaskSupervisor
 from discordbot.storage.ports.contracts import DatabaseRequest
 
@@ -64,8 +65,10 @@ class MusicActor:
         self._offset, self._started_at = 0, None
         self._retry_at: float | None = None
         self._error: str | None = None
-        self._history: deque[str] = deque(maxlen=20)
-        self._history_urls: deque[str] = deque(maxlen=20)
+        self._history: deque[Track] = deque(maxlen=50)
+        self._preferences: deque[Track] = deque(maxlen=20)
+        self._recommended_id: str | None = None
+        self._pending_recommendation: Track | None = None
         self._requests: deque[tuple[str, str, int, bool, asyncio.Future]] = deque()
         self._receipts: deque[str] = deque(maxlen=128)
         self._tts: deque[str] = deque()
@@ -154,6 +157,8 @@ class MusicActor:
                     pending.response.set_exception(ShutdownError("Music pump stopped"))
 
     def _cancel(self, name: str) -> None:
+        if name == "autoplay":
+            self._pending_recommendation = None
         job = self._jobs.pop(name, None)
         if job:
             job[1].cancel()
@@ -226,7 +231,36 @@ class MusicActor:
             self._status = "idle"
             self._error = "preparation_capacity_exhausted"
 
-    def _advance(self, previous: Track | None = None) -> None:
+    async def _recommend(self, seed: Track, recent: tuple[Track, ...],
+                         preferences: tuple[Track, ...]) -> Track | None:
+        for query in queries(seed):
+            mix = query.startswith("https://")
+            try:
+                # Reserve half the overall time budget for text search if the mix stalls.
+                async with asyncio.timeout(self.bounds.provider_seconds / 2 if mix else None):
+                    tracks = await self.provider.lookup(query, seed.requester_id, limit=20 if mix else 10)
+            except (ExternalPermanentError, TimeoutError):
+                if mix:
+                    continue
+                raise
+            selected = choose(seed, tracks, recent, preferences)
+            if selected:
+                return selected
+        return None
+
+    def _play_recommendation(self) -> None:
+        # Wait for direct link requests, but not for searches awaiting a user's selection.
+        track = self._pending_recommendation
+        if track is not None and not any(enqueue for _, _, _, enqueue, _ in self._requests):
+            self._recommended_id = track.item_id
+            self._enqueue((track,))
+            logger.info("music.autoplay_enqueued")
+
+    def _advance(self, previous: Track | None = None, *, skipped: bool = False) -> None:
+        if self._current and (not self._history or self._history[-1].item_id != self._current.item_id):
+            self._history.append(self._current)
+            if previous and not skipped and previous.item_id != self._recommended_id:
+                self._preferences.append(previous)
         self._current, self._session, self._attempt = None, None, None
         self._offset, self._started_at, self._failures = 0, None, 0
         # Saved pause intent belongs to the retired session, never its successor.
@@ -237,13 +271,10 @@ class MusicActor:
             self._session = uuid4().hex
             self._prepare()
         elif self._autoplay and previous and self._connected and not self._full_sweep_enabled():
-            self._history.append(normalize_title(previous.title))
-            self._history_urls.append(previous.url)
-            query = "ytsearch10:" + previous.uploader
-            featured = re.search(r"(?i)(?:feat|ft|with)\.?\s+([^()\[\]\-]+)", previous.title)
-            if featured and random.random() < .3:
-                query = "ytsearch10:" + featured.group(1).strip()
-            self._work("autoplay", lambda: self.provider.lookup(query, previous.requester_id, limit=10), self.bounds.provider_seconds)
+            recent = tuple(self._history)
+            preferences = tuple(t for t in self._preferences if t.requester_id == previous.requester_id)
+            seed = preferences[-1] if skipped and preferences else previous
+            self._work("autoplay", lambda: self._recommend(seed, recent, preferences), self.bounds.provider_seconds)
 
     async def _failed(self) -> None:
         if self._smoke_enabled():
@@ -307,12 +338,15 @@ class MusicActor:
         self._work("start", start, 10)
 
     def _reject_lookups(self, error_type: type[AppError], message: str) -> None:
+        if error_type is ShutdownError:
+            self._pending_recommendation = None
         while self._requests:
             future = self._requests.popleft()[-1]
             if not future.done():
                 future.set_exception(error_type(message))
 
     def _next_request(self) -> None:
+        self._play_recommendation()
         if not self._requests or "lookup" in self._jobs:
             return
         _, query, requester, _, _ = self._requests[0]
@@ -322,6 +356,7 @@ class MusicActor:
             self._work("lookup", lambda: self.provider.lookup(target, requester, limit=limit), self.bounds.provider_seconds)
         except CapacityError:
             self._reject_lookups(CapacityError, "Music provider admission exhausted")
+            self._play_recommendation()
 
     def _enqueue(self, tracks: tuple[Track, ...]) -> None:
         if len(self._queue) + len(tracks) > self.bounds.queue:
@@ -426,7 +461,7 @@ class MusicActor:
             self._resume_paused = False
             if keep_in_loop:
                 self._queue.append(previous)
-            self._advance()
+            self._advance(previous, skipped=True)
             return True
         elif op in {"pause", "resume", "toggle_pause"}:
             if p.get("session_id") != self._session:
@@ -610,19 +645,10 @@ class MusicActor:
             self._status = "idle"
             self._prepare()
         elif name == "autoplay":
-            candidates = []
-            for candidate in value:
-                normalized = normalize_title(candidate.title)
-                words = set(normalized.split())
-                previous = self._history[-1] if self._history else ""
-                old_words = set(previous.split())
-                similar = (previous in normalized or normalized in previous or
-                           (words and old_words and len(words & old_words) / max(len(words), len(old_words)) > .5))
-                if (90 < candidate.duration < 600 and normalized not in self._history and not similar
-                        and candidate.url not in self._history_urls):
-                    candidates.append(candidate)
-            if candidates:
-                self._enqueue((random.choice(candidates),))
+            self._pending_recommendation = value
+            if value is None:
+                logger.info("music.autoplay_exhausted")
+            self._play_recommendation()
         elif name == "join-tts":
             await self._dispatch("tts", {"text": "노래봇이 입장했습니다."})
         elif name in {"empty", "reconnect"}:
