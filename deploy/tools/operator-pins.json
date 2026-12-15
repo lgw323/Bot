@@ -1,0 +1,35 @@
+{
+  "adapters": {
+    "src/discordbot/operations/adapters/deployment.py": "8b42e7e11db648cb3e5a6bf8a8a5b1a6d93727dd4cb1fd9fa2baa8c180b448e5",
+    "src/discordbot/operations/adapters/filesystem.py": "795337af6920653392d631c6acba6003024ba8b1846daaf007b95c36d2b18049",
+    "src/discordbot/operations/adapters/git_backup.py": "0633d6c261923788d3560aa9b2e84958a15f2cc1d75060fc0871f24dd6b4166f",
+    "src/discordbot/operations/adapters/recovery.py": "ff2a33ac4c95e5a93554d1019125308fd7f45b27d44ca5e4b44af2a5b3f240d6",
+    "src/discordbot/operations/adapters/retention.py": "995dcf499cfaf009395f52995f0ec5ce0df644f149aa9f25a5f1329ca8a056b0",
+    "src/discordbot/operations/adapters/retention_policy.py": "5c4be53fd475f9d0ca628aca0dd39b63bebafb064e0c661e044183203cbd7ee7",
+    "src/discordbot/operations/application/deployment.py": "b350e77431e8db15a2370b52a84dfb4e6cf9417a68bfe702b35eb91babfe31c5"
+  },
+  "backup": {
+    "99-rotation-v1.conf": "b53a66d2175d69de0d7476423d892e4b7be8886b39674aa4dbe2e76d9d2954d2",
+    "backup.py": "5a4e004db3b0c6cac7c40c7769b0774c6bbf1e61b057e088d0e2b3628d8dafcd",
+    "preserve.patch": "d0bdb4abd606a23e0847177edbbde97a92e42dc2a09b75146d096a7b26af612b",
+    "rotation.py": "2b8e48a411ac912a75a11309f7139aaaec57beb49551b466e2af64d128b2e36f"
+  },
+  "base": {
+    "src/discordbot/operations/adapters/deployment.py": "c6913cea7f0a4d919c0ad0849c2de36afc910bb948543497c7cbde4688bec561",
+    "src/discordbot/operations/adapters/filesystem.py": "795337af6920653392d631c6acba6003024ba8b1846daaf007b95c36d2b18049",
+    "src/discordbot/operations/adapters/git_backup.py": "3cf29354e84c6a477e643016b84a9d7b771454bb8066c1584428eac5d332069b",
+    "src/discordbot/operations/adapters/recovery.py": "6a34c1980c6c8eafa33a35915c655facf4b39497df6edb790eed2a1bf288032f",
+    "src/discordbot/operations/adapters/retention.py": "e15cffdef242442dfe905ac23ae9ac1dc92185d7bd4681547f08dd8e8f27bcb3",
+    "src/discordbot/operations/adapters/retention_policy.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "src/discordbot/operations/application/deployment.py": "75d27077b9effa7ca777676e060dcbe78a997d4af7a49808cad49a3056f78215"
+  },
+  "lifecycle": {
+    "manage.py": "4bf716f355d6ef765acb265a18914f5df5c14d0be0f4580bcc05f8392d409412",
+    "prepare_approved_fix.py": "02342284c0afa2448acd9eac9e1c5172970b364f7214da009de5c2b38638d0d5",
+    "promote_approved_fix.py": "6fc84d53da9906c97a0bdccec06f6c79e776c763b07d1340ed5c734a4e9c69de",
+    "release_archive.py": "240e9a66741fda4f1f5dfcfd0664dfd24c50bb142f6adf134e3bfec900c00467",
+    "restore_previous.py": "3dc4ac841fe8915d1dbafa79452ccdabf72e3550ad1bbb46536bb1ff6272f496"
+  },
+  "pc": "650898d0d14b2d45d7c7d415e4b850a6751c751eeb75730c93364a55b5de2164",
+  "runtime": "f60e366ea4864486fa79635b53ce927641dd0f264469110dd864cf3f403242ba"
+}

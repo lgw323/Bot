@@ -1,0 +1,141 @@
+--- a/src/discordbot/operations/adapters/deployment.py
++++ b/src/discordbot/operations/adapters/deployment.py
+@@ -3,0 +4 @@
++from discordbot.operations.adapters.retention_policy import RetentionMode, checked
+@@ -132 +133,2 @@
+-    def __init__(self, settings, builder: Builder, services: Services, audit: Audit) -> None:
++    def __init__(self, settings, builder: Builder, services: Services, audit: Audit, *, retention_mode: RetentionMode = RetentionMode.STANDARD) -> None:
++        self.retention_mode = checked(retention_mode)
+@@ -135,0 +138 @@
++        self._preservation_preflight_done = False
+@@ -152,0 +156,7 @@
++    def _preservation_capacity(self, backups):
++        if self.retention_mode is RetentionMode.PRESERVE:
++            count = sum(1 for _ in self.settings.backups.iterdir())
++            needed = 2 * backups + (not (self.settings.backups / "latest.json").exists())
++            if count + needed > 65:
++                raise DataIntegrityError("preserved rollout backup capacity unavailable")
++
+@@ -153,0 +164,5 @@
++        if not self._preservation_preflight_done:
++            # Online, quiescent and at most one rollback backup. No pruning to
++            # make room; repeat remaining count admission immediately pre-stop.
++            self._preservation_capacity(3)
++            self._preservation_preflight_done = True
+@@ -184 +199 @@
+-        asyncio.run(backup_once(self.settings, self.journal, release.identity))
++        asyncio.run(backup_once(self.settings, self.journal, release.identity, retention_mode=self.retention_mode))
+@@ -186,0 +202,3 @@
++
++    def prepare_stop(self):
++        self._preservation_capacity(2)
+@@ -209 +227 @@
+-        cleanup_releases(self.store, self.settings.state)
++        cleanup_releases(self.store, self.settings.state, retention_mode=self.retention_mode)
+@@ -211,0 +230,2 @@
++        if self.retention_mode is RetentionMode.PRESERVE:
++            return  # Keep failed deployment evidence; capacity still fails closed.
+@@ -218 +238,2 @@
+-async def backup_once(settings, audit, release):
++async def backup_once(settings, audit, release, *, retention_mode: RetentionMode = RetentionMode.STANDARD):
++    checked(retention_mode)
+@@ -226 +247 @@
+-            remote = GitRemoteBackup(settings.backup_remote, executor)
++            remote = GitRemoteBackup(settings.backup_remote, executor, retention_mode=retention_mode)
+@@ -228 +249 @@
+-                             executor, audit, remote=remote).create(release)
++                             executor, audit, remote=remote, retention_mode=retention_mode).create(release)
+--- a/src/discordbot/operations/adapters/git_backup.py
++++ b/src/discordbot/operations/adapters/git_backup.py
+@@ -20,0 +21 @@
++from discordbot.operations.adapters.retention_policy import RetentionMode, checked
+@@ -135 +136,2 @@
+-    def __init__(self, settings, executor) -> None:
++    def __init__(self, settings, executor, *, retention_mode: RetentionMode = RetentionMode.STANDARD) -> None:
++        self.retention_mode = checked(retention_mode)
+@@ -145 +147 @@
+-            GitBackupStore(transport, self.settings.workspace, destination).publish(artifact, checksum, identity)
++            GitBackupStore(transport, self.settings.workspace, destination, retention_mode=self.retention_mode).publish(artifact, checksum, identity)
+@@ -154 +156,3 @@
+-                 destination: BackupDestination = PRODUCTION) -> None:
++                 destination: BackupDestination = PRODUCTION, *,
++                 retention_mode: RetentionMode = RetentionMode.STANDARD) -> None:
++        self.retention_mode = checked(retention_mode)
+@@ -227,0 +232 @@
++            original_tree = dict(tree)
+@@ -236 +241,3 @@
+-                keep = retained(ids | {identity})
++                keep = ids | {identity} if self.retention_mode is RetentionMode.PRESERVE else retained(ids | {identity})
++                if self.retention_mode is RetentionMode.PRESERVE and len(tree) + 2 > MAX_TREE:
++                    raise ConflictError("preserved remote tree capacity reached")
+@@ -247,0 +255,4 @@
++                if self.retention_mode is RetentionMode.PRESERVE:
++                    proposed = self.tree(root, new_tree)
++                    if any(proposed.get(name) != oid for name, oid in tree.items()):
++                        raise DataIntegrityError("remote preservation changed existing object")
+@@ -257,0 +269,2 @@
++            if self.retention_mode is RetentionMode.PRESERVE and any(tree.get(name) != oid for name, oid in original_tree.items()):
++                raise DataIntegrityError("remote preservation readback differs")
+--- a/src/discordbot/operations/adapters/recovery.py
++++ b/src/discordbot/operations/adapters/recovery.py
+@@ -12,0 +13 @@
++from discordbot.operations.adapters.retention_policy import RetentionMode, checked
+@@ -34 +35,5 @@
+-                 executor: BoundedExecutor, audit: Audit, *, remote: RemoteBackup | None = None) -> None:
++                 executor: BoundedExecutor, audit: Audit, *, remote: RemoteBackup | None = None,
++                 retention_mode: RetentionMode = RetentionMode.STANDARD) -> None:
++        self.retention_mode = checked(retention_mode)
++        if self.retention_mode is RetentionMode.PRESERVE and remote is not None and getattr(remote, "retention_mode", None) is not RetentionMode.PRESERVE:
++            raise DataIntegrityError("remote preservation capability required")
+@@ -39,0 +45,7 @@
++        checked(self.retention_mode)
++        if self.retention_mode is RetentionMode.PRESERVE:
++            if self.remote is not None and getattr(self.remote, "retention_mode", None) is not RetentionMode.PRESERVE:
++                raise DataIntegrityError("remote preservation capability required")
++            projected = await self.executor.run(lambda: sum(1 for _ in self.root.iterdir()) + 2 + (not (self.root / "latest.json").exists()))
++            if projected > 65:
++                raise ConflictError("preserved backup artifact capacity reached")
+@@ -58,0 +71 @@
++            # Retain the full independent restore validation even in preserve mode.
+@@ -59,0 +73,2 @@
++            if self.retention_mode is RetentionMode.PRESERVE:
++                removals = ()
+@@ -99,0 +115,2 @@
++        if self.retention_mode is RetentionMode.PRESERVE:
++            removals = ()
+@@ -102,0 +120,2 @@
++        if self.retention_mode is RetentionMode.PRESERVE and identities:
++            raise ConflictError("preservation forbids backup pruning")
+--- a/src/discordbot/operations/adapters/retention.py
++++ b/src/discordbot/operations/adapters/retention.py
+@@ -1,0 +2,2 @@
++
++from discordbot.operations.adapters.retention_policy import RetentionMode, checked
+@@ -9 +11,3 @@
+-def cleanup_releases(store: ReleaseStore, state: Path, *, now: float | None = None) -> int:
++def cleanup_releases(store: ReleaseStore, state: Path, *, now: float | None = None, retention_mode: RetentionMode = RetentionMode.STANDARD) -> int:
++    if checked(retention_mode) is RetentionMode.PRESERVE:
++        return 0  # Preserve incomplete, published and rollback releases alike.
+--- /dev/null
++++ b/src/discordbot/operations/adapters/retention_policy.py
+@@ -0,0 +1,11 @@
++"""Explicit immutable retention policy; no destination or authorization changes."""
++from enum import Enum
++
++class RetentionMode(Enum):
++    STANDARD = "standard"
++    PRESERVE = "preserve_existing"
++
++def checked(mode):
++    if type(mode) is not RetentionMode:
++        raise ValueError("invalid retention mode")
++    return mode
+--- a/src/discordbot/operations/application/deployment.py
++++ b/src/discordbot/operations/application/deployment.py
+@@ -28,0 +29,6 @@
++                # Admission must run before disturbed=True: a capacity refusal
++                # must never enter recovery that stops an otherwise healthy pair.
++                prepare_stop = getattr(p, "prepare_stop", None)
++                if prepare_stop is not None:
++                    stage = "stop_admission"
++                    prepare_stop()

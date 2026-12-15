@@ -1,0 +1,67 @@
+"""Prove tool pins and exercise scheduled backup with a private import graph."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLS = ROOT / 'deploy' / 'tools'
+
+
+def test_operator_assets(tmp_path, monkeypatch):
+    from deploy.tools import build_operator_assets as assets
+    from deploy.tools.build_approved_bundle import included
+
+    payload = assets.artifacts()
+    assert len(payload) == 9
+    assert json.loads(payload['discordbot-watch/code.json']) == assets.PINS['lifecycle']
+    assert all(not included('deploy/tools/' + name) for name in assets.LIFECYCLE)
+    unit = payload['discordbot-backup.service.d/99-rotation-v1.conf'].decode()
+    runtime = 'v1-' + assets.PINS['runtime'][:16]
+    assert unit == ('[Service]\nExecStart=\nExecStart=/opt/discordbot-backup/releases/' + runtime +
+                    '/runtime/bin/python3.12 -IB /opt/discordbot-backup/rotation-v1/backup.py\n')
+    assert runtime.encode() in payload['rotation-v1/backup.py']
+    monkeypatch.setitem(assets.PINS['lifecycle'], 'manage.py', '0' * 64)
+    with pytest.raises(ValueError, match='Unexpected bytes'):
+        assets.artifacts()
+
+
+def test_backup_runtime_in_isolation(tmp_path):
+    from deploy.tools import build_operator_assets as assets
+
+    assets.artifacts()
+    assets.build_adapters(tmp_path / 'overlay')
+    env = dict(os.environ, PYTEST_DISABLE_PLUGIN_AUTOLOAD='1', PYTEST_ADDOPTS='',
+               GIT_ALLOW_PROTOCOL='file', GIT_TERMINAL_PROMPT='0')
+    subprocess.run([sys.executable, '-IB', str(Path(__file__).resolve())],
+                   cwd=tmp_path, env=env, check=True, timeout=240)
+
+
+if __name__ == '__main__':
+    # Keep the independent runtime adapters out of the main pytest process.
+    sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'tests/integration/operations'),
+                    str(TOOLS / 'backup_rotation')]
+    from discordbot.operations import adapters, application
+
+    for pkg in (adapters, application):
+        overlay = Path.cwd() / 'overlay/src/discordbot/operations' / pkg.__name__.split('.')[-1]
+        if not overlay.is_dir():
+            raise SystemExit('Run this test through pytest')
+        pkg.__path__.insert(0, str(overlay))
+    import rotation
+    from discordbot.operations.adapters import git_backup
+
+    assert Path(git_backup.__file__).is_relative_to(Path.cwd() / 'overlay')
+    assert rotation.POLICY == (24, 90, 30)
+    # Import the real entry point without invoking main or resolving settings.
+    from unittest.mock import patch
+    with patch.object(sys, 'path', sys.path.copy()):
+        import backup
+    assert backup.AUTHORIZED_POLICY == rotation.POLICY
+    raise SystemExit(pytest.main(['-p', 'pytest_asyncio.plugin', '-p', 'no:cacheprovider',
+                                 '--noconftest', '--tb=short', '-q', '--basetemp=cases',
+                                 str(Path(__file__).with_name('rotation_cases.py'))]))
