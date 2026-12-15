@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
 
-LOCK = 'bd1ffa96253a4d84b8f229cee226699c54fd3f50ca74b82fa3255adb29093bac'
+LOCK = '87117c98238f8c1fb47144c40b83bdc0436bc703c17e934e1553bc4c2f03b4dd'
 ROOT = Path('/opt/discordbot')
 WHEELS = Path('/var/lib/discordbot/wheels')
 REF = 'refs/heads/approved'

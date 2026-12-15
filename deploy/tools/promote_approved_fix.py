@@ -24,7 +24,9 @@ from uuid import uuid4
 
 
 OLD = '22d53d291706d07e6e5f0d5b610b974123ee49cd'
-WHEEL = 'bd1ffa96253a4d84b8f229cee226699c54fd3f50ca74b82fa3255adb29093bac'
+WHEEL = '87117c98238f8c1fb47144c40b83bdc0436bc703c17e934e1553bc4c2f03b4dd'
+WORKER_SHA256 = '02342284c0afa2448acd9eac9e1c5172970b364f7214da009de5c2b38638d0d5'
+MANAGER = Path('/opt/pi-rollback/discordbot-watch/manage.py')
 ROOT = Path('/opt/discordbot')
 BASE = Path('/opt/discordbot-approved-promotions')
 STATE = Path('/var/lib/discordbot/state')
@@ -238,7 +240,7 @@ def lock(path: Path, *, create: bool = False):
         meta = os.fstat(stream.fileno())
         need(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1, 'invalid_lock_inode')
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
+        yield stream.fileno()
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -266,7 +268,8 @@ def healthy(commit: str, seconds: int = 60) -> None:
 
 
 class Promotion:
-    def __init__(self, previous: str, commit: str, bundle: Path, sha: str):
+    def __init__(self, previous: str, commit: str, bundle: Path, sha: str, controller_fd: int):
+        self.controller_fd = controller_fd
         self.old, self.new, self.bundle, self.sha = previous, commit, bundle, sha
         self.stage = BASE / commit
         self.worker_file = Path(__file__).resolve().with_name('prepare_approved_fix.py')
@@ -278,6 +281,26 @@ class Promotion:
         self.receipt = self.stage / 'prepared.json'
         self.intent = self.stage / 'transaction.json'
         self.build_stage: Path | None = None
+
+    def manage(self, action: str, source: str, target: str) -> None:
+        trusted(MANAGER)
+        emit(action)
+        result = subprocess.run(
+            ['/usr/bin/python3', '-IB', str(MANAGER), action, '--controller-fd', str(self.controller_fd),
+             '--source', source, '--target', target],
+            pass_fds=(self.controller_fd,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, cwd='/', env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C',
+                                                    'HOME': '/nonexistent'}, timeout=1800)
+        need(result.returncode == 0, action + '_failed')
+
+    def transaction(self) -> dict:
+        if not self.intent.exists() and not self.intent.is_symlink():
+            return {}
+        trusted(self.intent)
+        record = json.loads(self.intent.read_bytes())
+        need(record['status'] in ('settled', 'in_progress', 'recovered') and
+             {record['source'], record['target']} == {self.old, self.new}, 'unknown_recovery_identity')
+        return record
 
     def worker(self, action: str, commit: str, argument: str | None = None) -> None:
         old_root = ROOT / 'releases' / identity(self.old)
@@ -336,13 +359,39 @@ class Promotion:
             else:
                 atomic(destination, source.read_bytes(), mode=mode, gid=self.gid)
 
+    def check_staging(self) -> Path:
+        # controller.lock also covers retries. Never start a third install or
+        # add another scratch tree to a build interrupted before verification.
+        need(set(os.listdir(ROOT / 'releases')) <= {identity(self.old), identity(self.new)},
+             'unfinished_release')
+        pending = BASE / 'building.json'
+        if os.path.lexists(pending):
+            trusted(pending)
+            qa = self.stage / 'native-verified.json'
+            need(qa.is_file(), 'unfinished_build')
+            trusted(qa)
+            directory = json.loads(qa.read_bytes())['directory']
+            need(json.loads(pending.read_bytes()) == {'commit': self.new, 'directory': directory},
+                 'unfinished_build')
+        return pending
+
     def prepare(self) -> None:
+        # Re-submitting "promote" after cutover must reach the apply retry
+        # without rebuilding the predecessor or overwriting previous.bundle.
+        if current() == self.new:
+            need(ref(APPROVED) == self.new and self.transaction() ==
+                 dict(status='settled', source=self.old, target=self.new), 'old_release_changed')
+            self.validate_inputs()
+            emit('prepared', commit=self.new)
+            return
         need(current() == self.old and ref(APPROVED) == self.old, 'old_release_changed')
+        pending = self.check_staging()
         need(digest(Path('/var/lib/discordbot/wheels/wheel-lock.json')) == WHEEL, 'wheel_lock_changed')
         healthy(self.old, 6)
         self.save_inputs()
         if self.receipt.exists():
-            self.prepared()
+            need(self.transaction().get('status') != 'in_progress', 'previous_transaction_needs_rollback')
+            self.prepared(self.old, self.new)
             emit('prepared', commit=self.new)
             return
         need(self.stage.stat().st_dev == (ROOT / 'releases').stat().st_dev, 'non_atomic_install_volume')
@@ -358,6 +407,8 @@ class Promotion:
             need(not installed.exists(), 'existing_candidate_without_test_receipt')
             need(shutil.disk_usage(self.stage).free > 1536 * 1024**2, 'insufficient_build_space')
             self.build_stage = self.stage / ('build-' + uuid4().hex)
+            marker = {'commit': self.new, 'directory': self.build_stage.name}
+            atomic(pending, json.dumps(marker).encode(), mode=0o600)
             self.build_stage.mkdir(mode=0o755)
             for folder in ('releases', 'candidates'):
                 directory = self.build_stage / folder
@@ -370,7 +421,7 @@ class Promotion:
             with deploy_directory(self.build_stage / 'releases', self.uid, self.gid) as source:
                 with deploy_directory(installed.name, self.uid, self.gid, parent=source) as candidate:
                     manifest = sealed_manifest_hash(candidate, self.uid, self.gid)
-            evidence = {'bundle': self.sha, 'commit': self.new, 'manifest': manifest,
+            evidence = {'bundle': self.sha, 'commit': self.new, 'manifest': manifest, 'remove_empty_stage': True,
                         'directory': self.build_stage.name}
             atomic(qa, json.dumps(evidence).encode(), mode=0o600)
         trusted(ROOT.parent, directory=True)
@@ -385,20 +436,56 @@ class Promotion:
                     need(sealed_manifest_hash(candidate, self.uid, self.gid) == evidence['manifest'], 'installed_manifest_changed')
         self.worker('verify', self.new)
         need(current() == self.old and ref(APPROVED) == self.old, 'active_release_changed')
+        if pending.exists():
+            self.check_staging().unlink()
+            sync_dir(BASE)
         result = {'previous': self.old, 'commit': self.new, 'bundle': self.sha,
                   'worker': digest(self.staged_worker), 'old_bundle': digest(self.old_bundle)}
         atomic(self.receipt, json.dumps(result).encode(), mode=0o600)
         emit('prepared', commit=self.new)
 
-    def prepared(self) -> None:
+    def validate_inputs(self) -> None:
         for item in (self.receipt, self.old_bundle, self.new_bundle, self.staged_worker):
             trusted(item)
         info = json.loads(self.receipt.read_bytes())
-        need(info == {'previous': self.old, 'commit': self.new, 'bundle': self.sha, 'worker': digest(self.staged_worker),
+        need(digest(self.staged_worker) == WORKER_SHA256 and
+             info == {'previous': self.old, 'commit': self.new, 'bundle': self.sha, 'worker': WORKER_SHA256,
                       'old_bundle': digest(self.old_bundle)} and digest(self.new_bundle) == self.sha
              and ref(self.old_bundle) == self.old and ref(self.new_bundle) == self.new, 'prepared_receipt_changed')
+
+    def prepared(self, source: str, target: str, *, interrupted: bool = False) -> None:
+        self.validate_inputs()
+        installed = ROOT / 'releases' / identity(target)
+        if not interrupted and not installed.exists() and not installed.is_symlink():
+            # Verification itself uses the predecessor venv. Restore it first.
+            self.manage('hydrate', source, target)
         self.worker('verify', self.new)
         self.worker('verify', self.old)
+
+    def remove_empty_stage(self) -> None:
+        # Only new builds opt in. Preserve receipts, source, checkpoints and
+        # any unexpected contents. Never recurse into a deploy-owned tree.
+        qa = self.stage / 'native-verified.json'
+        trusted(qa)
+        evidence = json.loads(qa.read_bytes())
+        if evidence.get('remove_empty_stage') is not True:
+            return
+        need(evidence['commit'] == self.new and evidence['bundle'] == self.sha
+             and re.fullmatch('build-[0-9a-f]{32}', evidence['directory']) is not None, 'invalid_build_receipt')
+        stage = self.stage / evidence['directory']
+        if not stage.exists() and not stage.is_symlink():
+            return
+        trusted(stage, directory=True)
+        try:
+            for name in ('releases', 'candidates'):
+                directory = stage / name
+                if directory.exists() or directory.is_symlink():
+                    with deploy_directory(directory, self.uid, self.gid):
+                        directory.rmdir()
+            stage.rmdir()
+            sync_dir(self.stage)
+        except OSError:
+            raise RuntimeError('temporary_stage_not_empty') from None
 
     def preserving_backup(self) -> None:
         unit = JOBS[0] + '.service'
@@ -460,7 +547,7 @@ class Promotion:
         need(all(prop(t, 'UnitFileState') == 'enabled' and prop(t, 'ActiveState') == 'active' for t in TIMERS),
              'timer_restore_unconfirmed')
 
-    def recover(self, source: str, target: str) -> None:
+    def recover(self, source: str, target: str, *, completing_rollback: bool) -> None:
         # A cancelled/disconnected controller may have completed either atomic
         # pointer change. Roll back to the recorded pre-transaction identity.
         need(current() in (source, target) and ref(APPROVED) in (source, target), 'unknown_recovery_identity')
@@ -476,21 +563,29 @@ class Promotion:
             self.restart(source)
             self.set_source(source)
         self.resume_timers()
+        if completing_rollback:
+            self.mark('settled', target, source)
+            self.finish(target, source)
+            return
         self.mark('recovered', source, target)
         emit('rolled_back', commit=source)
 
     def apply(self, *, rollback: bool) -> None:
-        self.prepared()
         source, target = (self.new, self.old) if rollback else (self.old, self.new)
-        if self.intent.exists():
-            trusted(self.intent)
-            previous = json.loads(self.intent.read_bytes())
-            if previous['status'] == 'in_progress':
-                need(rollback and {previous['source'], previous['target']} == {self.old, self.new},
-                     'previous_transaction_needs_rollback')
-                self.recover(self.old, self.new)
-                return
+        previous = self.transaction()
+        if previous.get('status') == 'in_progress':
+            need(rollback, 'previous_transaction_needs_rollback')
+            self.prepared(source, target, interrupted=True)
+            # rollback always lands on old. A failed promotion is not a
+            # known-good rollback image. Only rotate on a completed rollback.
+            self.recover(self.old, self.new, completing_rollback=previous['source'] == self.new)
+            return
+        if previous == dict(status='settled', source=source, target=target) and current() == target:
+            self.validate_inputs()
+            self.finish(source, target)
+            return
         need(current() == ref(APPROVED) == source, 'release_or_approved_branch_moved')
+        self.prepared(source, target)
         if not rollback:
             healthy(source, 8)
         self.idle()
@@ -534,9 +629,18 @@ class Promotion:
                 self.mark('settled', source, target)
             else:
                 emit('uncertain_timers_disabled')
+        self.finish(source, target)
+
+    def finish(self, source: str, target: str) -> None:
         need(current() == ref(APPROVED) == target, 'final_source_mismatch')
+        need(all(prop(t, 'UnitFileState') == 'enabled' and prop(t, 'ActiveState') == 'active' for t in TIMERS),
+             'timer_restore_unconfirmed')
         healthy(target)
-        emit('deployed' if not rollback else 'rolled_back', commit=target)
+        # Outside OPLOCK and the cutover exception handler. Retain the
+        # healthy target if cleanup fails and allow a settled retry.
+        self.manage('finalize', source, target)
+        self.remove_empty_stage()
+        emit('rolled_back' if target == self.old else 'deployed', commit=target)
 
 
 def main() -> int:
@@ -554,10 +658,13 @@ def main() -> int:
     os.umask(0o022)
     BASE.mkdir(mode=0o755, exist_ok=True)
     trusted(BASE, directory=True)
-    promotion = Promotion(a.previous, a.commit, a.bundle, a.sha256)
-    promotion.stage.mkdir(mode=0o755, exist_ok=True)
-    trusted(promotion.stage, directory=True)
-    with lock(BASE / 'controller.lock', create=True):
+    trusted(MANAGER)
+    with lock(BASE / 'controller.lock', create=True) as fd:
+        promotion = Promotion(a.previous, a.commit, a.bundle, a.sha256, fd)
+        trusted(promotion.worker_file)
+        need(digest(promotion.worker_file) == WORKER_SHA256, 'worker_pin_changed')
+        promotion.stage.mkdir(mode=0o755, exist_ok=True)
+        trusted(promotion.stage, directory=True)
         def interrupted(signum, frame):
             raise InterruptedError('operator_transaction_interrupted')
         signal.signal(signal.SIGTERM, interrupted)

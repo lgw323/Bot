@@ -4,3 +4,12 @@ compatibility/v1/cogs/**/*.py text eol=lf
 compatibility/v1/oracles-manifest.json text eol=crlf
 # cutover_controller.py verifies this helper's exact LF SHA256 before import.
 deploy/tools/stopped_wal.py text eol=lf
+# Operator uploads and their root-owned code manifest are byte-pinned.
+deploy/tools/prepare_approved_fix.py text eol=lf
+deploy/tools/promote_approved_fix.py text eol=lf
+deploy/tools/promote_approved_from_pc.py text eol=lf
+# Two installed helpers have mixed endings. Preserve their exact manifest bytes.
+deploy/tools/manage.py -text
+deploy/tools/release_archive.py text eol=lf
+deploy/tools/restore_previous.py -text
+deploy/tools/backup_rotation/** text eol=lf

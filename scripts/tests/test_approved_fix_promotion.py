@@ -59,7 +59,9 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(promotion, 'healthy', lambda *args: None)
     monkeypatch.setattr(promotion, 'lock', lambda _: nullcontext())
     monkeypatch.setattr(job, 'mark', mark)
-    monkeypatch.setattr(job, 'prepared', lambda: event('prepared'))
+    monkeypatch.setattr(job, 'prepared', lambda src, dst: event('prepared'))
+    monkeypatch.setattr(job, 'manage', lambda action, src, dst: event(action + '_' + dst[0]))
+    monkeypatch.setattr(job, 'remove_empty_stage', lambda: event('clean'))
     monkeypatch.setattr(job, 'idle', lambda: event('idle'))
     monkeypatch.setattr(job, 'stop', lambda **kwargs: event('stop'))
     monkeypatch.setattr(job, 'preserving_backup', lambda: event('backup'))
@@ -76,7 +78,9 @@ def test_only_verified_candidate_is_armed_and_rollback_restores_both_pointers(ri
     assert (state.active, state.approved, state.timers) == (job.new, job.new, True)
     assert state.events.index('backup') < state.events.index('stop') < state.events.index('checkpoint')
     assert state.events.index('restart_b') < state.events.index('source_b') < state.events.index('enable')
+    assert state.events[-2:] == ['finalize_b', 'clean']
     job.apply(rollback=True)
+    assert state.events[-2:] == ['finalize_a', 'clean']
     assert (state.active, state.approved, state.timers) == (job.old, job.old, True)
 
 

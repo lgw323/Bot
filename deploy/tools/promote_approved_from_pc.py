@@ -25,7 +25,7 @@ FILES = (LAUNCHER, PROMOTER, WORKER, BUNDLE)
 MODES = {"prepare": ("prepare",), "apply": ("apply",),
          "promote": ("prepare", "apply"), "rollback": ("rollback",)}
 TERMINAL = {"prepare": "prepared", "apply": "deployed", "rollback": "rolled_back"}
-STAGES = {"worker", "prepared", "preserving_backup", "pause_timers", "stop_pair",
+STAGES = {"worker", "hydrate", "finalize", "prepared", "preserving_backup", "pause_timers", "stop_pair",
           "recovering_previous_release", "previous_release_recovered", "uncertain_timers_disabled",
           "deployed", "rolled_back", "blocked", "queued", "starting", "interrupted",
           "upload_verification", "manager_submission"}
@@ -48,6 +48,7 @@ COUNT_KEYS = {"passed", "failed", "errors", "skipped", "xfailed", "xpassed", "de
 # All maximum-size allowlisted test fields together fit in a single receipt.
 RECEIPT_LIMIT = 16384
 REASONS = frozenset("""
+    hydrate_failed finalize_failed worker_pin_changed temporary_stage_not_empty unfinished_build unfinished_release
     executable_not_found mount_namespace_failed unit_property_rejected invalid_property read_only permission_denied
     disk_full missing_path systemd_run_failed systemctl_failed python3_failed git_failed worker_failed operator_failure
     open_upload_failed upload_owner_mismatch upload_file_verification_failed root_staging_failed
