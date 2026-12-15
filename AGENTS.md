@@ -94,6 +94,10 @@
 
 ## 6. 문서와 변경 기록
 
+- 이 개인 서비스는 `~/Desktop/my_project/personal-services-standards/09-operations.md`의 원본·산출물 관리 기준을 참조합니다. Bot과 Watch의 단일 저장소와 Python 경계를 유지합니다.
+- 승인 배포는 [운영 도구 절차](deploy/runbooks/approved-operators.md)를 먼저 확인합니다. 작업 전후에 코드 SHA, 승인 번들, 실제 서비스 릴리스와 별도 도구 지문을 구분합니다. 시험용 복사본을 배포 원본으로 쓰지 않습니다.
+- 운영 파일을 바꿀 때는 `python -IB deploy/tools/build_operator_assets.py`로 핀을 검사합니다. 소스 체크아웃에 실제 키·DB·휠·승인 번들을 추가하지 않습니다. 완료한 실험의 유효한 결론은 유지보수 문서로 옮기고 생성물은 승인 범위에서만 정리합니다.
+
 - `README.md`에는 기능 개요, 로컬 시작 방법과 문서 안내만 둡니다.
 - `docs/product-spec.md`에는 제품 의도, 유지할 동작과 알려진 위험을 기록합니다.
 - `docs/operations.md`에는 Raspberry Pi 설치·운영·복구 절차만 기록합니다.

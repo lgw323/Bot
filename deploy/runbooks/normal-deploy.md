@@ -1,5 +1,7 @@
 # Normal deploy
 
+For the paired production services use [approved operator tools](approved-operators.md). The procedures below are historical or staging references.
+
 For updates to the current installation, follow the [approved code rollout](../../docs/operations.md#승인한-코드-배포). It uses the installed standalone backup and verifies the new bundle before switching both services. The pipeline below describes the original deployment procedure.
 
 ## Installed formal release: 2026-10-18

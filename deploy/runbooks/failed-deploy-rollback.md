@@ -1,6 +1,8 @@
 # Failed deploy rollback
 
-## Current retained code-only return: 2026-10-18
+For the paired production services use [approved operator tools](approved-operators.md). The procedures below are historical or staging references.
+
+## Historical retained code-only return: 2026-10-18
 
 [Exact identities and five-step rollback procedure](../../docs/rebuild/current/formal-release-closeout-20261018.md#current-deployment-and-code-only-rollback-runbook) govern the completed formal release. Active6ce25d2/bd1ffa and retained8e9018d4/3dac82 are the exact releases. The approved startup fallback selected the retained installed code under the same operation lock, after stopping the pair and excluding writers, without replacing latest DB/WAL/Music; it was not needed or exercised. Both current live/ready observations passed.
 

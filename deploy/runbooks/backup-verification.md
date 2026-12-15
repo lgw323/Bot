@@ -1,5 +1,7 @@
 # Backup verification
 
+For the paired production services use [approved operator tools](approved-operators.md). The procedures below are historical or staging references.
+
 Precondition: canonical DB validates, encryption key ID matches, private backup/audit directories have
 space. Backup and deployment share the kernel lock; a conflicting timer run is visible as nonzero.
 

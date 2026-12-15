@@ -69,23 +69,10 @@ python -m pytest tests/ -W error::RuntimeWarning -W error::pytest.PytestUnraisab
 
 ## 데이터와 백업
 
-- 현재 V2 운영 데이터 경로는 명시적인 배포 설정으로 결정됩니다. 기존 V1의
-  `data/bot_database.db`와 아래 백업 설명은 호환성·복구 계약의 배경이며,
-  현재 백업·복구 명령은 [운영 절차](deploy/runbooks/README.md)를 따릅니다.
-- 최근 SQL 백업은 `DB_BACKUP_REMOTE_URL`로 지정한 별도 비공개
-  [`lgw323/Bot-Data`](https://github.com/lgw323/Bot-Data) 저장소의
-  `db-backup` 브랜치에 단일 커밋으로 갱신됩니다. 코드 저장소에는 DB 백업
-  브랜치를 두지 않습니다.
-- Pi의 `data/archives/`에는 최근 7일의 로컬 SQL 백업이 보관됩니다.
-- 백업 파일 전체를 Fernet으로 암호화하므로 사용자·서버 ID, 생일, 음악 취향과
-  테이블 구조가 원격 저장소에서 평문으로 보이지 않습니다.
-- `DB_ENCRYPTION_KEY`가 없거나 잘못되면 평문 백업을 만들지 않습니다. 새 덤프는
-  임시 파일에서 SQL 검증과 암호화 왕복 검사를 통과한 뒤에만 기존 백업과
-  교체되므로, 실패하면 마지막 정상 백업이 유지됩니다.
-- `DB_BACKUP_REMOTE_URL`이 없으면 공개 코드 저장소로 우회하지 않고 원격
-  업로드와 무데이터 복구를 중단합니다.
-- 새 전체 암호화 형식뿐 아니라 기존의 필드 암호화 SQL 백업도 같은 키로 복구할
-  수 있습니다.
+Bot과 Watch는 같은 승인 릴리스를 사용합니다. 운영 설정, 자격 증명, SQLite와 음악 상태는 릴리스 밖에 둡니다.
+비공개 Bot-Data의 `db-backup`은 소스와 분리합니다. 백업 작업은 별도 실행기에서 원격 사본을 다시 받아
+격리 복원까지 검증합니다. 최신 보존 수와 중단 시 조치는 [운영 도구 절차](deploy/runbooks/approved-operators.md)를 따릅니다.
+코드 롤백은 데이터 복구와 별도입니다.
 
 현재 데이터 정책, 기능 의도와 남아 있는 위험은
 [제품 명세](docs/product-spec.md)에 기록합니다.

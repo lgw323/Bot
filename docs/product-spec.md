@@ -157,7 +157,12 @@ DB 연결 설정은 봇 전용 연결 함수에서만 적용하며 Python 표준
 
 ## 4. 데이터와 백업의 현재 상태
 
-아래 운영 설명은 V1 기준입니다. 아직 운영 경로에 연결하지 않은 V2의 PHASE 3에는
+현행 V2는 [배포·복구 절차](operations.md)와 [백업 순환 기준](../deploy/runbooks/approved-operators.md)을 따릅니다.
+아래 V1 경로와 보존 수는 호환성 검토를 위한 과거 기록입니다. 현재 설치에 적용하지 않습니다.
+
+### 초기 호환성 결정
+
+V2의 PHASE 3에는
 explicit bootstrap, fail-closed validation, SQLite compatibility repository와 copy-only migration/
 restore가 구현됐습니다. 범위와 검증은
 [V2 데이터 계약](rebuild/phases/phase-03/data-compatibility-contract.md)에 기록합니다.
