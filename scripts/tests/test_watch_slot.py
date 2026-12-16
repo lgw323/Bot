@@ -107,3 +107,42 @@ def test_synthetic_db_guard(tmp_path):
         assert conn.execute("SELECT count(*) FROM watch_playlists").fetchone() == (1,)
     finally:
         conn.close()
+
+
+@pytest.mark.parametrize("case", ["absent", "relative", "missing", "unreadable", "invalid", "valid"])
+def test_transition_credential(tmp_path, monkeypatch, case):
+    monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
+    if case != "absent":
+        monkeypatch.setenv("CREDENTIALS_DIRECTORY", "." if case == "relative" else str(tmp_path))
+    key = tmp_path / "control_key"
+    if case == "unreadable":
+        key.mkdir()
+    if case in ("valid", "invalid"):
+        key.write_text("x" * (32 if case == "valid" else 1) + "\n", encoding="utf-8")
+    if case == "valid":
+        assert slot.control_key() == "x" * 32
+        return
+    reason = "directory missing" if case in ("absent", "relative") else case
+    with pytest.raises(slot.ControlCredentialError, match=reason) as error:
+        slot.control_key()
+    assert str(tmp_path) not in str(error.value)
+
+
+def test_transition_post_has_independent_protected_credentials():
+    import shlex
+    from deploy.tools.build_operator_assets import artifacts
+
+    unit = artifacts(with_watch=True)["systemd/watch-transition.service"].decode().replace("\\\n", " ")
+    post = shlex.split(next(s.split("=", 1)[1] for s in unit.splitlines() if s.startswith("ExecStopPost=")))
+    assert post[:4] == ["/usr/bin/systemd-run", "--quiet", "--wait", "--collect"]
+    assert post[-4:] == ["/usr/bin/python3", "-IB", "/opt/watch-relay/watch_slot.py", "reconcile"]
+    assert "ConditionPathExists=/opt/watch-relay/pending.json" in post
+    for prop in ("Group=discordbot", "LoadCredential=control_key:/etc/discordbot/secrets/control_key",
+                 "ProtectHome=yes", "ProtectSystem=strict", "PrivateTmp=yes", "NoNewPrivileges=yes",
+                 "LimitCORE=0", "UMask=0027", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6"):
+        assert prop in post and prop in unit.splitlines()
+    writable = {p for line in unit.splitlines() if line.startswith("ReadWritePaths=")
+                for p in line.split("=", 1)[1].split()}
+    assert writable == {p for arg in post if arg.startswith("ReadWritePaths=")
+                        for p in arg.split("=", 1)[1].split()}
+    assert not any(arg.startswith(("Environment=", "EnvironmentFile=", "SetCredential=")) for arg in post)

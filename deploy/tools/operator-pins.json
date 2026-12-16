@@ -32,8 +32,8 @@
   },
   "pc": "35aabaf79ffcbec77890803b66b5d599ea780d91203bcd14b2061741bf3f8d59",
   "watch": {
-    "tools/watch_slot.py": "c5dfaabd3eaf6e10731f434db535905344f500f206522766de40804e0dbca590",
-    "tools/watch-transition.service": "037af58da1952fd43a49b51b30d3493a67732da868621478e31a4057d9f5ed16",
+    "tools/watch_slot.py": "c442b52e7be2d979d18fb446ad7a13f517f2aedcf1ed5d5702c749d0452e51af",
+    "tools/watch-transition.service": "b62673bd65ef1ffe0fd5a3c5fc69f6ea3f6f9493999c01168cce7ba362ad4c2b",
     "systemd/99-watch-relay.conf": "05a6824f091c115ec0e0927734c8ca82a2df5df458e1b31795483cb1dbf0fd58"
   },
   "watch_admission": "d1eae3b607c187bf0388d6299836315c8561786158c52d3ad58e9ae2b53f0eb9",

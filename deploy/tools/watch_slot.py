@@ -471,6 +471,25 @@ def launch(credentials: Path, config: Path) -> None:
               WATCH_CONTROL_PORT=str(settings.control_port), WATCH_HEALTH_PORT=str(settings.watch_health_port)))
 
 
+class ControlCredentialError(Exception):
+    """Only fixed diagnostics may be printed by the privileged operator."""
+
+
+def control_key() -> str:
+    root = os.environ.get("CREDENTIALS_DIRECTORY")
+    if not root or not Path(root).is_absolute():
+        raise ControlCredentialError("credential directory missing")
+    try:
+        key = (Path(root) / "control_key").read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        raise ControlCredentialError("control credential missing") from None
+    except (OSError, UnicodeError):
+        raise ControlCredentialError("control credential unreadable") from None
+    if len(key) < 32:
+        raise ControlCredentialError("control credential invalid")
+    return key
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     actions = parser.add_subparsers(dest="action", required=True)
@@ -493,18 +512,13 @@ def main() -> None:
         print(json.dumps(pack(args.folder, args.archive)))
         return
     cfg = Path("/etc/discordbot/config.json")
-    credentials = Path(os.environ["CREDENTIALS_DIRECTORY"])
     if args.action == "launch":
-        launch(credentials, cfg)
+        launch(Path(os.environ["CREDENTIALS_DIRECTORY"]), cfg)
         return
     import fcntl
     require(os.geteuid() == 0 and HOME.resolve(strict=True) == HOME and HOME.stat().st_uid == 0
             and stat.S_IMODE(HOME.stat().st_mode) == 0o2750, "unsafe operator root")
     os.umask(0o027)
-    values = json.loads(cfg.read_bytes())
-    key = (credentials / "control_key").read_text().strip()
-    require(len(key) >= 32, "control key missing")
-    host = Host(values["ports"], Path(values["paths"]["database"]), key)
     with ExitStack() as stack:
         for path in ("/opt/discordbot-approved-promotions/controller.lock", "/var/lib/discordbot/operations.lock"):
             stream = stack.enter_context(os.fdopen(os.open(path, os.O_RDWR | os.O_NOFOLLOW), "r+b"))
@@ -512,9 +526,16 @@ def main() -> None:
             require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1, "lock metadata")
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.action == "reconcile":
-            if not (HOME / "pending.json").exists():
+            # The systemd condition is only a fast path. Recheck under both locks.
+            pending = HOME / "pending.json"
+            try:
+                pending.lstat()
+            except FileNotFoundError:
                 return
-            args.bot = read(HOME / "pending.json")["bot"]
+            args.bot = read(pending)["bot"]
+        key = control_key()
+        values = json.loads(cfg.read_bytes())
+        host = Host(values["ports"], Path(values["paths"]["database"]), key)
         slots = Slots(HOME, host, args.bot)
         host.bot(args.bot)
         require(str(HOME / "watch_slot.py") in host.system("show", UNIT, "-p", "ExecStart", "--value"),
@@ -541,6 +562,10 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
+    except ControlCredentialError as exc:
+        sys.exit("Watch operator failed: " + str(exc))
+    except BlockingIOError:
+        sys.exit("Watch operator failed: lock busy")
     except Exception as exc:
         # Credential, path, HTTP body and database errors must not enter the journal.
         sys.exit("Watch operator failed: " + type(exc).__name__)

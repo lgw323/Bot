@@ -8,7 +8,16 @@ Group=discordbot
 EnvironmentFile=-/opt/watch-relay/request.env
 LoadCredential=control_key:/etc/discordbot/secrets/control_key
 ExecStart=/usr/bin/python3 -IB /opt/watch-relay/watch_slot.py $WATCH_ARGS
-ExecStopPost=/usr/bin/python3 -IB /opt/watch-relay/watch_slot.py reconcile
+# The stop namespace may no longer contain the main process's credentials.
+# A pending transaction gets its own protected unit and fresh LoadCredential.
+ExecStopPost=/usr/bin/systemd-run --quiet --wait --collect -p Type=oneshot \
+    -p ConditionPathExists=/opt/watch-relay/pending.json -p SyslogIdentifier=watch-reconcile -p Group=discordbot \
+    -p LoadCredential=control_key:/etc/discordbot/secrets/control_key \
+    -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p NoNewPrivileges=yes \
+    -p 'ReadWritePaths=/opt/watch-relay /var/lib/discordbot/data /opt/discordbot-approved-promotions/controller.lock /var/lib/discordbot/operations.lock' \
+    -p LimitCORE=0 -p UMask=0027 \
+    -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' -p RuntimeMaxSec=210 -p TimeoutStartSec=210 \
+    /usr/bin/python3 -IB /opt/watch-relay/watch_slot.py reconcile
 TimeoutStartSec=420
 TimeoutStopSec=240
 Restart=no
