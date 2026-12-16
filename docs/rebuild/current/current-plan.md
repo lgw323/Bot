@@ -1,5 +1,7 @@
 # Current Rebuild Plan
 
+> Historical snapshot. For current release and recovery decisions, use [operations](../../operations.md).
+
 ## P11 closure — 2026-10-18
 
 **P11 scoped cleanup is complete: 12/12 approved old installed releases removed,
@@ -15,7 +17,7 @@ Earlier preparation/pending statements below are historical checkpoints.
 Local V1 retirement is complete: 26 source paths and 19 V1-only test files removed;
 required DB/Engagement/Music comparisons retained explicitly. 172 focused checks
 passed and 1897 tests collected; no full-suite or new production health claim.
-[Publication scope and final P11 status](p11-publication-preparation-20261018.md)
+[Publication scope and final P11 status](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/current/p11-publication-preparation-20261018.md)
 records the public `lgw323/Bot` destination, 77 existing unpublished V2 commits,
 two proposed P11 commits and the no-force branch/PR strategy. Nothing is published
 by this note. Installed cleanup remains 9/12 with three retained and four protected;
@@ -27,8 +29,8 @@ Updated: 2026-09-20
 ## PHASE 10 reporting authority and current work
 
 PHASE 10이 진행 중이면 새 세션은 아래 두 보고서를 모두 읽는다.
-- [PHASE 10 parent report](../phases/phase-10/phase-10-report.md): 10A 준비·migration/cutover·production DB promotion·config/secrets·초기10B 이력과 전체 상태의 기준.
-- [PHASE 10B full-sweep report](../phase-10-full-sweep-report.md): bounded full-sweep 정책·30-gate 실행·HARD STOP/SOFT FAIL·수정·재시도·최종화의 상세 기준.
+- [PHASE 10 parent report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md): 10A 준비·migration/cutover·production DB promotion·config/secrets·초기10B 이력과 전체 상태의 기준.
+- [PHASE 10B full-sweep report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phase-10-full-sweep-report.md): bounded full-sweep 정책·30-gate 실행·HARD STOP/SOFT FAIL·수정·재시도·최종화의 상세 기준.
 
 각 책임 범위에서 최상단 최신 continuation이 우선한다. 겹치는 full-sweep 세부 내용은 전용 보고서를,
 cutover/migration의 역사적 근거는 부모 보고서를 따른다. 부모에는 현재 production identity와 간결한 결과만 유지한다.
@@ -61,7 +63,7 @@ Newest canonical/copy `860f5fcc96ae25322c392bffc65930923a7634229dc4c6294662c54d0
 기존9preservation/config 불변. Production/staging/ops inactive/MainPID0, boot/timers disabled; auto-update OFF.
 Actual backup/publication/restore/final observation 미실행. 원래 단일 실행 승인으로 재시도하지 않는다.
 Old restore/replay/migration/V1 start 금지. Audit0–10/Integrated Audit/PHASE11/legacy cleanup 미착수.
-상세 실제 결과는 [full-sweep report](../phase-10-full-sweep-report.md) 최신 continuation을 따른다.
+상세 실제 결과는 [full-sweep report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phase-10-full-sweep-report.md) 최신 continuation을 따른다.
 
 ## Historical 2c live retry
 
@@ -179,7 +181,7 @@ readiness70초→commands→Favorites/volume→audible Music/search/stop→TTS�
 실패하면 즉시 stop/preserve하되 Codex는 분석·수정을 계속한다. 새 code activation은 다시 승인받는다.
 Candidate replay/old DB restore/down-migration/V1 restart, auto-update는 금지/비활성 유지한다.
 Audit0/Audit1–10/Integrated Audit/PHASE11/V1 삭제는 진행하지 않는다.
-최신 [PHASE10 보고서](../phases/phase-10/phase-10-report.md)의 첫 절이 우선한다.
+최신 [PHASE10 보고서](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)의 첫 절이 우선한다.
 
 아래는 직전 정지 재시도와 PHASE8–10A 준비 단계의 이력이다.
 2026-09-19 사용자 최종 승인과 writer 최신성 재확인 후 승인된63c7722/schema5 candidate를
@@ -187,7 +189,7 @@ production canonical로 승격했다. 양쪽 실제 서비스는24.827초 내 �
 사용자가 기존 Cloudflare Watch origin을127.0.0.1:9000으로 변경했고 공개 HTTPS ready를 확인했다.
 Engagement/Summary는 사용자 PASS, Music/즐겨찾기/Watch는 실패, TTS는 미검증이다.
 05:09:43Z pair를 정상 중지했으며 production backup/restore/timer 활성화는 실행하지 않았다.
-현재 상태·실패·실측 시간은 [PHASE10 실행 보고서](../phases/phase-10/phase-10-report.md)의 첫 절이 우선한다.
+현재 상태·실패·실측 시간은 [PHASE10 실행 보고서](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)의 첫 절이 우선한다.
 재시도 조사에서는 current52d DB와 보존본 일치/schema5/favorites40을 확인하고, 현재 writes의 새 암호화
 local recovery roundtrip을 통과했다. Dashboard callback 등록, TTS child 경로와 Watch hydration/reconnect
 결함을 수정·검증했다. 사용자 요청으로 V1 jukebox 표시를 복원했다.
@@ -212,12 +214,12 @@ boot 및 backup/update/manual timers disabled다. Music 실제 음성/TTS/Watch�
 - Engagement / Summary / Watch / Music, migration ledger 5와 V1 production runtime을 보존했다.
   실제 DB, 운영 secret, Pi와 production route는 사용하거나 변경하지 않았다.
 - 최종 전체 strict test는 **673 passed, 0 xfailed**다. 검증과 focused commits는
-  [PHASE 8 report](../phases/phase-08/phase-8-report.md)에 기록한다.
+  [PHASE 8 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-08/phase-8-report.md)에 기록한다.
   strict xfail은 0이며 architecture/import/task/executor 경계를 유지한다.
 - rebuild index의 오래된 PHASE 6 상태 표시를 실제 완료 상태와 맞췄다. 과거 Phase와 baseline은 동결했다.
 - PHASE 9 로컬·synthetic staging을 완료했고 사용자 지시로 **PHASE 10A production readiness**를 시작했다.
-  최신 진행 상태는 [PHASE 10 report](../phases/phase-10/phase-10-report.md), 과거 staging 증거는
-  [PHASE 9 report](../phases/phase-09/phase-9-report.md)를 따른다.
+  최신 진행 상태는 [PHASE 10 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md), 과거 staging 증거는
+  [PHASE 9 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-09/phase-9-report.md)를 따른다.
 
 ## Next gate
 
@@ -262,20 +264,20 @@ PHASE11 V1 제거는 별도 지시 전 시작하지 않는다.
 
 ## Completed phases
 
-- [PHASE 0 report](../phases/phase-00/phase-0-report.md)
-- [PHASE 1 report](../phases/phase-01/phase-1-report.md)
-- [PHASE 2 report](../phases/phase-02/phase-2-report.md)
-- [PHASE 3 report](../phases/phase-03/phase-3-report.md)
-- [PHASE 4 report](../phases/phase-04/phase-4-report.md)
-- [PHASE 5 report](../phases/phase-05/phase-5-report.md)
-- [PHASE 6 report](../phases/phase-06/phase-6-report.md)
-- [PHASE 7 report](../phases/phase-07/phase-7-report.md)
-- [PHASE 8 report](../phases/phase-08/phase-8-report.md)
-- [PHASE 9 report](../phases/phase-09/phase-9-report.md)
+- [PHASE 0 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-00/phase-0-report.md)
+- [PHASE 1 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-01/phase-1-report.md)
+- [PHASE 2 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-02/phase-2-report.md)
+- [PHASE 3 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-03/phase-3-report.md)
+- [PHASE 4 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-04/phase-4-report.md)
+- [PHASE 5 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-05/phase-5-report.md)
+- [PHASE 6 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-06/phase-6-report.md)
+- [PHASE 7 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-07/phase-7-report.md)
+- [PHASE 8 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-08/phase-8-report.md)
+- [PHASE 9 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-09/phase-9-report.md)
 
 ## Active phase
 
-- [PHASE 10 report — 10A COMPLETE / 10B live 실패·정지](../phases/phase-10/phase-10-report.md)
+- [PHASE 10 report — 10A COMPLETE / 10B live 실패·정지](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)
 - [Production migration contract](../phases/phase-10/production-migration-contract.md)
 - [한 번 실행하는 config setup](../phases/phase-10/config-migration-guide.md)
 - [Cutover gate/runbook](../phases/phase-10/cutover-runbook.md)

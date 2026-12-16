@@ -1,5 +1,7 @@
 # Current Open Questions and Decision Closure
 
+> Historical snapshot. For current release and recovery decisions, use [operations](../../operations.md).
+
 2026-09-04 V2 구현 마스터 프롬프트를 최상위 사용자 결정으로 반영했다. PHASE 0 기준
 미해결 `BLOCKER`는 **0개**다. 아래 `ACCEPTED`는 구현 기준이며, `DEFERRED-MEASURE`는
 제품 결정을 다시 묻는 항목이 아니라 정해진 phase에서 실측해 기술 값을 조정하는 항목이다.
@@ -93,7 +95,7 @@
 ## PHASE 8 implementation / remaining gates
 
 - 운영 도구·systemd 자산·13개 runbook과 synthetic backup/restore는 구현했다.
-  [PHASE 8 report](../phases/phase-08/phase-8-report.md)의 증거와 미검증 범위를 따른다.
+  [PHASE 8 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-08/phase-8-report.md)의 증거와 미검증 범위를 따른다.
 - Phase 9는 ARM64 pin/wheel availability, native ABI, actual systemd credential/polkit/group/WAL
   권한, symlink/fsync, capacity와 RPO/RTO를 측정한다. staging token/guild와 host auth는 그때만 주입한다.
 - backup remote port에는 실제 destination/auth adapter가 없다. 새 외부 서비스나 기존 production
@@ -106,7 +108,7 @@
 
 - 사용자 지시로 Pi staging을 시작했다. ARM64 pins, actual release/permissions, local process pair,
   deployment/rollback, encrypted synthetic recovery/promotion과 reboot 증거는
-  [PHASE 9 report](../phases/phase-09/phase-9-report.md)를 따른다. 앞의 Phase 8 상태는 당시 기록이다.
+  [PHASE 9 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-09/phase-9-report.md)를 따른다. 앞의 Phase 8 상태는 당시 기록이다.
 - staging Discord/Gemini credentials와 guild/channel/origin은 준비되지 않았다. 기존 PC `.env`를
   사용하지 않으며 live Gateway/command/Voice/provider smoke만 해당 gate로 남긴다.
 - 공개 코드 저장소는 읽기 가능하지만 `codex/rebuild-v2` remote ref는 없었다. 승인된 ref publication
@@ -140,7 +142,7 @@
 - 첫 observer의 24h/1,438 samples를 회수했다. restart 0, backup RPO 초과 0. DB probe 실패 +12/+17,
   health 누락은 HTTPError 1회이며 status는 미수집이다. throttling 표본은 모두 0이다.
   disk free 약 0.96GB 감소 중 과도한 정상 lifecycle 로그의 기여를 확인했다. 로그 수정 및 DB 실패 재관찰은 남는다.
-  관찰 완료를 무결점 soak PASS로 해석하지 않는다. [PHASE 10 report](../phases/phase-10/phase-10-report.md)에 근거를 남긴다.
+  관찰 완료를 무결점 soak PASS로 해석하지 않는다. [PHASE 10 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)에 근거를 남긴다.
 - 전환 가능한 상태가 되기 전 최종 10B 승인 질문을 올리지 않는다. 승인 후에도 V1/호환성/backup/역사는
   보존하며 PHASE 11을 자동 시작하지 않는다.
 
@@ -149,7 +151,7 @@
 앞의 미완료 준비 항목은 후속 작업으로 닫았다.63 synthetic pair300.171초 관찰, failure logging 주입,
 Cloudflare current origin read-only 검토, 별도 install config digest와 exact activation/promotion/rollback sheet 완료.
 당시 상태는 **10A COMPLETE / 10B NOT AUTHORIZED**였다. 이후 승인된10B 실제 Music/Watch smoke가 실패해 서비스를 중지했으며
-최신 결과는 [PHASE10 보고서](../phases/phase-10/phase-10-report.md)의 execution status를 따른다.
+최신 결과는 [PHASE10 보고서](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)의 execution status를 따른다.
 과거 probe/HTTP 오류 원인, live API/provider/권한, 장기용량/RPO/RTO 위험은
-[최종 보고서](../phases/phase-10/phase-10-report.md)에 남겨 승인 자료에 공개한다.
+[최종 보고서](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)에 남겨 승인 자료에 공개한다.
 원인을 모르는 과거 실패를 해결됐다고 주장하지 않는다. 기존off-host 복구검증은 반복하지 않았다.

@@ -76,7 +76,7 @@ the mandatory full source suite, including budgets, abort/ownership, atomic work
 receipt provenance, cancellation/pipe loss and source containment coverage. Source
 receipts identify actual file hashes including dirty changes; HEAD alone is insufficient.
 Passing installed admission never replaces source review. See the [lane commands](../../../../README.md#required-source-and-installed-test-lanes)
-and [bounded correction evidence](../../final-audit/admission-selection-evidence-20261009.md).
+and [bounded correction evidence](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/admission-selection-evidence-20261009.md).
 The A9-BT1 fixed-project-history proofs are separately mandatory in
 `tests/integration/source_review/test_a9_bt1_history.py`; current configuration and
 fetch-routing assertions stay in operations admission. No additional operations
@@ -123,5 +123,5 @@ every nested link are validated before removal.
 
 Windows tests model symlinks because this process lacks creation privilege, retaining real atomic
 `os.replace`. Real Linux symlink/fsync/power-loss and ownership behavior is unverified until PHASE 9.
-See [report](phase-8-report.md), [runbooks](../../../../deploy/runbooks/README.md), and
+See [report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-08/phase-8-report.md), [runbooks](../../../../deploy/runbooks/README.md), and
 [backup contract](backup-restore-contract.md).

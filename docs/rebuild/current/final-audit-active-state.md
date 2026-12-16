@@ -1,5 +1,7 @@
 # Final Audit Active State
 
+> Historical snapshot. For current release and recovery decisions, use [operations](../../operations.md).
+
 ## P11 closure — 2026-10-18
 
 **P11 scoped cleanup is complete: 12/12 approved old installed releases removed,
@@ -15,7 +17,7 @@ Earlier preparation/pending statements below are historical checkpoints.
 Local V1 retirement is complete: 26 source paths and 19 V1-only test files removed;
 required DB/Engagement/Music comparisons retained explicitly. 172 focused checks
 passed and 1897 tests collected; no full-suite or new production health claim.
-[Publication scope and final P11 status](p11-publication-preparation-20261018.md)
+[Publication scope and final P11 status](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/current/p11-publication-preparation-20261018.md)
 records the public `lgw323/Bot` destination, 77 existing unpublished V2 commits,
 two proposed P11 commits and the no-force branch/PR strategy. Nothing is published
 by this note. Installed cleanup remains 9/12 with three retained and four protected;
@@ -24,7 +26,7 @@ below remain evidence, not the current source-retirement status.
 
 ## Local committed candidate freeze - 2026-10-09
 
-[Freeze record](../final-audit/release-candidate-freeze-20261009.md) materializes
+[Freeze record](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/release-candidate-freeze-20261009.md) materializes
 reviewed source, tests, contracts and evidence as scoped local commits. The final
 full commit/archive/source identity is sealed in a detached manifest bound to the
 unchanged independently reviewed 64-wheel locks. Original pin bytes are retained
@@ -158,9 +160,9 @@ Preserve V1, legacy compatibility, old releases, preservations, historical repor
 
 A10 must distinguish 10A migration/cutover preparation, 10B functional/live validation,
 E1 backup, E2 independent restore, E3 production handoff, E4 final observation and F final completion verdict.
-Read the [parent report](../phases/phase-10/phase-10-report.md) for 10A/parent criteria,
+Read the [parent report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md) for 10A/parent criteria,
 P1/P2 for exact-release completion and gates, and only relevant sections of the
-[full-sweep historical report](../phase-10-full-sweep-report.md) for detailed evidence.
+[full-sweep historical report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phase-10-full-sweep-report.md) for detailed evidence.
 E1–E4 safe receipts: E1 (offline reference: `phase-10b-e1-evidence.json`), E2 (offline reference: `phase-10b-e2-evidence.json`),
 E3 (offline reference: `phase-10b-e3-evidence.json`), E4 (offline reference: `phase-10b-e4-evidence.json`).
 Do not rerun the 30 functional gates merely to audit the documents.
@@ -452,7 +454,7 @@ Do not start it here. Integrated Audit, Phase 11 and V1 cleanup remain unstarted
 
 ## W. A3 independent Phase 3 audit — FAIL (2026-09-27)
 
-- **A3 / PHASE 3: FAIL.** [Independent report](../final-audit/a3-phase-3-report.md).
+- **A3 / PHASE 3: FAIL.** [Independent report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a3-phase-3-report.md).
   **MATERIAL A3-M1:** unknown generated columns are omitted by the schema inspector;
   startup and verified migration/backup/restore accept them. A real temporary-DB
   probe then fails an ordinary XP increment on an unrecognized generated-column
@@ -497,7 +499,7 @@ A0/A1/A2 remain PASS; A4–A10 remain NOT_AUDITED.
 - Production untouched: recorded source `8e9018d4b8061cde6006eee47fa4103522f77718`,
   pin `r-8e9018d4b8061cde-3dac82a792fad576`. Synthetic/local data only; no SSH,
   real data access, service changes, push, history rewrite or cleanup.
-- A3-N1 and A3-I1 preserved. [Detailed remediation evidence](../final-audit/a3-phase-3-report.md#a3r--sqlite-schema-fail-closed-remediation).
+- A3-N1 and A3-I1 preserved. [Detailed remediation evidence](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a3-phase-3-report.md#a3r--sqlite-schema-fail-closed-remediation).
 
 **NEXT SESSION: FINAL AUDIT A3V — PHASE 3 INDEPENDENT RE-AUDIT**
 Not started. Do not start A4, Integrated Audit, Phase 11 or V1 cleanup.
@@ -524,7 +526,7 @@ A0/A1/A2 remain PASS; A4–A10 remain NOT_AUDITED.
   strict once **1,187 PASS / 2 known FAIL / 27 SKIP**. A2-N1 inventory/Deno
   failures and audioop warning remain; no new unexplained runtime/storage failure.
 - Schema version 5, user_version 0, migration SQL/checksums and formats unchanged.
-  A3-N1 MINOR and A3-I1 INFO retained. [A3R2 evidence](../final-audit/a3-phase-3-report.md#a3r2--sqlite-constraint-validation-remediation).
+  A3-N1 MINOR and A3-I1 INFO retained. [A3R2 evidence](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a3-phase-3-report.md#a3r2--sqlite-constraint-validation-remediation).
 - Production untouched: documentary source `8e9018d4b8061cde6006eee47fa4103522f77718`,
   pin `r-8e9018d4b8061cde-3dac82a792fad576`. Synthetic/local DBs only; no
   credential access, production operation, package install, remote publication or push.
@@ -539,7 +541,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 - **A4V2 / PHASE 4 FAIL. A4-M1 remains CLOSED; A4-M2 independently CLOSED;
   new A4-M3 MATERIAL OPEN.** Latest scoped Phase 4 routing supersedes earlier NEXT text.
-  [Report, full gate matrix and exact probe](../final-audit/a4v2-phase-4-verification-report.md).
+  [Report, full gate matrix and exact probe](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a4v2-phase-4-verification-report.md).
 - Audited runtime HEAD `7ead8a2fae5501f384c26e6d894e5b6ca9a906e9`, branch
   `codex/rebuild-v2`. Following A4V2 commit is documentation only, not a new runtime.
 - Fresh focused 105 PASS / 0 FAIL / 0 SKIP; independent ownership/M1/guild probes
@@ -566,7 +568,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 - **A4R3 local remediation PASS; PHASE 4 remains FAIL pending independent A4V3.**
   M1/M2 remain CLOSED; M3 remediated, not independently CLOSED. Supersedes AH NEXT.
-  [Narrow evidence, limits and ownership](../final-audit/a4r3-voice-disconnect-report.md).
+  [Narrow evidence, limits and ownership](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a4r3-voice-disconnect-report.md).
 - Runtime candidate `3aa5f73919967a7d41d509c75db627637d37c46c`, local only.
   Disconnect freezes voice elapsed time through replay; RESUMED/READY reopens live
   accrual with the gap excluded. Existing SQLite owner, formula/schema, M1 and M2 retained.
@@ -588,7 +590,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 - **PHASE 4 FAIL. M1/M2 remain CLOSED; original M3 independently CLOSED;
   new A4-M4 MATERIAL OPEN.** Latest scoped routing supersedes earlier NEXT text.
-  [Exact reproduction, counts and ownership](../final-audit/a4v3-phase-4-verification-report.md).
+  [Exact reproduction, counts and ownership](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a4v3-phase-4-verification-report.md).
 - Audited HEAD `8a5a86422f7e63e9aaa96e79b39eb05733196011`, runtime
   `3aa5f73919967a7d41d509c75db627637d37c46c`, branch `codex/rebuild-v2`.
   Following documentation commit does not change the runtime.
@@ -617,7 +619,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
   A4V4.** M1/M2/M3 stay independently CLOSED; M4 remediated, not independently CLOSED.
   User resumed verification overnight; this scope supersedes AJ's sleep pause only
   for A4R4. Parent supervision and the one-microphase STOP remain in force.
-  [Cause, common invariant, exact RED and ownership](../final-audit/a4r4-voice-stop-retry-report.md).
+  [Cause, common invariant, exact RED and ownership](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a4r4-voice-stop-retry-report.md).
 - Candidate `c6da7eba800de9816f0c9b7ffb73ca4599f5e3f6`, local `codex/rebuild-v2`.
   First admission closure retains one effective voice cutoff across all drain/flush
   retries; fresh request deadlines and post-drain failure policy remain intact.
@@ -642,7 +644,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 - **PHASE 4 PASS. A4-M4 independently CLOSED; M1/M2/M3 remain CLOSED.**
   No new MATERIAL/DRIFT/BLOCKED finding. Latest scoped routing supersedes AK NEXT.
-  [Closure, complete gate matrix, exact new probes and limits](../final-audit/a4v4-phase-4-verification-report.md).
+  [Closure, complete gate matrix, exact new probes and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a4v4-phase-4-verification-report.md).
 - Audited evidence HEAD `9aef15c6ec5def59a93b68fb06a196d3706b9d40`, runtime
   `c6da7eba800de9816f0c9b7ffb73ca4599f5e3f6`, branch `codex/rebuild-v2`.
   Original unchanged M4 probe now 161s/10 XP; disconnected control 100s/5 XP.
@@ -673,7 +675,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 - **PHASE 5 FAIL; A5-M1 MATERIAL OPEN.** Cancellation is swallowed when the one
   private cancellation notification fails: caller returns normally, `cancelled=False`
   despite `cancelling=1`. Successful-notification control propagates cancellation.
-  [Exact synthetic reproducer, source/history comparison and limits](../final-audit/a5-phase-5-report.md).
+  [Exact synthetic reproducer, source/history comparison and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a5-phase-5-report.md).
 - Entry HEAD `816c258df5c4e17414fa0f0e2e9ab5dfd40794ef`, branch `codex/rebuild-v2`.
   Fresh existing scoped tests **85 PASS / 0 FAIL / 0 SKIP**; independent probe
   **1 PASS / 1 FAIL / 0 SKIP**. No provider orphan/data leak/duplicate send demonstrated.
@@ -694,7 +696,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 - **A5R1 local remediation PASS; Phase 5 remains FAIL pending fresh independent A5V1.**
   A5-M1 remediated, not independently CLOSED. Parent authorized only this bounded fix.
-  [Cause, exact RED/PASS, ownership and limits](../final-audit/a5r1-cancellation-report.md).
+  [Cause, exact RED/PASS, ownership and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a5r1-cancellation-report.md).
 - Candidate `40db561f95b01408139430829d374b1e39c5d95c`, local `codex/rebuild-v2`.
   Failed/expired single private cancellation feedback emits fixed delivery-failure
   telemetry and native cancellation propagates. No broad catch, retry or contract change.
@@ -715,7 +717,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AO. A5V1 independent Phase 5 verification - PASS (2026-10-02)
 
 - **PHASE 5 PASS; A5-M1 independently CLOSED.** No new MATERIAL/DRIFT/BLOCKED finding.
-  [Complete gate matrix, exact probes and limitations](../final-audit/a5v1-phase-5-verification-report.md).
+  [Complete gate matrix, exact probes and limitations](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a5v1-phase-5-verification-report.md).
   Entry HEAD `34416e13a11f3ef4db7e94c2e31b6435a838352f`, branch `codex/rebuild-v2`;
   implementation `40db561f95b01408139430829d374b1e39c5d95c`. Latest scoped routing supersedes AN NEXT.
 - Fresh disjoint **2 + 11 + 85 + 21 + 3 + 14 = 136 PASS / 0 FAIL / 0 SKIP**.
@@ -737,7 +739,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 ## AP. A6 independent Phase 6 Watch audit - FAIL (2026-10-02)
 
-- **PHASE 6 FAIL; A6-M1 MATERIAL OPEN.** [Report and exact synthetic reproduction](../final-audit/a6-phase-6-report.md).
+- **PHASE 6 FAIL; A6-M1 MATERIAL OPEN.** [Report and exact synthetic reproduction](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a6-phase-6-report.md).
   Target HEAD `97f332225c204de02ae6933e4526b7c2f113987c`, `codex/rebuild-v2`.
 - Terminal4001 stops reconnection but the shipped browser never stops active iframe
   media: terminal=true, target still PLAYING42->44s; unrelated control continues.
@@ -759,7 +761,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AQ. A6R1 terminal playback remediation - local PASS (2026-10-02)
 
 - **Phase 6 remains FAIL; A6-M1 remediated, pending independent A6V1 closure.**
-  [A6R1 report](../final-audit/a6r1-terminal-playback-report.md), candidate
+  [A6R1 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a6r1-terminal-playback-report.md), candidate
   `ecd8ef2d69d27199c41eb8941615fa177d1e8834`. Original A6/D7 history retained.
 - Owned iframe is destroyed/unloaded on terminal events; playback/reconnect timers
   and page listeners released; late initialization/callbacks cannot restart media.
@@ -780,7 +782,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AR. A6V1 independent Phase 6 verification - PASS (2026-10-03)
 
 - **PHASE 6 PASS; A6-M1 independently CLOSED.** No new MATERIAL/required DRIFT/BLOCKED.
-  [Full gate matrix, fixture review, exact probes and limits](../final-audit/a6v1-phase-6-verification-report.md).
+  [Full gate matrix, fixture review, exact probes and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a6v1-phase-6-verification-report.md).
   Entry/resumed HEAD `e12b6e4fb3263eb702752d872ce902625785a0d9`; implementation
   `ecd8ef2d69d27199c41eb8941615fa177d1e8834`. Original A6/A6R1/D7 history preserved.
 - Disjoint **184 pytest PASS/0 FAIL/0 SKIP/0 XFAIL**, completed before user-requested pause;
@@ -801,7 +803,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 ## AS. A7 independent Phase 7 music audit - FAIL (2026-10-03)
 
-- **PHASE 7 FAIL; A7-M1 MATERIAL OPEN.** [Report and exact RED probe](../final-audit/a7-phase-7-report.md).
+- **PHASE 7 FAIL; A7-M1 MATERIAL OPEN.** [Report and exact RED probe](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a7-phase-7-report.md).
   Audit HEAD `3092f49ce82ac44232535b39b779718a5bd0f414`, `codex/rebuild-v2`.
 - Paused music -> TTS -> voice disconnect/reconnect discards paused intent and starts music
   without resume input. Real Cog/Actor, synthetic audio/provider/repository; ordinary control
@@ -821,7 +823,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AT. A7R1 paused music through TTS reconnect - remediation PASS (2026-10-03)
 
 - **Scoped remediation PASS; PHASE 7 stays FAIL. A7-M1 OPEN, remediated pending independent
-  verification.** [Root cause, RED/GREEN, commands and limits](../final-audit/a7r1-paused-reconnect-report.md).
+  verification.** [Root cause, RED/GREEN, commands and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a7r1-paused-reconnect-report.md).
   Entry `04f6b8db456c91dcd443f70b5c89cc3be9dc1731`; implementation
   `12a42ef9168da0540825fa1cb12f2c189da95411` on `codex/rebuild-v2`.
 - Disconnect now retains pause intent already saved by TTS/reconnect preparation. One runtime
@@ -844,7 +846,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AU. A7V1 independent Phase 7 verification - FAIL (2026-10-03)
 
 - **Phase 7 FAIL; A7-M1 independently CLOSED; new A7-M2 MATERIAL OPEN.**
-  [Independent report, RED probe and remaining gates](../final-audit/a7v1-phase-7-verification-report.md).
+  [Independent report, RED probe and remaining gates](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a7v1-phase-7-verification-report.md).
   Audited HEAD `9987e10896aaf11616edf228f7c2c010b6c0ae54`; A7R1 implementation
   `12a42ef9168da0540825fa1cb12f2c189da95411`. Actual entry agrees with briefing.
 - Unchanged M1 probe: original actor 1 PASS/1 FAIL, current 2 PASS. A7R1's 20 cases PASS.
@@ -870,7 +872,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AV. A7R2 successor pause lifetime - scoped remediation PASS (2026-10-03)
 
 - **Phase 7 stays FAIL; M1 independently CLOSED; M2 remediated, OPEN pending independent verification.**
-  [A7R2 report, exact commands and limits](../final-audit/a7r2-successor-pause-report.md).
+  [A7R2 report, exact commands and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a7r2-successor-pause-report.md).
   Entry `22736424a32991d480ca3518085e948292eb40db`; implementation `b914200e20905179f16a7f98ffca8d841db07746`.
 - Retire saved pause intent when replacing the logical session; preserve M1 pause during
   same-session recovery/TTS. One assignment/comment, 30 new synthetic cases; formats unchanged.
@@ -889,7 +891,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AW. A7V2 independent Phase 7 verification - PASS (2026-10-03)
 
 - **Phase 7 PASS for repository/synthetic contracts; M1 remains CLOSED, M2 independently CLOSED.**
-  [A7V2 report, full gate matrix and limits](../final-audit/a7v2-phase-7-verification-report.md).
+  [A7V2 report, full gate matrix and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a7v2-phase-7-verification-report.md).
   Audited HEAD `d9d0141f70be165d030fc1bfed5538fea312730b`; M2 repair
   `b914200e20905179f16a7f98ffca8d841db07746`, M1 repair `12a42ef9168da0540825fa1cb12f2c189da95411`.
 - Unchanged M1 baseline1 PASS/1 FAIL ->current2 PASS; unchanged M2 baseline1/1 ->current2/0;
@@ -912,7 +914,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 ## AX. A8 independent operations audit - FAIL (2026-10-03)
 
-- **Phase 8 FAIL; A8-M1 MATERIAL OPEN.** [A8 report and exact RED probe](../final-audit/a8-phase-8-report.md).
+- **Phase 8 FAIL; A8-M1 MATERIAL OPEN.** [A8 report and exact RED probe](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8-phase-8-report.md).
   Audited HEAD `d07412c968c2274948d1c9af3c2e835369226173`, branch `codex/rebuild-v2`.
 - Incomplete candidate directories count against the four newest published release floor.
   Both CLI cleanup and post-deploy retention delete all four valid published alternatives
@@ -935,7 +937,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AY. A8R1 release retention - scoped remediation PASS (2026-10-04)
 
 - **Phase 8 stays FAIL; A8-M1 OPEN, remediated pending independent verification.**
-  [A8R1 report, RED/GREEN and limits](../final-audit/a8r1-release-retention-report.md).
+  [A8R1 report, RED/GREEN and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8r1-release-retention-report.md).
   Entry `f34ef43e8edee503ead5aa5d2e9f8e297450adec`; implementation
   `403c453855e1b39126efb8d72390737aba5e5def`, branch `codex/rebuild-v2`.
 - Filter publication markers before the four-release floor; post-deploy retention
@@ -959,7 +961,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## AZ. A8V1 independent Phase 8 verification - FAIL (2026-10-04)
 
 - **Phase8 FAIL; A8-M1 independently CLOSED; new A8-M2 MATERIAL OPEN.**
-  [A8V1 report, exact probes and remaining gates](../final-audit/a8v1-phase-8-verification-report.md).
+  [A8V1 report, exact probes and remaining gates](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8v1-phase-8-verification-report.md).
   Audited HEAD957df6a5d4b19d793ebfebb844e477bb2452ad83; M1 repair403c453855e1b39126efb8d72390737aba5e5def.
 - Original unchanged retention probe: baseline2 PASS/2 FAIL ->current4 PASS. Remediation78
   cases PASS; independent4 mixed-order/pin/idempotence cases PASS across both entrypoints.
@@ -982,7 +984,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BA. A8R2 backup retention - scoped remediation PASS (2026-10-04)
 
 - **Phase 8 remains FAIL; M1 independently CLOSED; M2 remediated, OPEN pending independent verification.**
-  [A8R2 root cause, exact RED/GREEN and limits](../final-audit/a8r2-backup-retention-report.md).
+  [A8R2 root cause, exact RED/GREEN and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8r2-backup-retention-report.md).
   Entry 01d848555cfbf35115523752982a7ddb711ce09f; implementation ca8078fc4b84e57b46a63ac534edc34480bce19f.
 - Reuse isolated recovery validation before the eight-backup floor and before latest publication;
   preserve prior/latest snapshots and rejected artifacts. Plan before pruning; no format/policy change.
@@ -1003,7 +1005,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BB. A8V2 independent Phase 8 verification - FAIL (2026-10-04)
 
 - **Phase 8 FAIL; M1 remains CLOSED; M2 independently CLOSED; new A8-M3 MATERIAL OPEN.**
-  [A8V2 report, exact probes and remaining gates](../final-audit/a8v2-phase-8-verification-report.md).
+  [A8V2 report, exact probes and remaining gates](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8v2-phase-8-verification-report.md).
   Audited HEAD b4a0e4d7b3a51fc8f10ebf5f26dca2212eb48763; M2 repair ca8078fc4b84e57b46a63ac534edc34480bce19f.
 - Unchanged M2 baseline1 PASS/1 FAIL ->current2 PASS; remediation36 PASS. M1 original4,
   remediation78 and independent4 PASS. Two new real restore/commit-order/cancellation probes PASS.
@@ -1025,7 +1027,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BC. A8R3 release inventory - scoped remediation PASS (2026-10-04)
 
 - **Phase 8 remains FAIL; M1/M2 independently CLOSED; M3 remediated, OPEN pending independent verification.**
-  [A8R3 report, exact RED/GREEN and limits](../final-audit/a8r3-release-inventory-report.md).
+  [A8R3 report, exact RED/GREEN and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8r3-release-inventory-report.md).
   Entry 5e846ae6a08e8fda210e6e4a06c457387012604f; implementation 0ac1ab55a0748320a56ff54809813663ac149943.
 - Exclude only root manifest metadata during validation and root .building during build inventory;
   all nested payload names retain exact checksum coverage. No manifest format/publishing redesign.
@@ -1048,7 +1050,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BD. A8V3 independent Phase 8 verification - PASS (2026-10-04)
 
 - **Phase 8 PASS for original repository operations scope; M1/M2 remain CLOSED and M3 independently CLOSED.**
-  [A8V3 report, complete gate matrix and limitations](../final-audit/a8v3-phase-8-verification-report.md).
+  [A8V3 report, complete gate matrix and limitations](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8v3-phase-8-verification-report.md).
   Audited f0d0065f7d2f6bf8a767f8af7e77cbcd6ca7d726; M3 repair 0ac1ab55a0748320a56ff54809813663ac149943.
 - Exact pre-M3 modules: original1 PASS/1 FAIL and remediation25 PASS/34 FAIL; current original2 and59 PASS.
   M1 original4/remediation78/independent4 and M2 original2/remediation36/independent2 PASS unchanged.
@@ -1070,7 +1072,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BE. A9 independent Phase 9 staging audit - BLOCKED (2026-10-04)
 
 - **Phase 9 BLOCKED; repository/synthetic verification PASS, required staging acceptance PARTIAL.**
-  [A9 report, gate matrix and contradictions](../final-audit/a9-phase-9-report.md).
+  [A9 report, gate matrix and contradictions](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-phase-9-report.md).
   Audited HEAD27c02140576a5ff288ee4d0f47d7e5d9c885dc2f; no new MATERIAL implementation defect reproduced.
 - Original B19/B20/C2 requires dedicated staging, target Pi, peak-times-two or approved capacity,
   SLO measurements and >=24h workload soak. A9-B1/B2/B3 retain missing workload/SLO acceptance,
@@ -1096,7 +1098,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BF. A8T1 scoped backup telemetry reopening - FAIL (2026-10-04)
 
 - **Phase 8 FAIL only for backup telemetry freshness; A8-M4 MATERIAL OPEN.**
-  [Focused report, exact probe and control](../final-audit/a8t1-backup-freshness-report.md).
+  [Focused report, exact probe and control](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8t1-backup-freshness-report.md).
   Audited HEAD3dc37e05c811d337b5515d00cbdd6841916a1b4d. M4 was the next unused material ID.
 - Historical/current BUSY recurrence latches readiness and stops probes by the explicit H2 policy;
   this is intended, not an automatic recovery defect. No latch/retry/threshold change is authorized.
@@ -1119,7 +1121,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BG. A8R4 backup telemetry freshness remediation - pending verification (2026-10-04)
 
 - **Local remediation PASS; Phase 8 remains FAIL, A8-M4 pending independent verification.**
-  [Root cause, exact RED/GREEN and regressions](../final-audit/a8r4-backup-freshness-report.md).
+  [Root cause, exact RED/GREEN and regressions](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8r4-backup-freshness-report.md).
   Entry HEAD ecc7674a59150c280bca15031f51eb7ec1015a7a; implementation/final commits in report/handoff.
 - Preserve intended H2 terminal latch and stop/no-auto-recovery policy. Reuse unknown age -1/RPO 1
   when metadata sampling is unavailable; active samples age with clock passage. No new DB/stat work
@@ -1139,7 +1141,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BH. A8V4 independent backup freshness verification - PASS (2026-10-04)
 
 - **A8-M4 independently CLOSED; Phase 8 PASS restored within original repository scope.**
-  [A8V4 report, exact controls and limits](../final-audit/a8v4-backup-freshness-report.md).
+  [A8V4 report, exact controls and limits](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a8v4-backup-freshness-report.md).
   Audited HEAD26d9d5c25e60fd1a0c73c25b4eab60b27075d14a; repair0640f70b37a60c614f4658d4c7cce7f55b51d756.
 - Unchanged original pre-M4 baseline2 PASS/2 expected FAIL; current3 PASS/1 historical FAIL.
   Actual age25320 formerly reported120/RPO0; current stopped sampler explicitly unknown -1/RPO1.
@@ -1164,7 +1166,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BI. A9 bounded local harness preparation (2026-10-04)
 
 - **Preparation PASS; campaign readiness PARTIAL; A9 remains BLOCKED.**
-  [Report and boundaries](../final-audit/a9-local-preparation-report.md).
+  [Report and boundaries](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-local-preparation-report.md).
 - Entry candidate dc48b1ce66c63f36abdc2957d60d62bc387b725d; no production runtime edit.
   Fake-only identity/temp guards, bounded samples/gaps/fault classification and
   abort/cleanup checks; UNAPPROVED isolated example never applied.
@@ -1181,7 +1183,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BJ. A9 bounded recovery reconciliation (2026-10-04)
 
 - **Supplied bounded recoveries PASS; A9 remains BLOCKED B1/B2/B3/D1.**
-  [Reconciliation, evidence identities and next approval bundles](../final-audit/a9-recovery-reconciliation-report.md).
+  [Reconciliation, evidence identities and next approval bundles](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-recovery-reconciliation-report.md).
 - Local HEAD769a00ab892edc7f98a1f9d947abd23d99c1056a is not operating source
   8e9018d4b8061cde6006eee47fa4103522f77718 / pin r-8e9018d4b8061cde-3dac82a792fad576.
 - Bot12:52:45.153589-45.729649UTC: latest completed encrypted archive -> isolated
@@ -1205,7 +1207,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BK. A9 local candidate measurement packet (2026-10-04)
 
 - Local microphase PASS; runtime candidate A9 remains BLOCKED B1/B2/B3/D1.
-- [Report, coverage and independent-review boundary](../final-audit/a9-candidate-local-report.md): actual synthetic SQLite/engagement transactions, cancellation and shutdown; fake external delivery only.
+- [Report, coverage and independent-review boundary](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-candidate-local-report.md): actual synthetic SQLite/engagement transactions, cancellation and shutdown; fake external delivery only.
 - Source/export/pins/config/scenario identities and actual measurements are linked there. Windows evidence is not ARM64/ABI, real Discord/voice/provider latency or representative Pi capacity proof.
 - Inherited changes/recovery reconciliation preserved. No staging/commit/Pi/load/deployment; parent reviews the exact owned diff first. Frozen next local measurement proposal is one Watch fake-peer packet, not automatically started.
 
@@ -1213,7 +1215,7 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BL. A9-LOCAL-M1 local identity remediation - pending independent verification (2026-10-04)
 
 - **Remediated pending independent verification; NOT CLOSED. A9 remains BLOCKED B1/B2/B3/D1.**
-- [Remediation report](../final-audit/a9-local-m1-remediation-report.md) supersedes only BK local identity assurance. Preserve the [independent FAIL report](../final-audit/a9-candidate-local-independent-audit.md) and original author report/manifest/evidence as historical records.
+- [Remediation report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-local-m1-remediation-report.md) supersedes only BK local identity assurance. Preserve the [independent FAIL report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-candidate-local-independent-audit.md) and original author report/manifest/evidence as historical records.
 - Exact auditor stale-import RED reproduced before changes; fresh verified-byte worker now executes the changed adapter and returns PARTIAL/unexpected_fault. Author rerun is not independent closure.
 - Harness/tests/docs only; no runtime application, Watch/music, Pi/external campaign, production data, install/upgrade, credentials, deployment or permission change. Historical1652 PASS/3 FAIL/27 SKIP including artifact ordering stays explicit.
 - Worker launch/timeout/cancellation failures return no certificate; forced process exit cannot certify temp DB cleanup. Source/config/scenario, worker import provenance and saved-packet drift checks remain required.
@@ -1223,10 +1225,10 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 ## BM. A9-LOCAL-M2 local receipt remediation - pending independent review (2026-10-04)
 
 - **REMEDIATED PENDING INDEPENDENT REVIEW; NOT CLOSED. A9 remains BLOCKED B1/B2/B3/D1.**
-- [M1 independent verification](../final-audit/a9-local-m1-independent-verification.md)
+- [M1 independent verification](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-local-m1-independent-verification.md)
   retains original M1 GREEN and new missing-provenance M2 FAIL. No historical report,
   manifest, evidence or ledger verdict was rewritten.
-- [M2 report and exact receipts](../final-audit/a9-local-m2-remediation-report.md): exact
+- [M2 report and exact receipts](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-local-m2-remediation-report.md): exact
   RED reproduced, same deletion attack GREEN against a fresh M2 artifact; original M1
   probe still GREEN. Shared worker/saved receipt schema, required provenance, unique
   canonical source binding and whole-receipt checksum enforce local integrity only.
@@ -1243,10 +1245,10 @@ STOP. Do not start A3V2 or A4 in this remediation session.
 
 - **A9-LOCAL-M2 independently CLOSED; M1 closure retained. Runtime A9 remains
   BLOCKED B1/B2/B3/D1.** Local measurement milestone complete; no next microphase.
-- [Independent closure](../final-audit/a9-local-m2-independent-verification.md):
+- [Independent closure](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-local-m2-independent-verification.md):
   126 focused PASS,20 independent saved-reader PASS, M1/M2 attacks1/1 each, docs2/2.
   Prior FAIL and author pending-review records in BK-BM remain unchanged history.
-- [Finalization and ownership](../final-audit/a9-local-measurement-finalization.md):
+- [Finalization and ownership](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-local-measurement-finalization.md):
   recovery/local implementation/evidence commits are scoped separately; inherited
   mixed edits stay unstaged. Only owned index appendix patches are committed.
 - All manifests remain historical at HEAD769a00ab892edc7f98a1f9d947abd23d99c1056a.

@@ -132,7 +132,7 @@ dedicated-group read/traverse (0550 directories/executables, 0440 files), and sy
 can use a root-owned 0440 file with a service-exclusive ACL. Use the corrected builder and credential
 loader; do not chmod an existing immutable release or relax credential access. Python `-I` ignores
 `PYTHONDONTWRITEBYTECODE`, so source-loading helpers also set `sys.dont_write_bytecode` before imports.
-See the [PHASE 9 evidence](../../docs/rebuild/phases/phase-09/phase-9-report.md).
+Check [current readiness](health-troubleshooting.md) for both services before continuing.
 
 If staging Discord credentials are unavailable, do not borrow PC `.env` values. The explicit
 `deploy/staging/local_discord.py` fixture can exercise local platform/DB/listeners with a visibly

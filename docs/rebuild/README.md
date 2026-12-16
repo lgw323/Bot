@@ -1,62 +1,19 @@
-# DiscordBot V2 Rebuild Documentation
+# DiscordBot V2 요구사항과 설계 계약
 
-현재 상태는 **PHASE 10A COMPLETE / PHASE 10B INCOMPLETE — 서비스 정지**다.
-PHASE 10을 재개하는 세션은 [부모 보고서](phases/phase-10/phase-10-report.md)와
-[full-sweep 상세 보고서](phase-10-full-sweep-report.md)를 모두 읽는다.
-부모는 cutover/migration·초기10B 이력과 전체 상태, 전용 보고서는 현재 full-sweep 실행·실패·수정·재시도의 기준이다.
-각 범위에서 최신 continuation이 우선하며 구체적인 다음 작업은 [current plan](current/current-plan.md)을 따른다.
+현재 동작은 [제품 명세](../product-spec.md), 배포·복구는 [운영 지침](../operations.md),
+검증은 [소스와 설치본 시험](../../README.md#required-source-and-installed-test-lanes)을 따릅니다.
+이 디렉터리의 단계별 기록은 작성 시점의 제약과 판단을 설명합니다.
+서비스 상태와 과거 배포 승인을 현재 작업에 적용하지 않습니다.
 
-| 위치 | 책임 | 변경 정책 |
-| --- | --- | --- |
-| [baseline/](baseline/README.md) | 최초 V1 분석, 요구사항과 목표 설계 snapshot | 동결; 이후 Phase에서 수정하지 않음 |
-| [current/](current/current-plan.md) | 최신 결정, trace, 미결 사항과 다음 gate | Phase 진행에 따라 최소한으로 갱신 |
-| [phases/](phases/) | Phase별 완료 보고서, contract와 plan | 해당 Phase의 역사적 산출물로 보존 |
+- [최초 요구사항과 V1 분석](baseline/README.md)
+- [설계 결정](current/architecture-decision-log.md), [요구사항과 시험 대응](current/requirement-test-trace.md), [당시 미결 사항](current/open-questions.md)
+- [검증 도구와 근거](current/final-audit-document-index.md)
+- [동시성·실패 대응](phases/phase-01/concurrency-failure-plan.md), [동작 보존 시험](phases/phase-01/characterization-contracts.md)
+- [플랫폼](phases/phase-02/platform-contract.md), [데이터 호환성](phases/phase-03/data-compatibility-contract.md), [이관 리허설](phases/phase-03/migration-rehearsal.md)
+- [Engagement](phases/phase-04/engagement-contract.md), [종료된 대화 요약](phases/phase-05/summary-contract.md)
+- [Watch](phases/phase-06/watch-contract.md), [로컬 연결](phases/phase-06/loopback-contract.md)
+- [음악](phases/phase-07/music-contract.md), [재생 상태](phases/phase-07/music-actor-contract.md), [캐시](phases/phase-07/media-cache-contract.md)
+- [배포](phases/phase-08/deployment-contract.md), [백업과 복원](phases/phase-08/backup-restore-contract.md), [운영](phases/phase-08/operations-contract.md)
+- [전환 계약](phases/phase-10/production-migration-contract.md), [설정 이관](phases/phase-10/config-migration-guide.md), [당시 전환 절차](phases/phase-10/cutover-runbook.md)
 
-## Current sources of truth
-
-- [Current plan and next gate](current/current-plan.md)
-- [Architecture Decision Log](current/architecture-decision-log.md)
-- [Requirement-to-Test Trace](current/requirement-test-trace.md)
-- [Open Questions and unresolved decisions](current/open-questions.md)
-
-## Phase deliverables
-
-- [PHASE 0 report](phases/phase-00/phase-0-report.md)
-- [PHASE 1 report](phases/phase-01/phase-1-report.md),
-  [characterization contracts](phases/phase-01/characterization-contracts.md),
-  [concurrency/failure plan](phases/phase-01/concurrency-failure-plan.md)
-- [PHASE 2 report](phases/phase-02/phase-2-report.md),
-  [platform contract](phases/phase-02/platform-contract.md)
-- [PHASE 3 report](phases/phase-03/phase-3-report.md),
-  [data compatibility contract](phases/phase-03/data-compatibility-contract.md),
-  [actual DB rehearsal](phases/phase-03/migration-rehearsal.md)
-- [PHASE 4 report](phases/phase-04/phase-4-report.md),
-  [engagement contract](phases/phase-04/engagement-contract.md)
-
-- [PHASE 5 report](phases/phase-05/phase-5-report.md),
-  [Summary contract](phases/phase-05/summary-contract.md)
-- [PHASE 6 report](phases/phase-06/phase-6-report.md),
-  [Watch contract](phases/phase-06/watch-contract.md),
-  [loopback contract](phases/phase-06/loopback-contract.md)
-
-- [PHASE 7 report](phases/phase-07/phase-7-report.md),
-  [Music contract](phases/phase-07/music-contract.md),
-  [MusicActor contract](phases/phase-07/music-actor-contract.md),
-  [media/cache contract](phases/phase-07/media-cache-contract.md)
-
-- [PHASE 8 report](phases/phase-08/phase-8-report.md),
-  [deployment contract](phases/phase-08/deployment-contract.md),
-  [backup/restore contract](phases/phase-08/backup-restore-contract.md),
-  [operations contract](phases/phase-08/operations-contract.md),
-  [staging runbooks](../../deploy/runbooks/README.md)
-
-- [PHASE 9 staging evidence and remaining gates](phases/phase-09/phase-9-report.md)
-
-- [PHASE 10 parent report](phases/phase-10/phase-10-report.md),
-  [PHASE 10B full-sweep report](phase-10-full-sweep-report.md),
-  [production migration contract](phases/phase-10/production-migration-contract.md),
-  [config migration guide](phases/phase-10/config-migration-guide.md),
-  [cutover approval gate/runbook](phases/phase-10/cutover-runbook.md)
-
-새 Phase 산출물은 `phases/phase-XX/`에 의미 있는 파일명으로 추가한다. 과거 분석과 달라진
-사실은 baseline을 고치지 않고 current ADR/trace/plan 또는 해당 Phase 보고서에 기록한다.
+완료된 보고서와 원본 결과는 Git에서 `git show bf13912:docs/rebuild/<경로>`로 확인합니다.

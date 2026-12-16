@@ -159,7 +159,7 @@ def test_real_clock_brief_smoke(config):
 
 
 def test_review_example_is_unapproved_and_not_executable():
-    path = Path(__file__).resolve().parents[3] / "docs/rebuild/final-audit/a9-local-example.UNAPPROVED.json"
+    path = Path(__file__).resolve().parents[3] / "tests/fixtures/a9-local-example.UNAPPROVED.json"
     example = json.loads(path.read_text(encoding="utf-8"))
     assert example["approval"] == "UNAPPROVED"
     with pytest.raises(harness.UnsafeTarget):

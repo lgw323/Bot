@@ -96,14 +96,14 @@ Bot과 Watch는 같은 승인 릴리스를 사용합니다. 운영 설정, 자�
 | `docs/product-spec.md` | 제품 의도, 유지해야 할 동작과 알려진 위험 |
 | `docs/system-design.md` | V1 기능 흐름과 현재 V2 서비스 구성 안내 |
 | `docs/music-engine-rebuild-plan.md` | 음악 403 분석과 안전한 재생 엔진 교체 계획 |
-| `docs/rebuild/README.md` | V2 요구사항, ADR, 단계별 구현·검증 보고서 |
+| `docs/rebuild/README.md` | V2 요구사항, 설계 결정, 단계별 계약과 시험 근거 |
 | `docs/operations.md` | Raspberry Pi 설치·운영·복구 절차 |
 | `AGENTS.md` | 이 저장소에서 작업하는 코딩 에이전트의 규칙 |
 | `CHANGELOG.md` | 실제로 완료된 변경 이력 |
 
 V2 `src` package의 Python 3.12/setuptools build metadata는 `pyproject.toml`에 정의되어
 있습니다. V2 실행·배포 entrypoint와 systemd 자산은 구현됐으며, 실제 설치 전
-[운영 절차](deploy/runbooks/README.md)와 [PHASE 8 보고서](docs/rebuild/phases/phase-08/phase-8-report.md)를
+[운영 절차](deploy/runbooks/README.md)와 [운영 도구 지침](deploy/runbooks/approved-operators.md)를
 검토합니다. 루트 V1 실행 경로는 제거했으며 필요한 비교 참조만 격리해 보존합니다. 별도의 lint, formatting, type-checking 명령은 없습니다.
 
 ## Required source and installed test lanes
@@ -122,7 +122,7 @@ Operators deliver the setup tools separately when configuring the Pi. The applic
 does not replace that full gate:
 
 ```powershell
-python -B docs/rebuild/final-audit/a8r4-test-runner.py tests/integration/operations/test_a9_local_harness.py tests/integration/operations/test_a9_candidate_packet.py tests/integration/source_review/test_a9_bt1_history.py --confcutdir=tests/integration -p no:cacheprovider -W error::RuntimeWarning -W error::pytest.PytestUnraisableExceptionWarning -o xfail_strict=true
+.\.venv\Scripts\python.exe -B scripts/review/rebuild/a8r4-test-runner.py tests/integration/operations/test_a9_local_harness.py tests/integration/operations/test_a9_candidate_packet.py tests/integration/source_review/test_a9_bt1_history.py --confcutdir=tests/integration -p no:cacheprovider -W error::RuntimeWarning -W error::pytest.PytestUnraisableExceptionWarning -o xfail_strict=true
 ```
 
 Installed admission is also mandatory. From the isolated candidate's `app`
@@ -133,7 +133,7 @@ python -B -m pytest tests/integration/operations --confcutdir=tests/integration/
 ```
 
 The two exact exclusions apply before collection because these tools require
-source scripts, audit documents and Git provenance. They are not skips or waivers;
+source scripts, synthetic fixtures and Git provenance. They are not skips or waivers;
 no other operations module is excluded. Both deployment callers use the shared
 selection policy, and keep their existing 300-second timeout and warning controls
 (the production verifier also retains strict xfail). Never add a source-tree
@@ -142,5 +142,4 @@ must record test identities and actual source hashes, including dirty work.
 The mixed A9-BT1 test's current configuration/fetch routing remains installed;
 only its original fixed-commit proofs moved to source review. Disposable local-Git
 backup drills and the isolated staging-interpreter probe remain installed coverage.
-See the [bounded correction and local evidence](docs/rebuild/final-audit/admission-selection-evidence-20261009.md)
-for guarded reproduction, partition proof and remaining gates.
+See [local verification](docs/local-tooling.md) for interpreter and isolation requirements.

@@ -3,7 +3,7 @@
 ## Current PHASE 10B full-sweep override (2026-09-19)
 
 이 절은 아래 최초 cutover 절차와 과거 fail-first smoke 정책보다 우선한다.
-현재 DB/source/pin의 정확한 값은 [최신 보고서](phase-10-report.md) 최상단에서 재확인한다.
+현재 DB/source/pin의 정확한 값은 [최신 보고서](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md) 최상단에서 재확인한다.
 이미 production writes가 있는 canonical을 사용한다. 아래 과거 candidate promotion/restore 명령은 재실행하지 않는다.
 
 한 번의 승인된 activation에서 70초 startup gate 뒤 독립된 필수 기능을 전부 검사한다.
@@ -61,7 +61,7 @@ Handoff 이전의 부분 관찰은 완료 후 observation을 대체하지 않는
 승인된 commit은 `63c77229d1a6e76a0edbc7d9249a8fceb5b0938c`, release는
 `r-63c77229d1a6e76a-d026a47ed4f4b38a`다. 현재 Pi synthetic pair도 이 release다.
 Production DB source/candidate는 [migration contract](production-migration-contract.md),
-완료 evidence와 한계는 [10A report](phase-10-report.md)를 따른다. Migration/off-host drill을 반복하지 않는다.
+완료 evidence와 한계는 [10A report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)를 따른다. Migration/off-host drill을 반복하지 않는다.
 
 기존 production-candidate 입력과 scoped 검증은 완료했다. 별도 install-plan config는 off-host opt-in만
 추가한 준비본이며 현재 staging config는 그대로다. Canonical은 여전히 synthetic이고 Discord production은 inactive다.

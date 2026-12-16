@@ -139,7 +139,7 @@ def identity() -> dict[str, Any]:
                    if p.suffix in {".py", ".html"})
     paths += ["scripts/a9_local_harness.py", "scripts/a9_candidate_adapter.py",
               "scripts/a9_candidate_packet.py", "tests/integration/operations/test_a9_candidate_packet.py",
-              "docs/rebuild/final-audit/a8r4-test-runner.py", "conftest.py", "tests/conftest.py",
+              "scripts/review/rebuild/a8r4-test-runner.py", "conftest.py", "tests/conftest.py",
               "pyproject.toml", "requirements.txt", "requirements-dev.txt", "deploy/dependencies.pins"]
     files = {p: safe_hash(p) for p in sorted(paths)}
     pins = {}

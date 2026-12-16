@@ -91,4 +91,4 @@ writes occur only after acquiring kernel ownership, including Windows empty-file
 All durable jobs coordinate through this lock; timer overlap and manual races cannot switch twice.
 
 See [deployment](deployment-contract.md), [backup/restore](backup-restore-contract.md),
-[13 runbooks](../../../../deploy/runbooks/README.md) and [completion evidence](phase-8-report.md).
+[13 runbooks](../../../../deploy/runbooks/README.md) and [completion evidence](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-08/phase-8-report.md).

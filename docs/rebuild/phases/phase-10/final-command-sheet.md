@@ -1,7 +1,7 @@
 # PHASE 10B exact command / reconciliation sheet
 
 **10B AUTHORIZED (2026-09-19).** 사용자가 이 명령표의 정확한 대상·범위를 명시적으로 승인했다.
-재승인 질문은 하지 않는다. 단계별 실제 결과는 [보고서](phase-10-report.md)를 따르며 아래 명령 전체가 실행됐다는 뜻은 아니다.
+재승인 질문은 하지 않는다. 단계별 실제 결과는 [보고서](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)를 따르며 아래 명령 전체가 실행됐다는 뜻은 아니다.
 최종 승인 뒤 Codex가 단계별 결과를 확인하며 실행한다. 한꺼번에 붙여 넣는 자동 전환 스크립트가 아니다.
 사용자는 sudo 인증과 Discord/browser smoke 확인을 담당한다. 비밀번호·secret은 기록하지 않는다.
 모든 shell block은 **Pi의 Bash**용이다. Windows PowerShell에서 직접 실행하지 않는다.

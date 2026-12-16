@@ -1,5 +1,7 @@
 # Requirement-to-Test Trace
 
+> Historical snapshot. For current release and recovery decisions, use [operations](../../operations.md).
+
 **2026-12-10 현재 상태** — F006–F010(대화 수집·보관·기본/고급 요약·결과 UI)은 지원 종료됐다. 아래 Phase 0·5 표는 당시 검증 기록이다. 현행 회귀 테스트는 `test_command_sync_after_summary_retirement`와 `test_retired_summary_settings_are_optional`이다.
 
 ## Purpose and status vocabulary
@@ -117,7 +119,7 @@ Feb-29 세 spec을 V2 repository/application/adapter 호출로 전환했다. V1 
 ## PHASE 5 Summary overlay
 
 최신 Summary 증거는 `tests/integration/summary/`, V2로 전환한 Summary characterization과
-[PHASE 5 report](../phases/phase-05/phase-5-report.md)에 있다. 아래의 PHASE 0 표는 역사적 비교다.
+[PHASE 5 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-05/phase-5-report.md)에 있다. 아래의 PHASE 0 표는 역사적 비교다.
 
 | Contract | Requirement / scenario | Executable evidence | Result |
 | --- | --- | --- | --- |
@@ -137,7 +139,7 @@ PHASE 5 종료 당시 남은 owner는 PHASE 6 Watch 2개, PHASE 7 Music 2개였�
 ## PHASE 6 Watch overlay
 
 현재 Watch 구현 증거는 `tests/integration/watch/`와
-[PHASE 6 report](../phases/phase-06/phase-6-report.md)에 있다. 아래 PHASE 0 표는 역사적 비교다.
+[PHASE 6 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-06/phase-6-report.md)에 있다. 아래 PHASE 0 표는 역사적 비교다.
 
 | Feature / contract | V2 executable evidence | Current status |
 | --- | --- | --- |
@@ -159,7 +161,7 @@ AST(파라미터화 포함)는 PHASE 5 기준선과 동일하다. migration 4는
 PHASE 6 baseline `504 passed, 2 xfailed`를 확인했다. 남은 Music CORRECT 두 개는 실제 V2
 actor restore와 paginated UI 경로로 전환되어 xfail이 0이다. PRESERVE 32개 함수 AST와
 migration 1–4 정의는 동일하다. 최신 전체/반복 검증은
-[PHASE 7 report](../phases/phase-07/phase-7-report.md)를 참조한다.
+[PHASE 7 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-07/phase-7-report.md)를 참조한다.
 
 | 요구사항/feature | 실행 근거 (`tests/integration/music/`) | 상태 |
 | --- | --- | --- |
@@ -256,7 +258,7 @@ it does not claim live host/Discord administration-panel migration or production
 | Architecture | tests/architecture/ | Inward imports, task/executor/import safety; feature/domain/schema unchanged |
 
 Exact results, corrected failures and host limits are in the
-[PHASE 8 report](../phases/phase-08/phase-8-report.md). Contracts:
+[PHASE 8 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-08/phase-8-report.md). Contracts:
 [deployment](../phases/phase-08/deployment-contract.md),
 [backup/restore](../phases/phase-08/backup-restore-contract.md),
 [operations](../phases/phase-08/operations-contract.md).
@@ -264,7 +266,7 @@ Exact results, corrected failures and host limits are in the
 ## PHASE 9 actual ARM64 staging overlay
 
 Historical rows above remain unchanged. Actual host evidence and its limits are recorded in the
-[PHASE 9 report](../phases/phase-09/phase-9-report.md).
+[PHASE 9 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-09/phase-9-report.md).
 
 | Scope | Actual evidence | Limit |
 | --- | --- | --- |
@@ -279,7 +281,7 @@ Historical rows above remain unchanged. Actual host evidence and its limits are 
 
 아래 표는10A 종료 시점의 증거다. 이후10B는 명시적으로 승인되어 production promotion/first ready와
 사용자의 Cloudflare origin 변경까지 실행했다. 실제 기능·backup·timer 등의 최신 검증 상태는
-[PHASE10 실행 보고서](../phases/phase-10/phase-10-report.md)의 첫 절을 따른다.
+[PHASE10 실행 보고서](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-10/phase-10-report.md)의 첫 절을 따른다.
 
 | Scope | Evidence | Limit |
 | --- | --- | --- |

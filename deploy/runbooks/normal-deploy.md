@@ -4,9 +4,7 @@ For the paired production services use [approved operator tools](approved-operat
 
 For updates to the current installation, follow the [approved code rollout](../../docs/operations.md#승인한-코드-배포). It uses the installed standalone backup and verifies the new bundle before switching both services. The pipeline below describes the original deployment procedure.
 
-## Installed formal release: 2026-10-18
-
-The October operation was documented in the [formal-release closeout](../../docs/rebuild/current/formal-release-closeout-20261018.md#current-deployment-and-code-only-rollback-runbook). Exact installed6ce25d2/bd1ffa activation completed; both services returned live/ready true. The owner stopped additional predeployment tests and accepted the residual risk; those tests are not pending release gates. No fresh backup, rebuild or retention cleanup ran. Prior scoped recovery evidence is reused, not a new PASS.
+## Staging procedure
 
 The command block below is the generic pipeline, not a command to repeat this successful release. In particular `ops cleanup` is **not authorized** by the release or this runbook update. The one-shot formal launcher is spent. Future deployment or deletion must use its requested scope; protect8e/6ce and latest data.
 

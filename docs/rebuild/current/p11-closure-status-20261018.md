@@ -1,5 +1,7 @@
 # P11 final closure — 2026-10-18
 
+> Historical snapshot. For current release and recovery decisions, use [operations](../../operations.md).
+
 **P11 scoped cleanup is complete.** The final conditional continuation finished
 on October 18 at 08:49 UTC: its three exact targets passed the existing guards,
 were deleted and were verified absent, with no skip or uncertain outcome.
@@ -11,7 +13,7 @@ targets, without duplication. Four separately protected releases remain by desig
 This record supersedes earlier P11 preparation and partial-cleanup status in the
 [current plan](current-plan.md), [active state](final-audit-active-state.md),
 [ledger](final-audit-ledger.md) and
-[publication preparation](p11-publication-preparation-20261018.md).
+[publication preparation](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/current/p11-publication-preparation-20261018.md).
 It records completion of the approved scope, not completion of every historical
 test or permission for additional deletion.
 
@@ -51,7 +53,7 @@ The repository comparison is not a new remote installed-file inspection.
 
 ## Evidence and limits
 
-The [V1 retirement result](p11-v1-removal-result-20261018.md) and
+The [V1 retirement result](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/current/p11-v1-removal-result-20261018.md) and
 [recovery manifest](p11-v1-retirement-manifest-20261018.json) retain source
 provenance and the earlier validation: 172 focused tests passed and 1,897 tests
 collected. These results are reused within their recorded scope.

@@ -46,8 +46,6 @@ CURRENT_DOCUMENTS = {
 # other extensions remain required whenever a canonical document links to them.
 CURRENT_EXTENSIONS = {
     "p11-closure-status-20261018.md",
-    "p11-publication-preparation-20261018.md",
-    "p11-v1-removal-result-20261018.md",
     "phase-10b-active-state.md",
     "phase-10b-gate-ledger.md",
     "final-audit-active-state.md",
@@ -60,21 +58,18 @@ AUDIT_AUTHORITIES = {
     "final-audit-document-index.md",
 }
 PHASE_DOCUMENTS = {
-    "phase-00": {"phase-0-report.md"},
     "phase-01": {
         "characterization-contracts.md",
         "concurrency-failure-plan.md",
-        "phase-1-report.md",
     },
-    "phase-02": {"phase-2-report.md", "platform-contract.md"},
-    "phase-03": {"phase-3-report.md", "data-compatibility-contract.md", "migration-rehearsal.md"},
-    "phase-04": {"phase-4-report.md", "engagement-contract.md"},
-    "phase-05": {"phase-5-report.md", "summary-contract.md"},
-    "phase-06": {"phase-6-report.md", "watch-contract.md", "loopback-contract.md"},
-    "phase-07": {"phase-7-report.md", "music-contract.md", "music-actor-contract.md", "media-cache-contract.md"},
-    "phase-08": {"phase-8-report.md", "deployment-contract.md", "backup-restore-contract.md", "operations-contract.md"},
-    "phase-09": {"phase-9-report.md"},
-    "phase-10": {"production-migration-contract.md", "cutover-runbook.md", "config-migration-guide.md", "phase-10-report.md", "final-command-sheet.md"},
+    "phase-02": {"platform-contract.md"},
+    "phase-03": {"data-compatibility-contract.md", "migration-rehearsal.md"},
+    "phase-04": {"engagement-contract.md"},
+    "phase-05": {"summary-contract.md"},
+    "phase-06": {"watch-contract.md", "loopback-contract.md"},
+    "phase-07": {"music-contract.md", "music-actor-contract.md", "media-cache-contract.md"},
+    "phase-08": {"deployment-contract.md", "backup-restore-contract.md", "operations-contract.md"},
+    "phase-10": {"production-migration-contract.md", "cutover-runbook.md", "config-migration-guide.md", "final-command-sheet.md"},
 }
 
 
@@ -90,15 +85,12 @@ def _anchor(text: str) -> str:
 
 
 def _assert_final_audit_inventory(rebuild_root: Path) -> None:
-    # S0 active-state B/F and ledger routing require authority -> report links;
-    # index "Counts and master orchestration authority" separates later reports
-    # from the frozen original set. A2-N1 explicitly rejects the A0-only ceiling.
     # Follow only canonical audit Markdown: exports/other trees cannot admit files.
     audit_root = (rebuild_root / "final-audit").resolve()
     pending = [rebuild_root / "current" / name for name in sorted(AUDIT_AUTHORITIES)]
     for authority in pending:
         assert authority.is_file(), f"missing audit authority: {authority.name}"
-    assert (audit_root / "a0-phase-0-report.md").is_file(), "missing required A0 report"
+    assert (audit_root / "arm64-dependency-artifacts-20261009.md").is_file(), "missing required ARM64 record"
     reached: set[Path] = set()
     while pending:
         document = pending.pop().resolve()
@@ -118,16 +110,26 @@ def _assert_final_audit_inventory(rebuild_root: Path) -> None:
     assert not unrouted, f"unrouted audit documents: {sorted(str(p.relative_to(audit_root)) for p in unrouted)}"
 
 
+def test_verification_assets_are_in_the_source_tree() -> None:
+    tools = ROOT / "scripts/review/rebuild"
+    assert (tools / "a8r4-test-runner.py").is_file()
+    assert (tools / "import_probe_guard.py").is_file()
+    assert (ROOT / "tests/fixtures/a9-local-example.UNAPPROVED.json").is_file()
+    assert not list(REBUILD_ROOT.rglob("*.py"))
+
+
 def test_heading_anchor_preserves_spaces_around_removed_punctuation() -> None:
     assert _anchor("Final completion verdict — 2026-09-20") == "final-completion-verdict--2026-09-20"
 
 
 def test_rebuild_documents_are_partitioned_without_loss() -> None:
-    assert _markdown_names(REBUILD_ROOT) == {"README.md", "phase-10-full-sweep-report.md"}
+    assert _markdown_names(REBUILD_ROOT) == {"README.md"}
     assert _markdown_names(REBUILD_ROOT / "baseline") == BASELINE_DOCUMENTS
     current = _markdown_names(REBUILD_ROOT / "current")
     assert CURRENT_DOCUMENTS <= current <= CURRENT_DOCUMENTS | CURRENT_EXTENSIONS
     _assert_final_audit_inventory(REBUILD_ROOT)
+    assert {path.name for path in (REBUILD_ROOT / "phases").iterdir()
+            if path.is_dir() and _markdown_names(path)} == set(PHASE_DOCUMENTS)
     for phase, expected in PHASE_DOCUMENTS.items():
         assert _markdown_names(REBUILD_ROOT / "phases" / phase) == expected
 
@@ -169,18 +171,18 @@ def audit_tree(tmp_path: Path) -> Path:
     (tmp_path / "final-audit").mkdir()
     for name in AUDIT_AUTHORITIES:
         (tmp_path / "current" / name).write_text(
-            "[A0](../final-audit/a0-phase-0-report.md#evidence)\n", encoding="utf-8"
+            "[ARM64](../final-audit/arm64-dependency-artifacts-20261009.md#evidence)\n", encoding="utf-8"
         )
-    (tmp_path / "final-audit/a0-phase-0-report.md").write_text("# Evidence\n", encoding="utf-8")
+    (tmp_path / "final-audit/arm64-dependency-artifacts-20261009.md").write_text("# Evidence\n", encoding="utf-8")
     return tmp_path
 
 
 def test_audit_inventory_accepts_routed_growth_and_cycles(audit_tree: Path) -> None:
     # No date/name allowlist: a reviewed routing link admits a subsequent report.
-    a0 = audit_tree / "final-audit/a0-phase-0-report.md"
-    a0.write_text(a0.read_text() + "[Next](future-review.md)\n", encoding="utf-8")
+    arm_record = audit_tree / "final-audit/arm64-dependency-artifacts-20261009.md"
+    arm_record.write_text(arm_record.read_text() + "[Next](future-review.md)\n", encoding="utf-8")
     (audit_tree / "final-audit/future-review.md").write_text(
-        "[Earlier](a0-phase-0-report.md#evidence)\n", encoding="utf-8"
+        "[Earlier](arm64-dependency-artifacts-20261009.md#evidence)\n", encoding="utf-8"
     )
     _assert_final_audit_inventory(audit_tree)
     _assert_relative_rebuild_document_links(audit_tree)
@@ -193,11 +195,11 @@ def test_audit_inventory_rejects_missing_authority(audit_tree: Path, name: str) 
         _assert_final_audit_inventory(audit_tree)
 
 
-def test_audit_inventory_requires_a0_even_without_incoming_links(audit_tree: Path) -> None:
+def test_audit_inventory_requires_arm64_record_even_without_incoming_links(audit_tree: Path) -> None:
     for name in AUDIT_AUTHORITIES:
         (audit_tree / "current" / name).write_text("# Routing\n", encoding="utf-8")
-    (audit_tree / "final-audit/a0-phase-0-report.md").unlink()
-    with pytest.raises(AssertionError, match="missing required A0 report"):
+    (audit_tree / "final-audit/arm64-dependency-artifacts-20261009.md").unlink()
+    with pytest.raises(AssertionError, match="missing required ARM64 record"):
         _assert_final_audit_inventory(audit_tree)
 
 
@@ -230,7 +232,7 @@ def test_audit_inventory_rejects_disconnected_cycle(audit_tree: Path) -> None:
         _assert_final_audit_inventory(audit_tree)
 
 
-@pytest.mark.parametrize("target", ["missing.md", "a0-phase-0-report.md#missing-anchor"])
+@pytest.mark.parametrize("target", ["missing.md", "arm64-dependency-artifacts-20261009.md#missing-anchor"])
 def test_audit_links_reject_missing_targets_and_anchors(audit_tree: Path, target: str) -> None:
     (audit_tree / "current/final-audit-document-index.md").write_text(
         f"[Invalid](../final-audit/{target})\n", encoding="utf-8"

@@ -64,4 +64,4 @@ dashboard는 projection이다. reconnect/ready storm은 하나의 actor와 guild
 `test_failures.py`, `test_resources.py`와 PHASE 1 PRESERVE/CORRECT tests를 참조한다.
 실제 Discord 권한/Voice 품질, provider 응답 변화, Pi CPU/RSS/disk와 장시간 soak는 아직
 실행하지 않았다. [Actor contract](music-actor-contract.md), [cache contract](media-cache-contract.md),
-[report](phase-7-report.md)에 구현 한계와 실행 증거를 기록한다.
+[report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-07/phase-7-report.md)에 구현 한계와 실행 증거를 기록한다.

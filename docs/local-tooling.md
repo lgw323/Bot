@@ -39,3 +39,24 @@ fixed-release ARM64 campaigns, live browser QA scripts, large audit narratives,
 handoff exports and local workspace receipts outside the selected changes. Existing
 main publication and closure records remain authoritative. Any later host execution
 needs its own reviewed target and authorization; publication is not deployment.
+
+## Source review runners
+
+The [focused source gate](../README.md#required-source-and-installed-test-lanes)
+uses Python 3.12 in this checkout's own `.venv` with `requirements-dev.txt`.
+The [runner](../scripts/review/rebuild/a8r4-test-runner.py) and its adjacent
+[import guard](../scripts/review/rebuild/import_probe_guard.py) must stay together.
+Run the parent/child isolation checks separately. The dedicated mode only lets
+the reviewed import probe spawn a child and checks its receipt. A different
+test module digest requires reviewing the literal probe and launch shape again.
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts/review/rebuild/a8r4-test-runner.py --check-import-boundary -p no:cacheprovider
+```
+
+The [rejection fixture](../tests/fixtures/a9-local-example.UNAPPROVED.json) is
+deliberately invalid. Never turn it into a live request. The baseline probes use
+historical Git objects. They are diagnostic tools, outside the installed suite.
+Keep new results in a temporary workspace. Historical receipts refer to paths
+and hashes at the time of the original run. Recompute identities from the
+current tree before reviewing any new candidate.

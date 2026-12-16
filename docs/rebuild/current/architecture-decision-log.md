@@ -1,5 +1,7 @@
 # Architecture Decision Log
 
+> Historical snapshot. For current release and recovery decisions, use [operations](../../operations.md).
+
 2026-09-04 V2 구현 마스터 프롬프트와 승인된 PRD/architecture를 기준으로 ADR-001–ADR-015를
 `ACCEPTED`로 전환했다. 승인자는 이 저장소의 사용자이며, capacity/SLO처럼 실측이 필요한
 숫자는 결정 자체가 아니라 운영 parameter로 남겨 Phase 9에서 조정한다.
@@ -232,7 +234,7 @@
   Pi capacity는 staging에서 확인한다. runtime DB schema와 운영 route는 변경하지 않는다.
 - **Consequence:** Summary strict xfail 5개를 V2 호출로 전환하고 26-topic pagination proof를 분리했다.
   Watch 2/Music 2 xfail과 후속 Phase gate는 유지한다.
-  [Summary contract](../phases/phase-05/summary-contract.md), [report](../phases/phase-05/phase-5-report.md).
+  [Summary contract](../phases/phase-05/summary-contract.md), [report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-05/phase-5-report.md).
 
 ## ADR-021 Watch process ownership and authenticated control
 
@@ -251,7 +253,7 @@
 - **Consequence:** Watch CORRECT 2개는 실제 V2 signed HTTP/DB/Discord adapter 경로에서 pass다.
   Music strict xfail 2개, PHASE 7 사용자 지시 gate와 PHASE 10 운영 cutover 승인 gate는 유지한다.
   [Watch contract](../phases/phase-06/watch-contract.md),
-  [loopback contract](../phases/phase-06/loopback-contract.md), [report](../phases/phase-06/phase-6-report.md).
+  [loopback contract](../phases/phase-06/loopback-contract.md), [report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-06/phase-6-report.md).
 
 ## ADR-022 Music single-owner playback and bounded media
 
@@ -270,7 +272,7 @@
   atomic writes; a kernel stall cannot be certified away by fake tests. Limits are Phase 9 proposals.
 - **Consequence:** V1 production route stays unchanged. PHASE 8 needs a new user instruction;
   production data/cutover remains separately gated. [Music contract](../phases/phase-07/music-contract.md),
-  [actor/cache details](../phases/phase-07/music-actor-contract.md), [report](../phases/phase-07/phase-7-report.md).
+  [actor/cache details](../phases/phase-07/music-actor-contract.md), [report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-07/phase-7-report.md).
 
 ## ADR-023 Immutable operations transactions and isolated recovery
 
@@ -306,4 +308,4 @@
 - **Boundary:** synthetic local peer replaces only unavailable external Discord integration in drills.
   It is not the production Discord executable or proof of Gateway/Music/Gemini success. No production
   DB, credentials, Cloudflare route or sudo/SSH policy changes. Details and remaining actual checks:
-  [PHASE 9 report](../phases/phase-09/phase-9-report.md).
+  [PHASE 9 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-09/phase-9-report.md).

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-16 - 검증 도구와 문서 분리
+
+- 소스 전용 실행기와 점검 코드를 `scripts/review/rebuild/`로, 승인 거부용 합성 입력을 `tests/fixtures/`로 옮겼습니다.
+- 종료된 단계별 기록은 Git 이력으로 조회합니다. 기존 요구사항, 운영 계약과 시험 경계를 유지했습니다.
+
 ## 2026-12-14 - Bot·Watch 운영 도구 관리
 
 - PC 배포 실행기와 전환·복구 도구를 정식 소스에 통합하고 운영 입력 지문 검사와 격리 재현 시험을 추가했습니다.
@@ -659,7 +664,7 @@
   Raw saved JSON rejects duplicate keys. Preserve M1 fresh-worker execution and cleanup.
 - Exact missing-adapter RED reproduced; current-source attack and focused regressions
   pass. Local integrity only, not authentication against a writer replacing all records.
-- [Report](docs/rebuild/final-audit/a9-local-m2-remediation-report.md): remediated pending
+- [Report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-local-m2-remediation-report.md): remediated pending
   independent review, NOT CLOSED; historical FAIL retained. Runtime A9 remains BLOCKED.
 
 
@@ -669,7 +674,7 @@
   pending-review entries as history. Runtime A9 remains BLOCKED B1/B2/B3/D1.
 - Independent126 focused +20 saved-reader checks, both attacks1/1 and docs2/2 PASS.
   Four dependency mismatches and known inventory/Deno failures remain.
-- [Finalization](docs/rebuild/final-audit/a9-local-measurement-finalization.md) records
+- [Finalization](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/final-audit/a9-local-measurement-finalization.md) records
   scoped local commit ownership. Manifests retain their historical pre-commit HEAD;
   no measurement was regenerated and no next microphase or push was started.
 

@@ -135,7 +135,7 @@ private cancellation을 알린다. late ready가 종료된 resource를 다시 �
 
 ## Verification and rollback
 
-실행 결과와 정확한 test 목록은 [PHASE 5 report](phase-5-report.md)에 있다. 모든 fixture는 synthetic,
+실행 결과와 정확한 test 목록은 [PHASE 5 report](https://github.com/lgw323/Bot/blob/bf13912ca2cea1761fd2db5abf6bd28b3bff6b0d/docs/rebuild/phases/phase-05/phase-5-report.md)에 있다. 모든 fixture는 synthetic,
 history/provider/Discord는 fake다. 실제 보관 DB는 이 Phase에서 read/hash/copy하지 않았다.
 production cutover가 없으므로 rollback은 Summary opt-in을 연결하지 않고 기능 commit을 역순 revert하는
 것이다. 데이터 복구나 schema downgrade는 필요하지 않다. Watch/Music/운영 gate는 후속 Phase에 남는다.
