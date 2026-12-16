@@ -40,6 +40,27 @@ async def test_internal_auth_replay_schema_and_public_separation(service, clock)
         assert (await client.post("/internal/watch/create", content=raw, headers=headers)).status_code == 404
 
 
+async def test_signed_drain_blocks_only_new_rooms(service, clock, invite):
+    transport = httpx.ASGITransport(app=build_control_app(service, SECRET), client=("127.0.0.1", 1234))
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        async def call(op, **data):
+            path, raw, headers = signed(clock, op, data)
+            return await client.post(path, content=raw, headers=headers)
+
+        assert (await call("drain_status")).json()["data"] == {"draining": False}
+        assert (await call("drain", enabled=1)).status_code == 400
+        result = await call("drain", enabled=True)
+        assert result.json()["data"] == {"draining": True, "rooms": 1, "cleanup": 0}
+        create = dict(guild=100, user=42, issued=int(service.now()), operation="new")
+        assert service.resolve(invite.capability)
+        assert (await call("drain_status")).json()["data"] == {"draining": True}
+        assert (await call("create", **create)).status_code == 503
+        await service.close(invite.session_id)
+        result = await call("drain", enabled=False)
+        assert result.json()["data"] == {"draining": False, "rooms": 0, "cleanup": 1}
+        assert (await call("create", **create)).status_code == 200
+
+
 async def test_public_routes_security_playlist_and_terminal(service, invite):
     app = build_public_app(service, ORIGIN)
     base = f"/api/playlist/{invite.capability}"

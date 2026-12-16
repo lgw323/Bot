@@ -7,6 +7,10 @@ import pytest
 
 
 @pytest.mark.parametrize('scenario', [
+    'late-target', 'repeated-hydration', 'local-frozen', 'stalled-control', 'blocked-return',
+    'stalled-remote', 'stalled-native', 'stale-timeout', 'frozen-playing',
+    'blocked-rejoin', 'timeout-new-target', 'recovered-drift', 'offline-stall',
+    'buffering-seek', 'stationary-stall', 'timer-delay', 'interrupt-seek', 'seek-after-timeout',
     'playing-refresh', 'paused-refresh', 'hydrate-before-ready', 'ready-before-hydrate',
     'same-invite-return', 'latest-before-ready', 'late-iframe-ack',
     'peer-cannot-overwrite-authority', 'multi-client-timing', 'autoplay-recovery',

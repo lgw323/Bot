@@ -10,7 +10,7 @@
 - 봇 재시작 후 음성 채널, 재생 위치와 대기열 복원
 - 채팅·음성 활동 기반 경험치, 내 정보와 랭킹
 - 생일 등록, 목록과 오전 9시 알림
-- 링크로 입장하는 Watch Together 동시 시청방
+- 링크로 입장하는 Watch Together 동시 시청방 · [독립 서버 로컬 검증 및 복귀 절차](watch-server/README.md)
 - 로컬 로그와 관리자 Discord 채널 오류 알림
 
 ## 로컬 개발 시작
@@ -69,7 +69,7 @@ python -m pytest tests/ -W error::RuntimeWarning -W error::pytest.PytestUnraisab
 
 ## 데이터와 백업
 
-Bot과 Watch는 같은 승인 릴리스를 사용합니다. 운영 설정, 자격 증명, SQLite와 음악 상태는 릴리스 밖에 둡니다.
+운영 Bot과 Python Watch는 같은 승인 릴리스를 사용합니다. [Watch 독립 배포 후보](deploy/runbooks/watch-independent.md)와 [로컬 재생 진단](tests/browser/README.md)은 별도로 검증합니다. 운영 설정, 자격 증명, SQLite와 음악 상태는 릴리스 밖에 둡니다.
 비공개 Bot-Data의 `db-backup`은 소스와 분리합니다. 백업 작업은 별도 실행기에서 원격 사본을 다시 받아
 격리 복원까지 검증합니다. 최신 보존 수와 중단 시 조치는 [운영 도구 절차](deploy/runbooks/approved-operators.md)를 따릅니다.
 코드 롤백은 데이터 복구와 별도입니다.

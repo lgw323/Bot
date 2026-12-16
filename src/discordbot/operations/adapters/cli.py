@@ -12,7 +12,8 @@ from pathlib import Path
 from discordbot.operations.adapters.audit import Audit
 from discordbot.operations.adapters.build import CommandRunner, seal_wheels
 from discordbot.operations.adapters.configuration import load_settings
-from discordbot.operations.adapters.deployment import LocalDeployment, Services, backup_once
+from discordbot.operations.adapters.deployment import LocalDeployment, Services as PairedServices, backup_once
+from discordbot.operations.adapters.watch_deployment import BotServices as Services
 from discordbot.operations.adapters.filesystem import ExclusiveLock, ReleaseStore, atomic_json, digest, read_json
 from discordbot.operations.adapters.recovery import Backups, promote
 from discordbot.operations.adapters.source import SourceBuilder
@@ -143,7 +144,7 @@ def main(argv=None) -> int:
             elif args.command == "promote":
                 if not args.approve_promotion or not args.destination or not args.expected_sha256:
                     raise ValueError
-                for name in services.names:
+                for name in PairedServices.names:
                     state = runner.read(["systemctl", "show", name, "--property=ActiveState", "--value"], store.root, 10)
                     if state not in {"inactive", "failed"}:
                         raise ConflictError("stop both services before promotion")

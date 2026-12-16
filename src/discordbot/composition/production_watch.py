@@ -1,5 +1,7 @@
 """Watch executable root does not load Discord or the other feature contexts."""
 
+import os
+
 from discordbot.composition.runtime import ProcessRuntime
 from discordbot.operations.adapters.hosting import Servers, TelemetryDrain, health_app, server
 from discordbot.operations.adapters.probe import Probe
@@ -15,7 +17,13 @@ from discordbot.watch.adapters.web_runtime import WatchWebResource
 class ValidatedWatch(WatchWebResource):
     async def start(self) -> None:
         await validate_candidate(self.database.config.path)
+        # Rollback candidates must be closed to new invitations before listeners start.
+        drain = os.environ.get("WATCH_DRAIN", "0")
+        if drain not in {"0", "1"}:
+            raise ValueError("invalid WATCH_DRAIN")
         await super().start()
+        if drain == "1":
+            await self.service.drain(True)
 
 
 def assemble(config, settings):

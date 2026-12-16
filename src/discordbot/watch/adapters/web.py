@@ -27,9 +27,11 @@ def build_public_app(service: WatchService, origin: str):
     @app.exception_handler(AppError)
     async def failure(request: Request, error: AppError):
         if request.url.path == "/watch" and isinstance(error, (InvalidCapability, ClosedSession)):
-            return HTMLResponse("<h1>유효하지 않거나 만료된 세션입니다.</h1><p>디스코드 봇을 통해 새로운 방을 개설해 주세요.</p>",
+            nonce = secrets.token_urlsafe(24)
+            shell = template.split("<!-- relay-live -->")[0] + template.split("<!-- relay-view -->")[-1]
+            return HTMLResponse(shell.replace("<body>", "<body data-expired>").replace("__WATCH_NONCE__", nonce),
                 status_code=404, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
-                    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
+                    "Content-Security-Policy": f"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; frame-ancestors 'none'"})
         return JSONResponse({"detail": error.safe_message, "code": error.code.value}, status_code=status(error),
             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
@@ -92,6 +94,7 @@ def build_public_app(service: WatchService, origin: str):
     async def websocket(socket: WebSocket, session_id: str):
         actor = peer = None
         class Transport:
+            relay = socket.query_params.get("relay") == "2"
             async def send(self, message):
                 await socket.send_json(message)
             async def close(self, code):

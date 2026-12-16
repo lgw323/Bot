@@ -54,7 +54,7 @@ def build_adapters(work: Path) -> None:
         checked(work / name, PINS['adapters'][name])
 
 
-def artifacts() -> dict[str, bytes]:
+def artifacts(*, with_watch: bool = False) -> dict[str, bytes]:
     pins = PINS['lifecycle']
     if set(LIFECYCLE) != pins.keys():
         raise ValueError('Lifecycle inventory changed')
@@ -69,6 +69,14 @@ def artifacts() -> dict[str, bytes]:
     for name in ('backup.py', 'rotation.py', UNIT):
         dest = 'discordbot-backup.service.d/' if name == UNIT else 'rotation-v1/'
         items[dest + name] = checked(BACKUP / name, PINS['backup'][name])
+    guard = checked(TOOLS / '99-watch-admission.conf', PINS['watch_admission'], python_source=True)
+    if with_watch:
+        for source, dest in (("tools/watch_slot.py", "watch-relay/watch_slot.py"),
+                             ("tools/watch-transition.service", "systemd/watch-transition.service"),
+                             ("systemd/99-watch-relay.conf", "watch-web.service.d/99-watch-relay.conf")):
+            items[dest] = checked(ROOT / "deploy" / source, PINS["watch"][source], python_source=True)
+        for service in ('discordbot-update', 'discordbot-manual'):
+            items[service + '.service.d/99-watch-admission.conf'] = guard
     return items
 
 
@@ -76,10 +84,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, help='new empty review location, never a service path')
     parser.add_argument('--runtime', type=Path, help='optional existing ARM64 runtime archive for SHA-256 check')
+    parser.add_argument('--with-watch', action='store_true', help='include Watch launcher, transition service and three drop-ins')
     opts = parser.parse_args()
     if opts.runtime:
         checked(opts.runtime, PINS['runtime'])
-    items = artifacts()
+    items = artifacts(with_watch=opts.with_watch)
     with tempfile.TemporaryDirectory() as folder:
         build_adapters(Path(folder) / 'overlay')
     if opts.output:

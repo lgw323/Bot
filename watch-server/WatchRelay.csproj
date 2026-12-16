@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifiers>linux-arm64</RuntimeIdentifiers>
+    <RuntimeFrameworkVersion Condition="'$(RuntimeIdentifier)' == 'linux-arm64'">10.0.14</RuntimeFrameworkVersion>
+    <UseAppHost>false</UseAppHost>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <TieredCompilation Condition="'$(RuntimeIdentifier)' == 'linux-arm64'">false</TieredCompilation>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.14" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.13" />
+    <EmbeddedResource Include="../src/discordbot/watch/adapters/templates/player.html" LogicalName="player.html"/>
+    <EmbeddedResource Include="ledger.txt" LogicalName="ledger.txt"/>
+  </ItemGroup>
+</Project>

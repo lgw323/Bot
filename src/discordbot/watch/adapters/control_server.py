@@ -33,7 +33,8 @@ def build_control_app(service: WatchService, secret: str):
             raise ValidationError("invalid Watch correlation envelope")
         data = envelope["data"]
         shapes = {"create": {"guild", "user", "operation", "issued"}, "abort": {"guild", "user", "operation", "issued"}, "close": {"session_id"},
-            "bind": {"session_id", "channel", "message", "admin"}, "status": set(), "cleanup": set(), "ack": {"session_id"}}
+            "bind": {"session_id", "channel", "message", "admin"}, "status": set(), "cleanup": set(), "ack": {"session_id"},
+            "drain": {"enabled"}, "drain_status": set()}
         if operation not in shapes or not isinstance(data, dict) or set(data) != shapes[operation]:
             raise ValidationError("invalid Watch control schema")
         if "session_id" in data and (not isinstance(data["session_id"], str) or not re.fullmatch(r"[a-f0-9]{64}", data["session_id"])):
@@ -51,7 +52,11 @@ def build_control_app(service: WatchService, secret: str):
                         result["diagnostics"] = []
             else:
                 service.require()
-                if operation == "create":
+                if operation == "drain_status":
+                    result = {"draining": service.draining}
+                elif operation == "drain":
+                    result = await service.drain(data["enabled"])
+                elif operation == "create":
                     result = asdict(await service.create(**data))
                 elif operation == "abort":
                     await service.abort(**data)

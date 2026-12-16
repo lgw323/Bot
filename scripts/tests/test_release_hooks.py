@@ -3,6 +3,8 @@ from contextlib import nullcontext
 from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -114,6 +116,161 @@ class Hooks(unittest.TestCase):
 
     def path(self, ref):
         return self.releases / controller.identity(ref)
+
+    def split(self):
+        active = 'watch-' + '2' * 64
+        previous = 'watch-' + '3' * 64
+        home = self.root / 'watch-relay'
+        home.mkdir()
+        (home / active).mkdir()
+        (home / active / 'WatchRelay').touch()
+        archive = home / (previous + '.tar.gz')
+        archive.write_bytes(b'recovery')
+        row = dict(current=active, previous=dict(release=previous, sha256=controller.digest(archive)))
+        (home / 'active.json').write_text(json.dumps(row))
+        self.fields = {'ExecStart': str(home / 'watch_slot.py') + ' launch', 'MainPID': '443', 'ActiveState': 'active'}
+        def prop(unit, key):
+            if unit == 'watch-web.service':
+                return self.fields[key]
+            if unit == 'discord-bot.service':
+                return dict(MainPID='0', ActiveState='inactive', Result='success')[key]
+            return 'enabled' if key == 'UnitFileState' else 'active'
+        self.enterContext(patch.multiple(controller, WATCH=home, prop=prop, require_split_cli=lambda _: None,
+            probe=lambda opener, name, port, release: self.assertEqual((name, port, release), ('watch-web', 9011, active))))
+        self.enterContext(patch.object(Path, 'samefile', return_value=True))
+        self.p.watch = controller.watch_identity(verify_archive=True)
+        del self.p.stop  # use the real service selection and quiescence request
+        return home, archive
+
+    def test_split_bot_promote_restore_and_repeat(self):
+        _, archive = self.split()
+        for backward in (False, True, False):
+            self.p.apply(rollback=backward)
+        self.assertEqual(archive.read_bytes(), b'recovery')
+        for operation in ('stop', 'start'):
+            self.assertEqual([e for e in self.events if e[0] == operation], [(operation, 'discord-bot.service')] * 3)
+        self.assertEqual(self.events.count(('backup',)), 3)
+        self.assertIn(('hydrate', new, old), self.events)
+        self.assertIn(('finalize', new, old), self.events)
+        self.assertNotIn(('stop_pair',), self.events)
+
+    def test_split_failed_bot_health_restores_only_bot(self):
+        self.split()
+        self.healthy = False
+        with self.assertRaisesRegex(RuntimeError, 'pair_not_ready'):
+            self.p.apply(rollback=False)
+        self.assertEqual((self.current, self.approved), (old, old))
+        self.assertEqual(self.p.transaction()['status'], 'recovered')
+        self.assertEqual(self.events.count(('start', 'discord-bot.service')), 2)
+        self.assertFalse(any('watch-web.service' in row for row in self.events))
+
+    def test_split_identity_blocks_unsafe_pair(self):
+        home, archive = self.split()
+        self.fields['ExecStart'] = 'launch.py watch-web'
+        with self.assertRaisesRegex(RuntimeError, 'watch_mode_mismatch'):
+            self.p.apply(rollback=False)
+        self.fields['ExecStart'] = str(home / 'watch_slot.py') + ' launch'
+        self.fields['MainPID'] = '444'
+        with self.assertRaisesRegex(RuntimeError, 'watch_process_changed'):
+            self.p.apply(rollback=False)
+        (home / 'pending.json').touch()
+        with self.assertRaisesRegex(RuntimeError, 'watch_mode_mismatch'):
+            controller.watch_identity()
+        (home / 'pending.json').unlink()
+        archive.write_bytes(b'changed')
+        with self.assertRaisesRegex(RuntimeError, 'watch_archive_invalid'):
+            controller.watch_identity(verify_archive=True)
+        row = json.loads((home / 'active.json').read_text())
+        row['previous'] = {'release': controller.identity(old)}
+        (home / 'active.json').write_text(json.dumps(row))
+        with self.assertRaisesRegex(RuntimeError, 'watch_python_fallback'):
+            controller.watch_identity()
+        self.assertFalse(self.events)
+
+    def test_split_interruption_cannot_resume_as_pair(self):
+        self.split()
+        self.p.mark('in_progress', old, new)
+        self.p.watch = None
+        with self.assertRaisesRegex(RuntimeError, 'watch_mode_mismatch'):
+            self.p.apply(rollback=True)
+        self.assertFalse(self.events)
+
+    def test_split_timer_guard_rejects_stale_entrypoint(self):
+        release = self.path(old)
+        adapters = release / 'app/src/discordbot/operations/adapters'
+        adapters.mkdir(parents=True)
+        source = adapters / 'cli.py'
+        source.write_bytes(b'paired')
+        with patch.object(controller, 'BOT_CLI', {'cli.py': sha256(b'split').hexdigest()}):
+            with self.assertRaisesRegex(RuntimeError, 'watch_cli_changed'):
+                controller.require_split_cli(release)
+            source.write_bytes(b'split')
+            controller.require_split_cli(release)
+
+    def test_split_bootstrap_pair_is_not_a_timer_entrypoint(self):
+        self.split()
+        with patch.object(Path, 'resolve', return_value=self.releases / controller.INITIAL_PAIR), \
+                patch.object(controller, 'require_split_cli', side_effect=RuntimeError('watch_cli_changed')) as check:
+            controller.verify_entry(bootstrap=True)
+            check.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, 'watch_cli_changed'):
+                controller.timer_ready()
+            check.assert_called_once()
+
+    def test_split_legacy_bot_can_return_with_timers_guarded(self):
+        self.split()
+        with patch.object(controller, 'INITIAL_PAIR', controller.identity(old)), \
+                patch.object(controller, 'require_split_cli') as admitted:
+            self.p.apply(rollback=False)
+            self.p.apply(rollback=True)
+            self.assertEqual([c.args[0] for c in admitted.call_args_list], [self.path(new)] * 2)
+        self.assertEqual((self.current, self.approved), (old, old))
+        self.assertFalse(any('watch-web.service' in row for row in self.events))
+
+    def test_split_timer_conditions_required_on_both_services(self):
+        guard = str(controller.MANAGER.with_name('promote_approved_fix.py')) + ' timer-ready'
+        for missing in ('discordbot-update.service', 'discordbot-manual.service'):
+            with patch.object(controller, 'prop', lambda unit, key: '' if unit == missing else guard):
+                with self.assertRaisesRegex(RuntimeError, 'watch_timer_guard_missing'):
+                    controller.verify_guards()
+        with patch.object(controller, 'prop', lambda unit, key: guard):
+            controller.verify_guards()
+
+    def test_split_timer_guard_waits_during_transition(self):
+        home, _ = self.split()
+        with patch.object(controller, 'verify_entry') as checked:
+            controller.timer_ready()
+            checked.assert_called_once()
+            (home / 'pending.json').touch()
+            with self.assertRaisesRegex(RuntimeError, 'watch_mode_mismatch'):
+                controller.timer_ready()
+
+    def test_split_checkpoint_includes_only_committed_wal(self):
+        snapshot = load('prepare_approved_fix').online_snapshot
+        database, target = self.root / 'synthetic.db', self.root / 'snapshot.db'
+        with closing(sqlite3.connect(database)) as writer:
+            self.assertEqual(writer.execute('PRAGMA journal_mode=WAL').fetchone(), ('wal',))
+            writer.executescript('CREATE TABLE lab(n); INSERT INTO lab VALUES(1);')
+            writer.execute('INSERT INTO lab VALUES(2)')
+            snapshot(database, target)
+            writer.commit()
+            with closing(sqlite3.connect(target)) as copy:
+                self.assertEqual(copy.execute('SELECT n FROM lab').fetchall(), [(1,)])
+            self.assertEqual(writer.execute('SELECT n FROM lab').fetchall(), [(1,), (2,)])
+            with self.assertRaisesRegex(RuntimeError, 'invalid_checkpoint_source'):
+                snapshot(database, target)
+
+    def test_split_worker_mode_and_projection(self):
+        self.split()
+        with patch.object(controller, 'cmd') as command:
+            self.p.worker = controller.Promotion.worker.__get__(self.p)
+            self.p.worker('checkpoint', new, str(self.root))
+            self.assertIn('--bot-only', command.call_args.args[0])
+            self.p.worker('quiescent', new)
+            self.assertIn('--bot-only', command.call_args.args[0])
+        included = load('build_approved_bundle').included
+        self.assertFalse(included('deploy/systemd/99-watch-relay.conf'))
+        self.assertTrue(included('deploy/systemd/watch-web.service'))
 
     def test_bidirectional(self):
         self.p.apply(rollback=False)

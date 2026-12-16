@@ -76,3 +76,7 @@ scratch/
 *-shm
 *.bak
 *.sql
+
+# Watch local diagnostic reports and editor metadata
+/tests/browser/diagnostics/
+/.serena/

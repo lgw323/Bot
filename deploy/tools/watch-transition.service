@@ -1,0 +1,23 @@
+[Unit]
+Description=Approved local Watch transition with bounded recovery
+After=discord-bot.service watch-web.service
+
+[Service]
+Type=oneshot
+Group=discordbot
+EnvironmentFile=-/opt/watch-relay/request.env
+LoadCredential=control_key:/etc/discordbot/secrets/control_key
+ExecStart=/usr/bin/python3 -IB /opt/watch-relay/watch_slot.py $WATCH_ARGS
+ExecStopPost=/usr/bin/python3 -IB /opt/watch-relay/watch_slot.py reconcile
+TimeoutStartSec=420
+TimeoutStopSec=240
+Restart=no
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ReadWritePaths=/opt/watch-relay /var/lib/discordbot/data
+ReadWritePaths=/opt/discordbot-approved-promotions/controller.lock /var/lib/discordbot/operations.lock
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027
+LimitCORE=0

@@ -1,1092 +1,181 @@
-<!DOCTYPE html>
-<html lang="ko">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Watch Together - 동시 시청</title>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%228%22%20fill%3D%22%231c1d21%22%2F%3E%3Cpath%20d%3D%22M22%2015%2046%2031%2022%2047Z%22%20fill%3D%22%23f7f7f2%22%2F%3E%3Ccircle%20cx%3D%2249%22%20cy%3D%2249%22%20r%3D%225%22%20fill%3D%22%2335c7b0%22%2F%3E%3C%2Fsvg%3E">
-    <!-- 전술 콘솔용 디스플레이·본문 글꼴 -->
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --bg-color: #0b0c10;
-            --glass-bg: rgba(26, 27, 38, 0.65);
-            --glass-border: rgba(255, 255, 255, 0.08);
-            --primary-color: #7289da;
-            --text-color: #c5c6c7;
-            --title-color: #ffffff;
-            --accent-color: #1f2833;
-            --active-color: #43b581;
-            --danger-color: #f04747;
-        }
-
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: 'Outfit', 'Inter', sans-serif;
-            -webkit-font-smoothing: antialiased;
-        }
-
-        body {
-            background-color: var(--bg-color);
-            background-image: radial-gradient(circle at 10% 20%, rgba(90, 103, 216, 0.1) 0%, transparent 40%),
-                              radial-gradient(circle at 90% 80%, rgba(114, 137, 218, 0.08) 0%, transparent 40%);
-            color: var(--text-color);
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            overflow-x: hidden;
-        }
-
-        header {
-            padding: 20px 40px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 1px solid var(--glass-border);
-            backdrop-filter: blur(10px);
-            background: rgba(11, 12, 16, 0.7);
-            position: sticky;
-            top: 0;
-            z-index: 100;
-        }
-
-        header h1 {
-            color: var(--title-color);
-            font-size: 1.6rem;
-            font-weight: 700;
-            letter-spacing: -0.5px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        header h1 span {
-            color: var(--primary-color);
-        }
-
-        .status-container {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-            font-size: 0.9rem;
-        }
-
-        .badge {
-            padding: 6px 12px;
-            border-radius: 20px;
-            font-weight: 600;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .badge-ws {
-            background: rgba(67, 181, 129, 0.15);
-            color: var(--active-color);
-            border: 1px solid rgba(67, 181, 129, 0.2);
-        }
-
-        .badge-ws.disconnected {
-            background: rgba(240, 71, 71, 0.15);
-            color: var(--danger-color);
-            border: 1px solid rgba(240, 71, 71, 0.2);
-        }
-
-        .dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background-color: currentColor;
-            display: inline-block;
-        }
-
-        /* 메인 레이아웃 */
-        main {
-            display: flex;
-            flex: 1;
-            padding: 30px;
-            gap: 30px;
-            max-width: 1600px;
-            width: 100%;
-            margin: 0 auto;
-            align-items: stretch;
-        }
-
-        /* 왼쪽: 플레이어 섹션 */
-        .player-section {
-            flex: 1; /* 남은 화면 전체를 채우도록 설정 */
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-            min-width: 0; /* flex 컨테이너 내부 찌그러짐 방지 */
-        }
-
-        .video-wrapper {
-            position: relative;
-            width: 100%;
-            padding-top: 56.25%; /* 16:9 비율 */
-            background: #000;
-            border-radius: 16px;
-            overflow: hidden;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-            border: 1px solid var(--glass-border);
-        }
-
-        #yt-player {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            border: none;
-        }
-
-        .video-info {
-            background: var(--glass-bg);
-            border: 1px solid var(--glass-border);
-            backdrop-filter: blur(12px);
-            border-radius: 16px;
-            padding: 20px;
-        }
-
-        .video-title {
-            color: var(--title-color);
-            font-size: 1.2rem;
-            font-weight: 600;
-            margin-bottom: 8px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis; /* 제목이 길면 말줄임표 처리해 한 줄로 강제 고정 */
-            max-width: 100%;
-        }
-
-        /* 오른쪽: 사이드바 */
-        .sidebar-section {
-            width: 380px; /* 사이드바 가로 너비를 380px로 완전 고정하여 플레이어 영역을 최대로 확보 */
-            flex-shrink: 0; /* 화면 크기가 줄어들어도 사이드바가 찌그러지지 않고 고정됨 */
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-            max-height: calc(100vh - 120px);
-        }
-
-        .card {
-            background: var(--glass-bg);
-            border: 1px solid var(--glass-border);
-            backdrop-filter: blur(12px);
-            border-radius: 16px;
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .playlist-card {
-            flex: 1.2;
-            overflow: hidden;
-        }
-
-        .chat-card {
-            flex: 1.8;
-            overflow: hidden;
-        }
-
-        .card-title {
-            color: var(--title-color);
-            font-size: 1.1rem;
-            font-weight: 600;
-            margin-bottom: 15px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .input-group {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 15px;
-        }
-
-        .input-group input {
-            flex: 1;
-            background: rgba(0, 0, 0, 0.3);
-            border: 1px solid var(--glass-border);
-            border-radius: 8px;
-            padding: 10px 14px;
-            color: var(--title-color);
-            font-size: 0.9rem;
-            outline: none;
-            transition: border-color 0.3s;
-        }
-
-        .input-group input:focus {
-            border-color: var(--primary-color);
-        }
-
-        .btn {
-            background: var(--primary-color);
-            color: #fff;
-            border: none;
-            border-radius: 8px;
-            padding: 10px 18px;
-            font-weight: 600;
-            cursor: pointer;
-            font-size: 0.9rem;
-            transition: background 0.3s, transform 0.1s;
-        }
-
-        .btn:hover {
-            background: #5b6ebd;
-        }
-
-        .btn:active {
-            transform: scale(0.97);
-        }
-
-        .btn-danger {
-            background: rgba(240, 71, 71, 0.15);
-            color: var(--danger-color);
-            border: 1px solid rgba(240, 71, 71, 0.2);
-            padding: 4px 8px;
-            border-radius: 6px;
-            font-size: 0.8rem;
-            cursor: pointer;
-            transition: background 0.2s, color 0.2s;
-        }
-        .btn-danger:hover {
-            background: var(--danger-color);
-            color: #fff;
-        }
-
-        /* 재생 대기열 리스트 */
-        .playlist-items {
-            list-style: none;
-            overflow-y: auto;
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            padding-right: 5px;
-        }
-
-        .playlist-items::-webkit-scrollbar {
-            width: 6px;
-        }
-        .playlist-items::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 3px;
-        }
-
-        .playlist-item {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.03);
-            border-radius: 8px;
-            padding: 10px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            transition: background 0.2s, border-color 0.2s;
-        }
-
-        .playlist-item:hover {
-            background: rgba(255, 255, 255, 0.06);
-            border-color: rgba(255, 255, 255, 0.08);
-        }
-
-        .playlist-item.active {
-            border-color: var(--primary-color);
-            background: rgba(114, 137, 218, 0.05);
-        }
-
-        .item-thumb-wrapper {
-            width: 64px;
-            height: 48px;
-            border-radius: 4px;
-            overflow: hidden;
-            background: #000;
-            flex-shrink: 0;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-        }
-
-        .item-thumb-wrapper img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-        }
-
-        .item-info {
-            flex: 1;
-            min-width: 0;
-            cursor: pointer;
-        }
-
-        .item-title {
-            color: var(--title-color);
-            font-weight: 500;
-            font-size: 0.9rem;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            margin-bottom: 2px;
-        }
-
-        .item-meta {
-            font-size: 0.75rem;
-            color: #72767d;
-        }
-
-        /* 실시간 채팅 메시지 로그 영역 */
-        #chat-messages {
-            flex: 1;
-            overflow-y: auto;
-            background: rgba(0, 0, 0, 0.2);
-            border-radius: 8px;
-            padding: 12px;
-            margin-bottom: 12px;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            border: 1px solid var(--glass-border);
-        }
-
-        #chat-messages::-webkit-scrollbar {
-            width: 5px;
-        }
-        #chat-messages::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 3px;
-        }
-
-        .chat-message {
-            font-size: 0.85rem;
-            line-height: 1.4;
-            word-break: break-all;
-        }
-
-        .chat-user {
-            font-weight: 600;
-            color: var(--primary-color);
-            margin-right: 6px;
-        }
-
-        .chat-text {
-            color: var(--title-color);
-        }
-
-        .system-message {
-            font-size: 0.8rem;
-            color: #8e9297;
-            background: rgba(255, 255, 255, 0.02);
-            padding: 6px 10px;
-            border-radius: 6px;
-            border-left: 3px solid var(--primary-color);
-            font-style: italic;
-        }
-
-        /* 참여자 배지 리스트 */
-        #users-badge-list {
-            display: flex;
-            gap: 6px;
-            flex-wrap: wrap;
-            margin-top: 5px;
-        }
-
-        .user-badge {
-            background: rgba(114, 137, 218, 0.15);
-            color: var(--primary-color);
-            border: 1px solid rgba(114, 137, 218, 0.2);
-            padding: 2px 8px;
-            border-radius: 12px;
-            font-size: 0.75rem;
-            font-weight: 500;
-            display: inline-block;
-        }
-
-        /* 안내 토스트 */
-        .toast {
-            position: fixed;
-            bottom: 20px;
-            right: 20px;
-            background: var(--glass-bg);
-            border: 1px solid var(--glass-border);
-            backdrop-filter: blur(10px);
-            padding: 14px 24px;
-            border-radius: 8px;
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
-            color: var(--title-color);
-            transform: translateY(100px);
-            opacity: 0;
-            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s;
-            z-index: 1000;
-        }
-
-        .toast.show {
-            transform: translateY(0);
-            opacity: 1;
-        }
-
-        @media (max-width: 1024px) {
-            main {
-                flex-direction: column;
-                padding: 15px;
-            }
-            header {
-                padding: 15px 20px;
-            }
-            .sidebar-section {
-                width: 100%; /* 모바일 환경에서는 100% 가로 너비를 채우도록 설정 */
-                max-height: none;
-            }
-        }
-    </style>
-    <style>
-        /* Watch Relay: ISAC/SHD에서 영감을 받은 독자적인 전술 네트워크 테마 */
-        :root {
-            --bg-color: #070a08;
-            --glass-bg: rgba(13, 18, 15, 0.94);
-            --glass-border: rgba(255, 125, 22, 0.22);
-            --primary-color: #ff7d16;
-            --primary-bright: #ff9d47;
-            --primary-dim: rgba(255, 125, 22, 0.1);
-            --text-color: #aab3ac;
-            --title-color: #edf2ee;
-            --accent-color: #151b17;
-            --active-color: #ff8a24;
-            --danger-color: #f05245;
-            --grid-color: rgba(255, 125, 22, 0.035);
-            --muted-color: #667169;
-            --panel-cut: 13px;
-        }
-
-        * {
-            font-family: 'Noto Sans KR', sans-serif;
-        }
-
-        body {
-            background-color: var(--bg-color);
-            background-image:
-                linear-gradient(var(--grid-color) 1px, transparent 1px),
-                linear-gradient(90deg, var(--grid-color) 1px, transparent 1px),
-                radial-gradient(circle at 14% 8%, rgba(255, 125, 22, 0.08), transparent 28%),
-                radial-gradient(circle at 84% 92%, rgba(255, 125, 22, 0.04), transparent 32%);
-            background-size: 42px 42px, 42px 42px, auto, auto;
-            position: relative;
-        }
-
-        body::before {
-            content: "";
-            position: fixed;
-            inset: 0;
-            pointer-events: none;
-            z-index: 999;
-            opacity: 0.17;
-            background: repeating-linear-gradient(
-                0deg,
-                transparent 0,
-                transparent 3px,
-                rgba(0, 0, 0, 0.2) 4px
-            );
-        }
-
-        header {
-            min-height: 72px;
-            padding: 12px 34px;
-            border-bottom: 1px solid rgba(255, 125, 22, 0.3);
-            background: rgba(7, 10, 8, 0.94);
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
-        }
-
-        .brand-lockup {
-            display: flex;
-            align-items: center;
-            gap: 14px;
-        }
-
-        .relay-mark {
-            width: 39px;
-            height: 39px;
-            display: grid;
-            place-items: center;
-            border: 1px solid var(--primary-color);
-            border-radius: 50%;
-            color: var(--primary-color);
-            font: 700 0.72rem/1 'IBM Plex Mono', monospace;
-            box-shadow:
-                0 0 0 4px rgba(255, 125, 22, 0.07),
-                inset 0 0 13px rgba(255, 125, 22, 0.13);
-            position: relative;
-        }
-
-        .relay-mark::before,
-        .relay-mark::after {
-            content: "";
-            position: absolute;
-            inset: -5px;
-            border: 1px solid transparent;
-            border-top-color: rgba(255, 125, 22, 0.6);
-            border-bottom-color: rgba(255, 125, 22, 0.22);
-            border-radius: 50%;
-            animation: relay-orbit 7s linear infinite;
-        }
-
-        .relay-mark::after {
-            inset: 5px;
-            animation-direction: reverse;
-            animation-duration: 4s;
-        }
-
-        @keyframes relay-orbit {
-            to { transform: rotate(360deg); }
-        }
-
-        header h1 {
-            display: block;
-            font-family: 'Rajdhani', sans-serif;
-            font-size: 1.38rem;
-            line-height: 1;
-            letter-spacing: 0.13em;
-            text-transform: uppercase;
-        }
-
-        header h1 span {
-            font-family: inherit;
-        }
-
-        .brand-subtitle,
-        .eyebrow,
-        .telemetry-item {
-            font-family: 'IBM Plex Mono', monospace;
-            text-transform: uppercase;
-            letter-spacing: 0.12em;
-        }
-
-        .brand-subtitle {
-            margin-top: 6px;
-            color: var(--muted-color);
-            font-size: 0.61rem;
-        }
-
-        .status-container {
-            gap: 22px;
-        }
-
-        .system-clock {
-            color: var(--muted-color);
-            font: 500 0.65rem/1.4 'IBM Plex Mono', monospace;
-            text-align: right;
-            letter-spacing: 0.08em;
-        }
-
-        .badge {
-            border-radius: 2px;
-            clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
-            font: 600 0.7rem/1 'IBM Plex Mono', monospace;
-            letter-spacing: 0.05em;
-        }
-
-        .badge-ws {
-            background: rgba(255, 125, 22, 0.09);
-            color: var(--primary-bright);
-            border-color: rgba(255, 125, 22, 0.42);
-        }
-
-        .badge-ws.disconnected {
-            background: rgba(240, 82, 69, 0.09);
-            color: var(--danger-color);
-            border-color: rgba(240, 82, 69, 0.4);
-        }
-
-        .dot {
-            width: 7px;
-            height: 7px;
-            box-shadow: 0 0 9px currentColor;
-            animation: status-pulse 2.2s ease-in-out infinite;
-        }
-
-        @keyframes status-pulse {
-            50% { opacity: 0.35; }
-        }
-
-        main {
-            padding: 26px 30px 34px;
-            gap: 22px;
-            max-width: 1720px;
-        }
-
-        .player-section,
-        .sidebar-section {
-            gap: 14px;
-        }
-
-        .sidebar-section {
-            width: 400px;
-            max-height: calc(100vh - 112px);
-        }
-
-        .section-heading {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            min-height: 25px;
-        }
-
-        .eyebrow {
-            color: var(--primary-color);
-            font-size: 0.66rem;
-        }
-
-        .telemetry {
-            display: flex;
-            gap: 18px;
-        }
-
-        .telemetry-item {
-            color: var(--muted-color);
-            font-size: 0.58rem;
-        }
-
-        .telemetry-item strong {
-            color: #aeb8b0;
-            font: inherit;
-        }
-
-        .video-frame {
-            position: relative;
-            padding: 7px;
-            background:
-                linear-gradient(90deg, var(--primary-color), transparent 12%) top left / 46% 1px no-repeat,
-                linear-gradient(180deg, var(--primary-color), transparent 12%) top left / 1px 46% no-repeat,
-                linear-gradient(-90deg, var(--primary-color), transparent 12%) bottom right / 46% 1px no-repeat,
-                linear-gradient(0deg, var(--primary-color), transparent 12%) bottom right / 1px 46% no-repeat;
-        }
-
-        .video-wrapper {
-            border-radius: 1px;
-            border-color: rgba(255, 125, 22, 0.18);
-            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.58);
-        }
-
-        .video-frame-label {
-            position: absolute;
-            z-index: 3;
-            top: 15px;
-            left: 15px;
-            padding: 4px 7px;
-            color: var(--primary-bright);
-            background: rgba(5, 8, 6, 0.82);
-            border-left: 2px solid var(--primary-color);
-            font: 600 0.58rem/1 'IBM Plex Mono', monospace;
-            letter-spacing: 0.13em;
-            pointer-events: none;
-        }
-
-        .video-info,
-        .card {
-            position: relative;
-            border-radius: 1px;
-            clip-path: polygon(
-                var(--panel-cut) 0,
-                100% 0,
-                100% calc(100% - var(--panel-cut)),
-                calc(100% - var(--panel-cut)) 100%,
-                0 100%,
-                0 var(--panel-cut)
-            );
-            border-color: rgba(255, 125, 22, 0.2);
-            background:
-                linear-gradient(135deg, rgba(255, 125, 22, 0.08), transparent 24px),
-                var(--glass-bg);
-            backdrop-filter: blur(8px);
-        }
-
-        .video-info {
-            padding: 16px 18px;
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-
-        .signal-glyph {
-            width: 34px;
-            height: 34px;
-            flex: 0 0 34px;
-            border: 1px solid rgba(255, 125, 22, 0.38);
-            border-radius: 50%;
-            position: relative;
-        }
-
-        .signal-glyph::before,
-        .signal-glyph::after {
-            content: "";
-            position: absolute;
-            border: 1px solid var(--primary-color);
-            border-radius: 50%;
-        }
-
-        .signal-glyph::before {
-            inset: 7px;
-        }
-
-        .signal-glyph::after {
-            width: 4px;
-            height: 4px;
-            top: 14px;
-            left: 14px;
-            background: var(--primary-color);
-            box-shadow: 0 0 8px var(--primary-color);
-        }
-
-        .video-copy {
-            min-width: 0;
-        }
-
-        .video-title {
-            font-family: 'Rajdhani', 'Noto Sans KR', sans-serif;
-            font-size: 1.18rem;
-            letter-spacing: 0.02em;
-            margin-bottom: 5px;
-        }
-
-        .sync-note {
-            color: var(--muted-color);
-            font: 400 0.7rem/1.4 'IBM Plex Mono', monospace;
-        }
-
-        .card {
-            padding: 16px;
-        }
-
-        .card::after {
-            content: attr(data-panel-code);
-            position: absolute;
-            top: 6px;
-            right: 9px;
-            color: rgba(255, 125, 22, 0.3);
-            font: 500 0.52rem/1 'IBM Plex Mono', monospace;
-            letter-spacing: 0.12em;
-        }
-
-        .card-title {
-            margin-bottom: 13px;
-            padding-bottom: 9px;
-            border-bottom: 1px solid rgba(255, 125, 22, 0.14);
-            color: var(--title-color);
-            font-family: 'Rajdhani', 'Noto Sans KR', sans-serif;
-            font-size: 1rem;
-            letter-spacing: 0.06em;
-        }
-
-        .title-index {
-            color: var(--primary-color);
-            font: 500 0.61rem/1 'IBM Plex Mono', monospace;
-            margin-right: 7px;
-        }
-
-        .input-group {
-            gap: 7px;
-            margin-bottom: 12px;
-        }
-
-        .input-group input {
-            border-radius: 1px;
-            border-color: rgba(255, 255, 255, 0.08);
-            background: rgba(0, 0, 0, 0.32);
-            font-family: 'IBM Plex Mono', 'Noto Sans KR', monospace;
-            font-size: 0.74rem;
-        }
-
-        .input-group input:focus {
-            border-color: rgba(255, 125, 22, 0.7);
-            box-shadow: inset 3px 0 0 var(--primary-color);
-        }
-
-        .btn,
-        .btn-danger {
-            border-radius: 1px;
-            clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-            font-family: 'Rajdhani', 'Noto Sans KR', sans-serif;
-            letter-spacing: 0.05em;
-        }
-
-        .btn {
-            background: var(--primary-color);
-            color: #171008;
-            padding: 10px 16px;
-        }
-
-        .btn:hover {
-            background: var(--primary-bright);
-            box-shadow: 0 0 16px rgba(255, 125, 22, 0.25);
-        }
-
-        .playlist-items {
-            gap: 6px;
-        }
-
-        .playlist-item {
-            position: relative;
-            border-radius: 1px;
-            border-color: rgba(255, 255, 255, 0.045);
-            background: rgba(255, 255, 255, 0.018);
-            padding: 8px 8px 8px 11px;
-        }
-
-        .playlist-item::before {
-            content: "";
-            position: absolute;
-            inset: 0 auto 0 0;
-            width: 2px;
-            background: transparent;
-        }
-
-        .playlist-item:hover {
-            background: rgba(255, 125, 22, 0.045);
-            border-color: rgba(255, 125, 22, 0.15);
-        }
-
-        .playlist-item.active {
-            border-color: rgba(255, 125, 22, 0.32);
-            background: rgba(255, 125, 22, 0.075);
-        }
-
-        .playlist-item.active::before {
-            background: var(--primary-color);
-            box-shadow: 0 0 10px var(--primary-color);
-        }
-
-        .item-thumb-wrapper {
-            width: 62px;
-            height: 42px;
-            border-radius: 0;
-            filter: saturate(0.72) contrast(1.05);
-        }
-
-        .item-title {
-            font-family: 'Noto Sans KR', sans-serif;
-            font-size: 0.81rem;
-        }
-
-        .item-meta {
-            color: var(--muted-color);
-            font: 400 0.61rem/1.3 'IBM Plex Mono', monospace;
-        }
-
-        #chat-messages {
-            border-radius: 1px;
-            border-color: rgba(255, 125, 22, 0.1);
-            background:
-                linear-gradient(rgba(255, 125, 22, 0.025) 1px, transparent 1px),
-                rgba(0, 0, 0, 0.24);
-            background-size: 100% 24px;
-        }
-
-        .chat-message {
-            font-family: 'IBM Plex Mono', 'Noto Sans KR', monospace;
-            font-size: 0.72rem;
-        }
-
-        .chat-user {
-            color: var(--primary-bright);
-            font-family: inherit;
-        }
-
-        .system-message {
-            border-radius: 0;
-            border-left-color: var(--primary-color);
-            color: #7d8981;
-            background: rgba(255, 125, 22, 0.035);
-            font-style: normal;
-        }
-
-        #users-badge-list {
-            margin-top: 0;
-        }
-
-        .user-badge {
-            border-radius: 1px;
-            background: rgba(255, 125, 22, 0.07);
-            color: var(--primary-bright);
-            border-color: rgba(255, 125, 22, 0.24);
-            font: 500 0.58rem/1.2 'IBM Plex Mono', monospace;
-        }
-
-        .toast {
-            max-width: min(390px, calc(100vw - 30px));
-            border-radius: 1px;
-            border-color: rgba(255, 125, 22, 0.38);
-            border-left: 3px solid var(--primary-color);
-            background: rgba(10, 14, 11, 0.96);
-            color: var(--title-color);
-            font: 500 0.72rem/1.5 'IBM Plex Mono', 'Noto Sans KR', monospace;
-            clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
-        }
-
-        @media (max-width: 1024px) {
-            main {
-                padding: 18px 15px 28px;
-            }
-
-            .sidebar-section {
-                width: 100%;
-                max-height: none;
-            }
-        }
-
-        @media (max-width: 640px) {
-            header {
-                padding: 11px 14px;
-            }
-
-            .relay-mark,
-            .system-clock,
-            .telemetry {
-                display: none;
-            }
-
-            header h1 {
-                font-size: 1.12rem;
-            }
-
-            .brand-subtitle {
-                font-size: 0.52rem;
-            }
-
-            .badge {
-                padding: 7px 8px;
-                font-size: 0.59rem;
-            }
-
-            .section-heading {
-                min-height: 19px;
-            }
-
-            .video-frame {
-                padding: 4px;
-            }
-
-            .video-info {
-                padding: 13px;
-            }
-
-            .signal-glyph {
-                display: none;
-            }
-
-            .card {
-                padding: 13px;
-            }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-            *,
-            *::before,
-            *::after {
-                scroll-behavior: auto !important;
-                animation-duration: 0.01ms !important;
-                animation-iteration-count: 1 !important;
-                transition-duration: 0.01ms !important;
-            }
-        }
-    </style>
-</head>
+<title>WATCH RELAY · 동시 시청 시청방</title>
+<style>
+:root{--bg:#141514;--ink:#f4f2eb;--d:#bdbeb5;--f:#92958e;--a:#ffa034;--line:#f0eddf32;--mono:'DM Mono',Consolas,monospace;--p:#c6e7b7;--alert:#ff9b7e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,Pretendard,'Noto Sans CJK KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:-.022em;word-break:keep-all}
+body:before,body:after{content:'';position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at 26% 33%,#34342f,transparent 64%),linear-gradient(120deg,#1d1e1b,#101110)}
+body:after{background:radial-gradient(#fff2 .5px,transparent .9px) 0 0/4px 4px;opacity:.24}
+button,input{font:inherit;color:inherit;letter-spacing:inherit;border:0;background:none;border-radius:0;margin:0}button{cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background .14s,color .14s}button:hover{color:white;background:#fff1}button:focus-visible,input:focus-visible{outline:2px solid #ffbd78;outline-offset:2px;z-index:3}button:disabled{cursor:default;opacity:.55}svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none;vertical-align:middle}
+b,strong{font-weight:650}h1,h2,p{margin:0}[hidden]{display:none!important}
+#app{width:93%;max-width:1740px;margin:auto;min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding:clamp(18px,4.2vh,46px) 0 22px}
+header,.brand,.actions,.flex,.queueTitle,.chatTitle,.playing,.foot,.tool,.center,.strip,.mnav,.tabs,.headerRight{display:flex;align-items:center}
+header{gap:24px;border-bottom:1px solid #fff5;padding-bottom:18px;position:relative;z-index:4}
+.brand{gap:13px;font-size:clamp(21px,1.8vw,31px);font-family:'Arial Narrow',Inter,Arial,sans-serif;font-weight:750;line-height:1;letter-spacing:.065em}
+.brand .mark{height:42px;width:42px;color:var(--a);stroke-linecap:butt;stroke-linejoin:miter}
+.brand i{color:var(--a);font-style:normal}
+.headerRight{gap:18px;margin-left:auto;font-size:14px}.health{gap:9px;font-size:13px;color:var(--p);display:flex;align-items:center}.health svg{width:16px}.health.bad{color:var(--alert)}.health.idle{color:#e7ddca}
+#people{position:relative}#peeps{height:40px;color:var(--ink);padding:0 6px;font-size:14px}#peeps svg:last-child{width:14px}
+#names{position:absolute;top:48px;right:0;background:#262723;padding:8px 16px 12px;min-width:184px;border:1px solid var(--line);box-shadow:0 12px 24px #0008}#names p{display:flex;align-items:center;font-size:14px;gap:10px;padding:6px 0}#names p:before{content:'';width:6px;height:6px;background:var(--p)}
+#theater{font-size:14px;background:#ffffff08;border:1px solid var(--line);height:38px;padding:0 13px;white-space:nowrap}#theater:hover{border-color:var(--a)}#theater[aria-pressed=true]{color:var(--a)}.div{width:1px;height:19px;background:var(--line)}
+main{margin:clamp(22px,3.5vh,44px) 0;display:grid;grid-template-columns:minmax(0,1fr) clamp(342px,28.5vw,454px);gap:clamp(20px,2.3vw,40px)}
+.primary{min-width:0;position:relative}.screen{position:relative;aspect-ratio:16/9;width:100%;isolation:isolate;background:#090a09;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.screen:fullscreen,.screen.expand{aspect-ratio:auto;position:fixed;inset:0;width:100%;height:100dvh;z-index:20;background:#000}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 39% 47%,#343631,#171917 68%);container-type:inline-size}
+#overlay canvas{display:block;position:absolute;width:100%;height:100%;pointer-events:none}
+.hero{position:absolute;left:55%;width:41%;top:50%;transform:translateY(-50%)}
+.tag{display:flex;align-items:center;font:12px var(--mono);color:var(--d);letter-spacing:.08em;gap:10px}.tag:before{content:'';display:block;width:17px;height:2px;background:var(--a)}
+.hero h2{font-size:clamp(20px,3.2cqw,32px);letter-spacing:-.055em;margin:13px 0 8px}.hero p{color:var(--d);max-width:25em;font-size:clamp(13px,1.7cqw,16px);line-height:1.7}
+.cta{background:var(--a);color:#201507;font-weight:700;padding:11px 18px;margin-top:24px;font-size:14px}.cta:hover,#add button:hover,#send button:hover{background:#ffb45b;color:#1b1408}
+.playing{position:relative;gap:15px;margin-top:20px}.playing .now{flex:1;min-width:0}
+#current-video-title{font-size:clamp(19px,1.55vw,26px);line-height:1.45;letter-spacing:-.045em;font-weight:650;overflow-wrap:anywhere}
+#sub{display:flex;align-items:center;gap:11px;color:var(--d);font-size:13px;margin-top:6px}
+#sub b{color:var(--a);font-size:13px;font-weight:550}.eq{height:34px;display:flex;align-items:center;gap:3px;color:var(--a);margin:0 4px}
+.eq i{height:23px;width:3px;background:currentColor;animation:bars 1.1s ease-in-out infinite alternate}
+.eq i:nth-child(2){height:32px;animation-delay:-.44s}.eq i:nth-child(3){height:16px;animation-delay:-.73s}.eq i:last-child{height:24px;animation-delay:-.21s}
+@keyframes bars{0%{transform:scaleY(.38)}60%{transform:scaleY(1)}100%{transform:scaleY(.6)}}
+.paused .eq i{animation:none;transform:scaleY(.4)}
+#below{border-top:1px solid var(--line);margin-top:19px;padding-top:14px;display:flex;align-items:center;gap:12px;font-size:13px;color:var(--d)}
+#below strong{font-weight:450;color:var(--ink);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#below button{color:var(--ink);padding:5px 0 5px 10px}
+aside{display:flex;flex-direction:column;position:relative;min-width:0;gap:13px}
+.panel{background:linear-gradient(120deg,#ffffff09,#e3e1cf04);border-top:1px solid #ffffff68;position:relative}
+.panel:before{content:'';position:absolute;width:41px;height:2px;left:0;top:-1px;background:var(--a)}
+.queueTitle,.chatTitle{padding:0 14px;min-height:51px;gap:10px;width:100%;text-align:left;font-size:16px;font-weight:650}
+.queueTitle svg,.chatTitle svg{color:var(--ink)}.count{margin-left:0;font:14px var(--mono);color:var(--a)}
+.chatTitle .right,.queueTitle .right{margin-left:auto;color:var(--d);display:flex;align-items:center;gap:9px;font-size:12px;font-weight:400}
+.right svg{width:16px}.chatTitle[aria-expanded=true] .right svg{transform:rotate(180deg)}
+#queuePanel{display:flex;flex-direction:column;flex:1;min-height:0}
+form{display:flex;gap:6px}#add{margin:0 13px 14px}input[type=text]{flex:1;min-width:0;min-height:40px;background:#0d0f0ede;padding:0 12px;font-size:14px;border:1px solid #fff3}
+input::placeholder{color:#a5a79e}form button{background:var(--a);min-width:45px;color:#191510;font-weight:700;font-size:14px}
+#add button{padding:0 14px}
+#playlist-items-ul{flex:auto;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#76776d transparent}
+.row{display:flex;gap:0;align-items:center;margin-bottom:3px;background:#ffffff08;position:relative}
+.row .pick{display:flex;align-items:center;justify-content:flex-start;gap:11px;padding:10px 0 10px 10px;flex:1;min-width:0;text-align:left}
+.row .ord{font:12px var(--mono);letter-spacing:0;width:17px;color:var(--d);text-align:center;flex-shrink:0}.ord svg{width:16px;height:16px}
+.thumb{position:relative;width:clamp(78px,6.75vw,112px);aspect-ratio:16/9;flex-shrink:0;background:#111}.thumb img{width:100%;height:100%;display:block}
+.thumb small{position:absolute;bottom:2px;right:2px;color:white;font:10px var(--mono);background:#101010e6;padding:1px 3px}
+.item{min-width:0;display:flex;flex-direction:column;gap:6px}
+.item b{font-size:14px;line-height:1.36;font-weight:550;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
+.item small{font-size:12px;color:var(--d);white-space:nowrap}
+.row.on{background:linear-gradient(90deg,#ffa03430,#ffa0340c);box-shadow:inset 3px 0 var(--a)}
+.row.on .ord,.row.on small:not(.duration){color:var(--a)}.row.on .item b{color:#ffbc6b}
+.row .del{width:33px;align-self:stretch;flex-shrink:0;color:var(--f)}.del svg{width:15px}.del:hover{color:white}
+#queuePanel .under{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-top:1px solid #ffffff18;color:var(--dim,#bdbeb5);font-size:12px}
+#chatPanel{display:flex;flex-direction:column;min-height:0;background-color:#ffffff03}
+#chatPanel:before{width:0}
+#chatPanel.open:before{width:41px}#chatPanel.open{height:43%;flex-shrink:0}
+#unread{font:12px var(--mono);background:var(--a);padding:1px 6px;color:#18130e;font-weight:bold}
+#chatBody{flex:1;display:flex;flex-direction:column;min-height:0;padding:0 13px 12px}
+#chat-messages{min-height:0;overflow-y:auto;flex:1;scrollbar-width:thin;scrollbar-color:#76776d transparent;margin-bottom:10px;font-size:14px;overflow-wrap:anywhere}#chat-messages p{padding:4px 0;display:flex;gap:10px}#chat-messages b{color:#f6bd7e;white-space:nowrap}#chat-messages .mine b{color:#c6e7b7}
+#chat-messages .system{color:var(--d);font-size:12px;padding-bottom:6px}
+.mnav{display:none}
+@media(min-width:1001px){
+aside{height:0;min-height:100%}
+.wide main{grid-template-columns:1fr}.wide aside{display:none}.wide .primary{width:min(100%,max(65vw,calc((100svh - 216px)*16 / 9)));max-width:100%;margin:auto}.wide #below{display:none}
+}
+@media(max-width:1150px) and (min-width:1001px){main{grid-template-columns:minmax(0,1fr) 319px;gap:18px}.row .pick{gap:8px}.item b{font-size:13px}.queueTitle,.chatTitle{min-height:44px}.row .del{width:26px}}
+@media(max-width:1000px){
+#app{width:100%;padding:0;justify-content:flex-start}header{gap:9px;padding:12px 4%;border:0}.brand{font-size:19px;gap:9px}.brand .mark{height:32px;width:32px}.headerRight{gap:9px}#peeps{font-size:13px;height:35px}#peeps svg{width:17px}
+main{display:block;margin:0}.primary{margin:auto;max-width:780px}.playing,#below,.mnav{margin:16px 4% 0}#below{padding-top:8px;margin-top:12px}.mnav{display:flex;gap:8px;margin-bottom:15px}.mnav button{border:1px solid #fff3;flex:1;font-size:14px;min-height:44px;gap:9px}
+.mnav button[aria-expanded=true]{background:var(--a);color:#20170c}.mnav button[aria-expanded=true] .count{color:inherit}
+aside{margin:0 auto 18px;width:92%;max-width:720px;display:none}aside.show{display:flex}aside #queuePanel,aside #chatPanel{display:none}
+aside[data-open=queue] #queuePanel,aside[data-open=chat] #chatPanel{display:flex}
+#chatPanel.open{height:330px}.row .del{width:40px}.foot{flex-wrap:wrap;margin:auto 4% 16px;padding-top:13px;gap:12px}.tabs{flex-wrap:wrap}
+#theater,.div{display:none}.screen{background:black}#current-video-title{font-size:18px}#sub{font-size:12px}#toast{width:max-content}.tool{padding:19px 10px 2px}.tool .flex{gap:2px}.tool button{width:38px;height:39px}#time{font-size:12px}
+#progress{height:14px}#add input,#send input{font-size:16px}
+}
+@media(max-width:560px){
+.brand{font-size:16px;gap:7px;letter-spacing:.04em}.brand .mark{width:29px;height:29px}.health{font-size:11px;gap:5px}.health svg{width:13px}.headerRight{gap:4px}#peeps{gap:4px;padding-right:0}#peeps svg:last-child{display:none}
+.foot{font-size:12px}.tabs{width:100%;justify-content:space-between}.tabs button{padding:8px}.item b{font-size:13px}.row .pick{gap:7px}.row .del{width:32px}.eq{gap:2px;margin:0}.eq i{width:2px}.playing{gap:9px}.mnav button{font-size:13px}
+.hero{width:49%;left:49%}.hero h2{font-size:17px;margin:7px 0}.hero p{font-size:12px}.hero .tag{display:none}.hero .cta{font-size:13px;padding:8px 12px;margin-top:11px}#below{font-size:12px}.screen.idling{aspect-ratio:1.52}.state .flex{font-size:12px}
+}
+@media(max-width:365px){.brand{font-size:14px}.health svg,.row .ord{display:none}.headerRight{gap:7px}.health{font-size:10px}#peeps{font-size:11px}.tabs button{padding:7px 5px}}
+@media(max-height:520px) and (orientation:landscape) and (max-width:1000px){#app{justify-content:flex-start}.screen:not(.idling){height:100dvh;width:100%;aspect-ratio:auto}.primary{max-width:none}#app:not(.wait) header{display:none}#app:not(.wait) main{margin-top:0;display:block}#app:not(.wait) aside{height:auto;min-height:0}#app:not(.wait) #chatPanel.open{height:260px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.ended main{grid-template-columns:1fr}.ended aside,.ended .mnav,.ended .div{display:none}.ended .primary{width:min(100%,920px);margin:auto}.ended .playing{display:none}
+#yt-player{display:block;width:100%;height:100%;border:0}
+.screen:not(.idling){min-width:200px;min-height:200px}
+.screen.idling #yt-player{visibility:hidden}
+#queueBody{display:flex;flex:1;flex-direction:column;min-height:0}
+#queuePanel.fold{flex:none}
+.queueTitle{justify-content:flex-start;width:100%}
+.queueTitle[aria-expanded=true] .right{transform:rotate(180deg)}
+#playlist-items-ul{list-style:none;margin:0;padding:0;overflow:auto}
+.row img{object-fit:cover}
+.row .del{width:42px;font-size:21px;min-height:44px}
+.empty{padding:24px 12px;color:var(--d);text-align:center;font-size:14px}
+#users-badge-list{display:grid;gap:10px;max-height:46dvh;overflow:auto;overflow-wrap:anywhere}
+.chat-message{padding:4px 0;line-height:1.45}
+.chat-user{font-weight:bold;color:#f6bd7e;margin-right:8px}
+.system-message{color:var(--d);font-size:12px}
+#chatError,#queueError,.health.bad{color:#ffaf8f}
+#queueError:not(:empty),#chatError:not(:empty){font-size:13px;padding:4px 12px 10px}
+.toast{display:none}.toast.show{display:block;position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#30312e;color:var(--ink);font-size:13px;border-left:3px solid var(--a);padding:10px 14px;z-index:6;max-width:94vw;width:max-content;pointer-events:none}
+#resume-playback-btn{margin:0 0 0 auto;flex:none;font-size:14px}
+#sub{flex-wrap:wrap;gap:6px 11px}
+#by{overflow-wrap:anywhere}
+#app.ended #below,.ended #theater,.ended #people,.ended .playing,.ended aside{display:none}
+#app.ended header{display:flex}
+button:focus-visible,input:focus-visible{outline:2px solid #ffb862;outline-offset:-2px}
+#connection-badge:before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;background:var(--a)}
+#connection-badge.badge-ws:not(.disconnected):before{background:#b6daa0}
+.health.bad #connection-badge:before{background:#ff8860}
+@media(min-width:1001px){
+ #chatPanel.open:only-child,#queuePanel.fold+#chatPanel.open{height:auto;flex:1}
+ #queuePanel:not(.fold){min-height:155px}
+ #chatPanel.open{min-height:145px}
+ .primary{min-height:340px}
+}
+@media(max-width:1000px){
+ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+ #queueBody{max-height:55dvh}
+ #chatPanel.open{height:clamp(182px,calc(var(--vh,100dvh) - 100vw * .5625 - 306px),420px)}
+ .playing{flex-wrap:wrap}.now{flex:1}
+ #resume-playback-btn{min-height:42px}
+ .typing header,.typing .playing,.typing #below,.typing .mnav{display:none}
+ .typing main{display:flex;flex-direction:column;height:var(--vh);overflow:auto}
+ .typing .primary{width:100%}
+ .typing .screen{height:clamp(200px,30dvh,calc(var(--vh) - 142px));aspect-ratio:auto}
+ .typing aside{flex:1;min-height:135px;margin-bottom:0}
+ .typing #chatPanel.open,.typing #queuePanel{height:100%;min-height:0;flex:1}
+ .typing .chatTitle,.typing .queueTitle{min-height:36px}
+ .typing #chatBody{padding-top:3px}
+}
+@media(max-width:380px){.brand{font-size:13px}.health{font-size:10px}.headerRight{gap:2px}#peeps{font-size:11px}.hero h2{font-size:16px}}
+@media(orientation:landscape) and (max-height:520px){
+ .typing main{display:grid!important;grid-template-columns:1fr minmax(265px,42%);gap:10px}
+ .typing .screen{height:var(--vh)}
+ .typing aside{width:100%;min-height:0}
+}
+
+@media(max-width:1000px){body:has(aside.show) .toast.show{display:none}.typing .toast{display:none}}
+</style></head>
 <body>
-
-    <header>
-        <div class="brand-lockup">
-            <div class="relay-mark" aria-hidden="true">WR</div>
-            <div>
-                <h1>Watch <span>Relay</span></h1>
-                <div class="brand-subtitle">Synchronized media network</div>
-            </div>
-        </div>
-        <div class="status-container">
-            <div class="system-clock" aria-hidden="true">
-                WATCH NODE<br>SECURE CHANNEL
-            </div>
-            <div id="connection-badge" class="badge badge-ws disconnected">
-                <span class="dot"></span> <span id="ws-status-text">연결 대기 중</span>
-            </div>
-        </div>
-    </header>
-
-    <main>
-        <!-- 왼쪽: 플레이어 공간 -->
-        <section class="player-section">
-            <div class="section-heading">
-                <span class="eyebrow">01 // Live media feed</span>
-                <div class="telemetry" aria-hidden="true">
-                    <span class="telemetry-item">Signal <strong>Nominal</strong></span>
-                    <span class="telemetry-item">Sync <strong>Realtime</strong></span>
-                </div>
-            </div>
-            <div class="video-frame">
-                <div class="video-frame-label">LIVE // YT-STREAM</div>
-                <div class="video-wrapper">
-                    <!-- 유튜브 IFrame API가 로딩되면 여기에 삽입됨 -->
-                    <div id="yt-player"></div>
-                </div>
-            </div>
-            <div class="video-info">
-                <div class="signal-glyph" aria-hidden="true"></div>
-                <div class="video-copy">
-                    <div id="current-video-title" class="video-title">대기열에서 영상을 선택하거나 추가해 주세요.</div>
-                    <div id="playback-status" class="sync-note" role="status">영상 선택 대기 중</div>
-                    <button id="resume-playback-btn" class="btn" type="button" hidden>재생 이어가기</button>
-                </div>
-            </div>
-        </section>
-
-        <!-- 오른쪽: 사이드바 -->
-        <section class="sidebar-section">
-            <!-- 1. 공유 재생 대기열 -->
-            <div class="card playlist-card" data-panel-code="QUEUE/01">
-                <div class="card-title">
-                    <span><span class="title-index">02 //</span>공유 재생 대기열</span>
-                </div>
-
-                <!-- 동영상 추가 입력창 -->
-                <div class="input-group">
-                    <input type="text" id="youtube-url-input" placeholder="YouTube 주소(URL) 입력 후 Enter">
-                    <button class="btn" id="add-video-btn">추가</button>
-                </div>
-
-                <!-- 플레이리스트 항목 -->
-                <ul class="playlist-items" id="playlist-items-ul">
-                    <!-- JS에서 동적 추가 -->
-                </ul>
-            </div>
-
-            <!-- 2. 실시간 채팅 & 참여자 -->
-            <div class="card chat-card" data-panel-code="COMMS/02">
-                <div class="card-title" style="flex-direction: column; align-items: flex-start; gap: 8px;">
-                    <div><span class="title-index">03 //</span>실시간 대화</div>
-                    <div id="users-badge-list">
-                        <!-- 접속자 뱃지가 동적으로 삽입됨 -->
-                    </div>
-                </div>
-
-                <!-- 실시간 메시지 로그 -->
-                <div id="chat-messages">
-                    <!-- 일반 채팅 & 시스템 동기화 알림 적재 -->
-                </div>
-
-                <!-- 메시지 입력창 -->
-                <div class="input-group" style="margin-bottom: 0;">
-                    <input type="text" id="chat-input" placeholder="메시지를 입력하세요...">
-                    <button class="btn" id="send-chat-btn">전송</button>
-                </div>
-            </div>
-        </section>
-    </main>
-
-    <!-- 알림용 토스트 메신저 -->
-    <div id="toast-message" class="toast">알림 메시지</div>
-
-    <!-- YouTube IFrame API 비동기 로드 -->
-    <!-- Register the callback before even a cached API can signal readiness. -->
-    <script defer src="https://www.youtube.com/iframe_api"></script>
-    <script nonce="__WATCH_NONCE__">
+<div id="app">
+<header>
+ <div class="brand"><svg class="mark" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5" stroke-width="2.3" stroke-dasharray="38 7" transform="rotate(-16 24 24)"/><circle cx="24" cy="24" r="17.6" stroke-dasharray="24 3 47 4 17 18"/><path d="M11 18L14 30H16L19 21L21 30H23L26 18M28 31V18H33Q38 18 36 23L34 25H28M32 25L37 31" stroke-width="2.25"/></svg><span>WATCH <i>RELAY</i></span></div>
+ <div class="headerRight"><span id="health" class="health"><span id="connection-badge"><span id="ws-status-text">연결 중</span></span></span><div class="div"></div><div id="people"><button id="peeps" aria-expanded="false" aria-controls="names"></button><div hidden id="names"><div id="users-badge-list"></div></div></div><button id="theater" aria-pressed="false"></button></div>
+</header>
+<main><div class="primary">
+<div class="screen" id="screen">
+<div id="yt-player"></div>
+ <div id="overlay" hidden><canvas id="diagram" width="1440" height="810"></canvas><div class="hero"><div class="tag">WATCH RELAY</div><h2 id="heroTitle"></h2><p id="heroCopy"></p><button class="cta" id="heroGo"></button></div></div>
+</div>
+<div class="playing"><div class="eq"><i></i><i></i><i></i><i></i></div><div class="now"><h1 id="current-video-title"></h1><div id="sub"><b id="playback-status" role="status"></b><span id="by"></span></div></div><button id="resume-playback-btn" class="cta" hidden>재생 이어가기</button><div hidden></div></div>
+<div id="below"><span>다음 영상</span><strong id="upnext"></strong><button id="skip"></button></div>
+<div class="mnav"><button id="mq"></button><button id="mc"></button></div></div>
+<aside id="side">
+<div class="panel" id="queuePanel"><button class="queueTitle" id="queueToggle" aria-controls="queueBody"><span data-ico="list"></span>공유 대기열 <span class="count" id="total"></span><span class="right" data-ico="up"></span></button><div id="queueBody">
+<form id="add"><input type="text" id="youtube-url-input" maxlength="420" autocomplete="off" placeholder="YouTube 링크 붙여넣기" aria-label="유튜브 링크"><button id="add-video-btn" type="submit">추가</button></form>
+<p id="queueError" role="alert"></p><ul id="playlist-items-ul"></ul></div></div>
+<div class="panel" id="chatPanel"><button class="chatTitle" id="chatToggle" aria-expanded="false" aria-controls="chatBody"><span data-ico="chat"></span>채팅 <span id="unread">2</span><span class="right"><span id="last"></span><span data-ico="up"></span></span></button>
+<div id="chatBody" hidden><div id="chat-messages" role="log" aria-label="채팅"></div><form id="send"><input id="chat-input" type="text" placeholder="메시지 입력" autocomplete="off" maxlength="500" aria-label="메시지"><button id="send-chat-btn" aria-label="전송" data-ico="send"></button></form><p id="chatError" role="status"></p></div></div>
+</aside></main>
+</div>
+<div id="toast-message" class="toast" role="status"></div>
+<!-- relay-live -->
+<script defer src="https://www.youtube.com/iframe_api"></script>
+<script nonce="__WATCH_NONCE__">
         // 세션 ID 추출 (URL 파라미터에서 추출)
         const urlParams = new URLSearchParams(window.location.search);
         const sessionId = urlParams.get('session');
@@ -1099,7 +188,7 @@
         // 닉네임 설정 (무작위 닉네임 생성 및 유지)
         const addedBy = "유저_" + Math.floor(Math.random() * 1000);
 
-        let player;
+        let display, player;
         let ws;
         let currentVideoId = null;
         let isSyncing = false; // 동기화 패킷 처리 중 무한 루프 차단 플래그
@@ -1107,9 +196,9 @@
         let terminal = false;
         let playlistLoading = false;
         let playlistAgain = false;
-        let playbackTimer;
-        let playbackBlocked = false;
-        let alignmentRequested = false;
+        let playbackTimer, alignmentTarget = null, progressSample = null;
+        let playbackBlocked = false, timedOutAt = null, blockedMessage = '';
+        let alignmentRequested = false, alignmentAt = 0, retriedAlignment = false;
         let awaitingHydration = true;
         let cuedPlayback = null;
         let toastTimer;
@@ -1154,7 +243,7 @@
             }
             document.getElementById("connection-badge").className = "badge badge-ws disconnected";
             document.getElementById("ws-status-text").innerText = "세션 종료";
-            showToast("시청 세션이 종료되었습니다.");
+            display?.end();
         }
 
         // 1. YouTube IFrame API 로드 성공 시 호출되는 콜백
@@ -1168,93 +257,144 @@
                     'autoplay': 0,
                     'controls': 1,
                     'rel': 0,
-                    'modestbranding': 1,
+                    'playsinline': 1,
                     'origin': window.location.origin
                 },
                 events: {
                     'onReady': onPlayerReady,
                     'onStateChange': onPlayerStateChange,
-                    'onAutoplayBlocked': () => playbackNeedsGesture('브라우저에서 재생이 차단되었습니다. 재생 이어가기를 눌러 주세요.'),
-                    'onError': () => playbackNeedsGesture('영상을 재생하지 못했습니다. 재생 이어가기를 눌러 주세요.')
+                    'onAutoplayBlocked': () => playbackNeedsGesture('자동 재생 차단 · 직접 재생 필요'),
+                    'onError': e => {
+                        const message = {2:'영상 주소 확인 필요', 5:'YouTube 재생 오류 (5)',
+                            100:'삭제 또는 비공개 영상', 101:'외부 재생 제한', 150:'외부 재생 제한',
+                            153:'재생 출처 확인 실패'}[e.data] || 'YouTube 재생 오류';
+                        playbackNeedsGesture(message, e.data === 5);
+                    }
                 }
             });
         }
 
         function onPlayerReady(event) {
             if (terminal) return;
-            playerReady = true;
+            playerReady = true; display?.ready();
             if (pendingPlayback) {
                 applyPlayback();
             }
             initWebSocket();
             fetchPlaylist();
         }
-
-        // A remote command is complete only when the iframe acknowledges the
-        // intended video and state. Transport/presence events are not media ACKs.
+        // Publishing is only possible after the matching video and remote operation have settled.
+        let prevTime = 0, sampled = 0, frozenSince = null, buffering = false, oneWay = 0, lastCorrection = 0, stalledSince = 0;
+        function observePosition(state) {
+            const time = player.getCurrentTime(), now = Date.now();
+            if (!Number.isFinite(time) || time < 0 || !pendingPlayback) return;
+            const elapsed = Math.max(0, now - sampled) / 1000;
+            // A delayed poll during background playback is not a seek. During a stall
+            // compare successive player samples rather than the moving room clock.
+            const jump = time - prevTime;
+            const seeking = jump < -1.1 || jump > elapsed + 1.1;
+            if (state === 1 && jump === 0 && pendingPlayback.state === "playing") {
+                frozenSince ??= now;
+                if (now - frozenSince >= 5000) {
+                    playbackNeedsGesture("영상 정지 · 내 화면 재시도", true);
+                    return;
+                }
+            } else frozenSince = null;
+            sampled = now;
+            prevTime = time;
+            if (seeking && [1, 2, 3].includes(state) && !awaitingHydration) {
+                pendingPlayback = {...pendingPlayback, time, receivedAt:now};
+                sendWsMessage({type:"seek", time});
+            }
+            if (state === 3) {
+                if (!buffering || seeking) stalledSince = now;
+                buffering = true;
+                display?.media("버퍼링 중");
+            }
+        }
+        function movedAfterTimeout() {
+            const {pos, now, requested} = timedOutAt, time = player.getCurrentTime();
+            // A late seek acknowledgement belongs to the original operation.
+            if (requested !== null && Math.abs(time-requested) <= 1.1) return false;
+            return pos > 0 && time > 0 && (time < pos-1.1 || time > pos+(Date.now()-now)/1000+1.1);
+        }
         function onPlayerStateChange(event) {
             if (!playerReady || terminal || !pendingPlayback) return;
-            if (isSyncing) { acknowledgePlayback(); return; }
-            if (!canPublishPlayback()) return;
-            const time = player.getCurrentTime();
-            if ([YT.PlayerState.PLAYING, YT.PlayerState.PAUSED].includes(event.data)) {
-                const state = event.data === YT.PlayerState.PLAYING ? "playing" : "paused";
-                pendingPlayback = {...pendingPlayback, state, time, receivedAt: Date.now()};
-                prevTime = time;
-                sendWsMessage({type: "state_change", state, time});
-            } else if (event.data === YT.PlayerState.ENDED) {
-                playNextVideo();
+            // A timed-out iframe may resume through native controls. Do not
+            // release autoplay or media-error blocks, or echo a late load.
+            if (playbackBlocked && timedOutAt && [1,3].includes(event.data) && player.getPlayerState()===event.data &&
+                !awaitingHydration && !pageSuspended && ws?.readyState===WebSocket.OPEN &&
+                player.getVideoData()?.video_id===currentVideoId) {
+                const {pos,now}=timedOutAt;
+                const moved = movedAfterTimeout();
+                if (!moved && event.data !== 1) return;
+                timedOutAt = null;
+                playbackBlocked=false;
+                document.getElementById("resume-playback-btn").hidden=true;
+                if (!moved) {
+                    applyPlayback();
+                    return;
+                }
+                alignedBuffer = progressSample = alignmentTarget = null;
+                buffering=isSyncing=false;
+                prevTime=pos;sampled=now;
             }
+            if (isSyncing) { acknowledgePlayback(); return; }
+            if (!canPublishPlayback() || event.data !== player.getPlayerState()) return;
+            const state = event.data;
+            if (state === YT.PlayerState.ENDED) { playNextVideo(); return; }
+            observePosition(state);
+            if (![1,2].includes(state)) return;
+            const time = player.getCurrentTime(), desired = state === 1 ? "playing" : "paused";
+            const recovered = buffering;
+            buffering = false;
+            stalledSince = 0;
+            if (desired !== pendingPlayback.state) {
+                pendingPlayback = {...pendingPlayback, state:desired, time, receivedAt:Date.now()};
+                sendWsMessage({type:"state_change", state:desired, time});
+            } else if (recovered && state === 1 && Math.abs(playbackTime()-time)>1 &&
+                       Date.now()-lastCorrection>4500) {
+                lastCorrection = Date.now();
+                applyPlayback();
+                return;
+            }
+            display?.media(state===1 ? "재생 중" : "일시정지");
         }
-
-        // 대기열의 다음 비디오 자동 재생 처리
         function playNextVideo() {
-            if (playlist.length === 0) return;
-
-            // 현재 활성화된 비디오의 인덱스 조회
-            const currentIndex = playlist.findIndex(item => extractVideoId(item.video_url) === currentVideoId);
-
-            // 다음 비디오가 존재할 경우 로드 후 전체 유저에게 브로드캐스트
-            if (currentIndex !== -1 && currentIndex + 1 < playlist.length) {
-                const nextItem = playlist[currentIndex + 1];
-                const nextVideoId = extractVideoId(nextItem.video_url);
-                if (nextVideoId) {
-                    appendSystemMessage("🎵 재생이 완료되어 다음 대기열 동영상을 자동으로 재생합니다.");
-                    loadVideoById(nextVideoId, true);
-                }
-            } else {
-                appendSystemMessage("📭 대기열의 모든 동영상 재생이 끝났습니다.");
-            }
+            const i = playlist.findIndex(item => extractVideoId(item.video_url) === currentVideoId);
+            if (i >= 0 && playlist[i+1]) loadVideoById(extractVideoId(playlist[i+1].video_url),true,currentVideoId);
+            else display?.media("재생 완료");
         }
-
-        // 주기적인 재생 지점(Seek) 동기화 트리거
-        let prevTime = 0;
         const playbackInterval = setInterval(() => {
-            if (isSyncing) { acknowledgePlayback(); return; }
-            if (!canPublishPlayback()) return;
-            const currTime = player.getCurrentTime();
-            const state = player.getPlayerState();
-
-            if (state === YT.PlayerState.PLAYING) {
-                const diff = Math.abs(currTime - prevTime);
-                if (diff > 2.5) {
-                    pendingPlayback = {...pendingPlayback, time: currTime, receivedAt: Date.now()};
-                    sendWsMessage({
-                        type: "seek",
-                        time: currTime
-                    });
-                }
+            if (terminal || pageSuspended || document.visibilityState === "hidden") return;
+            // A second gesture while BUFFERING may not produce a state transition.
+            if (playerReady && timedOutAt && !awaitingHydration && ws?.readyState===WebSocket.OPEN &&
+                player.getVideoData()?.video_id===currentVideoId && player.getPlayerState()===3 && movedAfterTimeout()) {
+                onPlayerStateChange({data:3});
+                return;
             }
-            prevTime = currTime;
-        }, 800);
+            if (playerReady && pendingPlayback && ws?.readyState===WebSocket.OPEN &&
+                player.getVideoData()?.video_id===currentVideoId && player.getPlayerState()===3 &&
+                pendingPlayback.state==='playing' && !playbackBlocked) {
+                if (!stalledSince) stalledSince=Date.now();
+                display?.media("버퍼링 중");
+                // Preserve the active media buffer. Reloading here also evicts the
+                // last playable range, making a user's reverse seek much slower.
+                if (Date.now()-stalledSince >= 5000) {
+                    playbackNeedsGesture("영상 지연 · 내 화면 재시도", true);
+                    return;
+                }
+            } else stalledSince=0;
+            if (isSyncing) { acknowledgePlayback(); return; }
+            if (canPublishPlayback()) observePosition(player.getPlayerState());
+        }, 250);
 
-        // 2. WebSocket 초기화 및 통신 핸들러
         function initWebSocket() {
             if (terminal || pageSuspended || (ws && [WebSocket.OPEN, WebSocket.CONNECTING].includes(ws.readyState))) return;
             clearTimeout(reconnectTimer);
             const loc = window.location;
             const wsProto = loc.protocol === "https:" ? "wss:" : "ws:";
-            const wsUrl = `${wsProto}//${loc.host}/ws/${sessionId}`;
+            const wsUrl = `${wsProto}//${loc.host}/ws/${sessionId}?relay=2`;
 
             const socket = new WebSocket(wsUrl);
             ws = socket;
@@ -1267,8 +407,8 @@
                 awaitingHydration = true;
                 if (pendingPlayback) isSyncing = true;
                 badge.className = "badge badge-ws";
-                badgeText.innerText = "연결됨";
-                showToast("시청방에 연결되었습니다.");
+                badgeText.innerText = "방 연결";
+                display?.online();
 
                 // 닉네임을 서버에 보내 가입(Join)을 완료시킴
                 sendWsMessage({
@@ -1280,6 +420,9 @@
 
             socket.onclose = (event) => {
                 if (socket !== ws) return;
+                cancelAlignment();
+                awaitingHydration = true;
+                document.getElementById("resume-playback-btn").hidden = true;
                 clearTimeout(returnTimer);
                 if (terminal || [4001, 4002, 4003].includes(event.code)) {
                     terminatePlayback();
@@ -1287,6 +430,7 @@
                 }
                 badge.className = "badge badge-ws disconnected";
                 badgeText.innerText = "연결 끊김 (재시도 중)";
+                display?.lost();
                 if (pageSuspended) return;
                 if (reconnectAttempts >= 5) {
                     badgeText.innerText = "연결 끊김";
@@ -1305,7 +449,7 @@
 
             let lastRevision = 0;
             socket.onmessage = (event) => {
-                if (terminal || socket !== ws) return;
+                if (terminal || socket !== ws || pageSuspended || socket.readyState !== WebSocket.OPEN) return;
                 const message = JSON.parse(event.data);
                 if (!Number.isSafeInteger(message.revision) || message.revision <= lastRevision) return;
                 lastRevision = message.revision;
@@ -1313,6 +457,7 @@
                 clearTimeout(returnTimer);
 
 
+                display?.event(message);
                 switch (message.type) {
                     case "session_closed":
                         terminatePlayback();
@@ -1329,7 +474,7 @@
                         break;
 
                     case "user_list":
-                        updateUsersList(message.users);
+                        updateUsersList(message.users); display?.people(message.users);
                         break;
 
                     case "chat":
@@ -1375,68 +520,144 @@
                 Math.max(0, Date.now() - pendingPlayback.receivedAt) / 1000 : 0);
         }
 
-        function playbackNeedsGesture(message) {
-            if (terminal || !pendingPlayback) return;
+        function cancelAlignment() {
+            clearTimeout(playbackTimer);
+            playbackTimer = frozenSince = null;
+            alignmentTarget = progressSample = alignedBuffer = null;
+            stalledSince = 0;
+        }
+
+        function playbackNeedsGesture(message, timeout=false) {
+            if (terminal || !pendingPlayback || pageSuspended || awaitingHydration || ws?.readyState !== WebSocket.OPEN) return;
+            const requested = alignmentTarget;
+            cancelAlignment();
+            blockedMessage = message;
+            timedOutAt = timeout && playerReady && player.getVideoData()?.video_id===currentVideoId ?
+                {pos:player.getCurrentTime(), now:Date.now(), requested} : null;
             playbackBlocked = true;
             isSyncing = true;
-            clearTimeout(playbackTimer);
             document.getElementById("playback-status").innerText = message;
+            display?.media(message);
             document.getElementById("resume-playback-btn").hidden = false;
         }
 
+        let alignedBuffer = null;
+        function alignTo(target) {
+            alignmentRequested = true;
+            alignmentAt = Date.now();
+            alignmentTarget = target;
+            alignedBuffer = null;
+            progressSample = {pos:target, now:alignmentAt};
+            player.seekTo(target, true);
+        }
         function acknowledgePlayback() {
             if (!playerReady || terminal || awaitingHydration || !pendingPlayback || playbackBlocked ||
                 player.getVideoData()?.video_id !== pendingPlayback.videoId) return;
             const state = player.getPlayerState();
             const matches = pendingPlayback.state === "playing" ? state === YT.PlayerState.PLAYING :
                 [YT.PlayerState.PAUSED, YT.PlayerState.CUED].includes(state);
-            if (!matches) return;
+            // YouTube may remain in BUFFERING through a second, local seek. Only
+            // recognize it after observing the requested remote position first.
+            if (alignmentRequested && pendingPlayback.type === "seek" && canPublishPlayback()) {
+                const pos = player.getCurrentTime(), now = Date.now();
+                if (state === 3 && Math.abs(pos - alignmentTarget) <= .85) {
+                    alignedBuffer = {pos, now};
+                } else if (alignedBuffer && [1, 2, 3].includes(state) && pos > 0 &&
+                    Math.abs(pos - playbackTime()) > 1.1 &&
+                    (pos < alignedBuffer.pos - 1.1 || pos > alignedBuffer.pos + (now-alignedBuffer.now)/1000 + 1.1)) {
+                    prevTime = alignedBuffer.pos;
+                    sampled = alignedBuffer.now;
+                    alignedBuffer = null;
+                    isSyncing = false;
+                    clearTimeout(playbackTimer);
+                    observePosition(state);
+                    if (state !== 3) display?.media(state===1 ? "재생 중" : "일시정지");
+                    return;
+                }
+            }
+            if (!matches) {
+                progressSample = null;
+                if (state === 3) display?.media("버퍼링 중");
+                return;
+            }
             const target = playbackTime();
+            if (state === 1 && alignmentRequested) {
+                // The iframe can report PLAYING and the requested time before it
+                // decodes a frame. Require motion from a sample near that time.
+                const pos = player.getCurrentTime(), now = Date.now();
+                if (!Number.isFinite(pos)) return;
+                if (now-alignmentAt < 1250 && Math.abs(pos-alignmentTarget) > .85 && Math.abs(pos-target) > .85) return;
+                if (!progressSample || pos < progressSample.pos || pos-progressSample.pos > (now-progressSample.now)/1000 + .85) {
+                    progressSample = {pos, now};
+                    display?.media("다시 동기화 중");
+                    return;
+                }
+                if (pos - progressSample.pos < .08 || now - progressSample.now < 80) return;
+            }
             // CUED can report time zero until play. Its startSeconds is already
             // queued; seekTo from CUED would start playback and break pause intent.
             const cueMatches = state === YT.PlayerState.CUED &&
                 cuedPlayback?.videoId === pendingPlayback.videoId && cuedPlayback.time === target;
-            if (!cueMatches && Math.abs(player.getCurrentTime() - target) > 1.5) {
-                if (!alignmentRequested) {
-                    alignmentRequested = true;
-                    player.seekTo(target, true);
+            if (!cueMatches && Math.abs(player.getCurrentTime() - target) > 0.85) {
+                if (!alignmentRequested || (!retriedAlignment && Date.now()-alignmentAt>1250 && state===1)) {
+                    retriedAlignment = alignmentRequested;
+                    alignTo(target);
+                    return;
                 }
-                if (Math.abs(player.getCurrentTime() - target) > 1.5) return;
+                return;
             }
-            prevTime = player.getCurrentTime();
+            prevTime = player.getCurrentTime(); sampled = Date.now(); buffering = false;
             isSyncing = false;
-            clearTimeout(playbackTimer);
-            document.getElementById("playback-status").innerText = pendingPlayback.state === "playing" ?
-                "재생 동기화됨" : "일시정지 동기화됨";
+            cancelAlignment();
+            const label = pendingPlayback.state === "playing" ? "재생 동기화됨" : "일시정지 동기화됨";
+            document.getElementById("playback-status").innerText = label;
+            display?.media(label);
             document.getElementById("resume-playback-btn").hidden = true;
         }
 
-        function receivePlayback(message) {
+        function receivePlayback(message, restart=false) {
             if (terminal) return;
-            if (message.type === "sync_response") awaitingHydration = false;
+            if (message.type === "sync_response") {
+                const repeated = !awaitingHydration && !restart && playerReady && pendingPlayback &&
+                    message.videoId === currentVideoId && message.state === pendingPlayback.state &&
+                    player.getPlayerState() === 3 && Math.abs(message.time + oneWay/1000 - playbackTime()) < .85;
+                awaitingHydration = false;
+                if (repeated) return;
+            }
+            buffering = false;
+            if ((message.videoId && message.videoId !== currentVideoId) ||
+                (message.type === "seek" && timedOutAt)) playbackBlocked = false;
+            if (!playbackBlocked) timedOutAt=null;
             const state = message.state ?? (typeof message.playing === "boolean" ?
                 (message.playing ? "playing" : "paused") : pendingPlayback?.state);
-            pendingPlayback = {...pendingPlayback, ...message, state, receivedAt: Date.now()};
-            if (playerReady) applyPlayback();
+            pendingPlayback = {...pendingPlayback, ...message, state, receivedAt: Date.now() - (message.type ? oneWay : 0)};
+            display?.title();
+            if (playerReady) applyPlayback(restart);
         }
 
-        function applyPlayback() {
+        function applyPlayback(reload = false) {
             if (!pendingPlayback?.videoId || terminal) return;
             const target = playbackTime();
             const videoId = pendingPlayback.videoId;
             const wasSyncing = isSyncing;
-            alignmentRequested = false;
+            cancelAlignment();
+            alignmentRequested = retriedAlignment = false;
             isSyncing = true;
-            clearTimeout(playbackTimer);
-            currentVideoId = videoId;
-            document.getElementById("playback-status").innerText = "재생 상태 확인 중";
-            playbackTimer = setTimeout(() => playbackNeedsGesture(
-                "재생을 확인하지 못했습니다. 재생 이어가기를 눌러 주세요."), 5000);
+            currentVideoId = videoId; display?.title();
+            const resume = document.getElementById("resume-playback-btn");
+            resume.hidden = !playbackBlocked;
             if (playbackBlocked) {
-                playbackNeedsGesture("재생 이어가기를 눌러 현재 위치에서 연결해 주세요.");
+                display?.media(blockedMessage);
                 return;
             }
-            if (player.getVideoData()?.video_id !== videoId ||
+            timedOutAt = null;
+            document.getElementById("playback-status").innerText = "재생 상태 확인 중";
+            display?.media("다시 동기화 중");
+            const timer = setTimeout(() => {
+                if (timer === playbackTimer && isSyncing) playbackNeedsGesture("재생 확인 실패 · 내 화면 재시도", true);
+            }, 5000);
+            playbackTimer = timer;
+            if (reload || player.getVideoData()?.video_id !== videoId ||
                 (wasSyncing && player.getPlayerState() === YT.PlayerState.UNSTARTED) ||
                 (pendingPlayback.state === "paused" && player.getPlayerState() === YT.PlayerState.CUED)) {
                 const media = {videoId, startSeconds: target};
@@ -1450,9 +671,10 @@
         }
 
         document.getElementById("resume-playback-btn").onclick = () => {
-            if (!playerReady || terminal || !ws || ws.readyState !== WebSocket.OPEN) return;
+            if (!playerReady || terminal || !playbackBlocked || awaitingHydration || pageSuspended ||
+                ws?.readyState !== WebSocket.OPEN) return;
             playbackBlocked = false;
-            applyPlayback();
+            applyPlayback(true);
         };
 
         function returnToPage() {
@@ -1466,7 +688,7 @@
                 fetchPlaylist();
                 clearTimeout(returnTimer);
                 returnTimer = setTimeout(() => {
-                    if (ws === socket && socket.readyState === WebSocket.OPEN) socket.close(1000);
+                    if (!terminal && ws === socket && socket.readyState === WebSocket.OPEN) socket.close(1000);
                 }, 2000);
             }
         }
@@ -1476,6 +698,7 @@
         function suspendPage() {
             if (terminal) return;
             pageSuspended = true;
+            cancelAlignment();
             clearTimeout(reconnectTimer);
             clearTimeout(returnTimer);
             if (ws) ws.close(1000);
@@ -1490,7 +713,9 @@
 
         function sendWsMessage(obj) {
             if (!terminal && ws && ws.readyState === WebSocket.OPEN) {
+                if (display && ["state_change","seek"].includes(obj.type)) obj.forVideo = currentVideoId;
                 ws.send(JSON.stringify(obj));
+                return true;
             }
         }
 
@@ -1501,13 +726,13 @@
             const currTime = player.getCurrentTime();
             const timeDiff = Math.abs(currTime - targetTime);
 
-            // 오차 강제 교정 역치 (1.5초)
-            if (timeDiff > 1.5) {
-                player.seekTo(targetTime, true);
+            // 작은 차이로 반복 탐색하지 않는다.
+            if (timeDiff > 0.7) {
+                alignTo(targetTime);
             }
 
             if (targetState === "playing") {
-                if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
+                if (![YT.PlayerState.PLAYING, YT.PlayerState.BUFFERING].includes(player.getPlayerState())) {
                     player.playVideo();
                 }
             } else if (targetState === "paused") {
@@ -1519,21 +744,23 @@
 
         // 4. 동영상 제어 유틸 함수
         function extractVideoId(url) {
-            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|live\/|shorts\/|watch\?v=|\&v=)([^#\&\?]*).*/;
             const match = url.match(regExp);
             return (match && match[2].length === 11) ? match[2] : null;
         }
 
-        function loadVideoById(videoId, triggerWs = true) {
+        function loadVideoById(videoId, triggerWs = true, previous = null) {
             if (terminal) return;
             awaitingHydration = false;
-            receivePlayback({videoId, state: "playing", time: 0});
+            const restart = playbackBlocked;
+            playbackBlocked=false;
+            receivePlayback({videoId, state: "playing", time: 0}, restart);
             const activeItem = playlist.find(item => extractVideoId(item.video_url) === videoId);
             if (activeItem) {
                 document.getElementById("current-video-title").innerText = activeItem.video_title;
                 highlightPlaylistItem(activeItem.video_url);
             }
-            if (triggerWs) sendWsMessage({type: "sync_response", state: "playing", time: 0, videoId});
+            if (triggerWs) sendWsMessage({type: "sync_response", state: "playing", time: 0, videoId, ...(previous && display ? {forVideo:previous} : {})});
         }
 
         // 5. 플레이리스트 데이터 연동 API 호출
@@ -1546,189 +773,112 @@
                     playlistAgain = false;
                     const response = await fetch(`/api/playlist/${sessionId}`, { signal: AbortSignal.timeout(5000) });
                     if ([403, 404].includes(response.status)) { terminatePlayback(); ws?.close(4003); return; }
-                    if (response.ok && !terminal) {
+                    if (!response.ok) throw Error();
+                    if (!terminal) {
                         const data = await response.json();
                         if (!terminal) { playlist = data.playlist; renderPlaylist(); }
                     }
                 } while (playlistAgain && !terminal);
             } catch (err) {
                 console.error("Watch request failed");
+                display?.queueError("대기열을 읽지 못했습니다. 다시 연결해 주세요.");
             } finally {
                 playlistLoading = false;
             }
         }
 
+        const el = id => document.getElementById(id);
         function renderPlaylist() {
-            const ul = document.getElementById("playlist-items-ul");
+            const ul = el('playlist-items-ul');
+            const focus = document.activeElement?.closest?.('.row');
+            const old = focus && [...ul.children].indexOf(focus);
+            const deleting = document.activeElement?.classList?.contains?.('del');
             ul.replaceChildren();
-
-            if (playlist.length === 0) {
-                const emptyItem = document.createElement("li");
-                emptyItem.style.textAlign = "center";
-                emptyItem.style.fontSize = "0.85rem";
-                emptyItem.style.padding = "20px";
-                emptyItem.style.color = "#72767d";
-                emptyItem.textContent = "대기열이 비어 있습니다.";
-                ul.appendChild(emptyItem);
-                return;
+            if (!playlist.length) {
+                const li=document.createElement('li');
+                li.innerText="대기열이 비어 있습니다.";
+                li.className="empty";
+                ul.appendChild(li);
             }
-
-            playlist.forEach((item, index) => {
-                const videoId = extractVideoId(item.video_url);
-                if (!videoId) return;
-
-                const li = document.createElement("li");
-                li.className = "playlist-item";
-                if (videoId === currentVideoId) {
-                    li.classList.add("active");
-                }
-
-                const thumbnailWrapper = document.createElement("div");
-                thumbnailWrapper.className = "item-thumb-wrapper";
-                const thumbnail = document.createElement("img");
-                thumbnail.src = `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
-                thumbnail.alt = "thumbnail";
-                thumbnailWrapper.appendChild(thumbnail);
-
-                const itemInfo = document.createElement("div");
-                itemInfo.className = "item-info";
-                itemInfo.addEventListener("click", () => {
-                    playPlaylistVideo(videoId);
-                });
-
-                const title = document.createElement("div");
-                title.className = "item-title";
-                title.textContent = item.video_title;
-                const metadata = document.createElement("div");
-                metadata.className = "item-meta";
-                metadata.textContent = `추가자: ${item.added_by}`;
-                itemInfo.append(title, metadata);
-
-                const removeButton = document.createElement("button");
-                removeButton.className = "btn-danger";
-                removeButton.textContent = "삭제";
-                removeButton.addEventListener("click", (event) => {
-                    removeVideo(event, item.video_url);
-                });
-
-                li.append(thumbnailWrapper, itemInfo, removeButton);
+            playlist.forEach((item,i)=>{
+                const id=extractVideoId(item.video_url);
+                if (!id) return;
+                const li=document.createElement('li');
+                li.className="playlist-item row";
+                const pick=document.createElement('button');
+                pick.className="pick item-info";
+                const num=document.createElement('span');
+                num.className='ord';
+                num.textContent=String(i+1).padStart(2,'0');
+                const img=document.createElement('img');
+                img.className='thumb';
+                img.alt=''; img.loading='lazy';
+                img.src='https://i.ytimg.com/vi/'+id+'/mqdefault.jpg';
+                const info=document.createElement('span');
+                info.className='item';
+                const title=document.createElement('b'),by=document.createElement('small');
+                title.className='item-title'; title.textContent=item.video_title;
+                by.textContent=item.added_by;
+                info.append(title,by);
+                pick.append(num,img,info);
+                pick.onclick=()=>loadVideoById(id,true);
+                const del=document.createElement('button');
+                del.className="del btn-danger";
+                del.textContent='×';
+                del.setAttribute?.('aria-label',item.video_title+' 삭제');
+                del.onclick=()=>changeQueue('remove',item.video_url,del);
+                li.append(pick,del);
                 ul.appendChild(li);
             });
+            display?.title(); display?.layout();
+            if(focus) (ul.children[Math.min(old,ul.children.length-1)]?.querySelector(deleting?'.del':'.pick')||el('youtube-url-input')).focus();
         }
-
-        function playPlaylistVideo(videoId) {
-            if (videoId) {
-                loadVideoById(videoId, true);
-            }
-        }
-
-        function highlightPlaylistItem(videoUrl) {
-            const items = document.querySelectorAll(".playlist-item");
-            items.forEach(item => item.classList.remove("active"));
-
-            // 비디오 URL 매칭 활성화 클래스 부여
-            playlist.forEach((item, index) => {
-                if (item.video_url === videoUrl) {
-                    const el = document.getElementById("playlist-items-ul").children[index];
-                    if (el) el.classList.add("active");
-                }
-            });
-        }
-
-        // 비디오 삭제 요청
-        async function removeVideo(event, videoUrl) {
-            event.stopPropagation(); // li 클릭 이벤트 버블링 차단
-
+        function highlightPlaylistItem(){ display?.title(); }
+        async function changeQueue(kind,url,button) {
+            if (terminal || button.disabled) return;
+            const add=kind==='add',input=el("youtube-url-input");
+            const id=extractVideoId(url);
+            if (!id) {display?.queueError("YouTube 영상 주소를 확인해 주세요."); return;}
+            const previous=input.value;
+            button.disabled=true;
+            display?.queueError("");
             try {
-                const response = await fetch(`/api/playlist/${sessionId}/remove?video_url=${encodeURIComponent(videoUrl)}`, {
-                    method: "POST", headers: { "X-Watch-CSRF": "1" }
+                const response=await fetch('/api/playlist/'+sessionId+'/'+kind+(add?'':'?video_url='+encodeURIComponent(url)),{
+                    method:'POST', headers:{'X-Watch-CSRF':'1',...(add?{'Content-Type':'application/json'}:{})},
+                    body:add?JSON.stringify({video_url:url,added_by:addedBy}):undefined, signal:AbortSignal.timeout(9000)
                 });
-                if (response.ok) {
-                    fetchPlaylist();
+                if(terminal)return;
+                if([403,404].includes(response.status)){terminatePlayback();ws?.close(4003);return;}
+                if(!response.ok){
+                    const detail={400:"영상 주소를 확인해 주세요.",422:"지원하는 YouTube 주소를 입력해 주세요.",429:"요청이 많거나 목록이 가득 찼습니다."}[response.status]||"서버 응답 오류 ("+response.status+"). 다시 시도하세요.";
+                    display?.queueError((add?"추가 실패 · ":"삭제 실패 · ")+detail);
+                    return;
                 }
-            } catch (err) {
-                console.error("Watch request failed");
-            }
-        }
-
-        // 비디오 추가 기능 수행
-        async function addVideoFromInput() {
-            if (terminal) return;
-            const input = document.getElementById("youtube-url-input");
-            const url = input.value.trim();
-            if (!url) return;
-
-            const videoId = extractVideoId(url);
-            if (!videoId) {
-                alert("유효한 유튜브 동영상 주소를 입력해 주세요.");
-                return;
-            }
-
-            try {
-                const response = await fetch(`/api/playlist/${sessionId}/add`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", "X-Watch-CSRF": "1" },
-                    body: JSON.stringify({
-                        video_url: url,
-                        added_by: addedBy
-                    })
-                });
-
-                if (response.ok && !terminal) {
-                    input.value = "";
-                    fetchPlaylist();
-                    showToast("대기열에 동영상을 성공적으로 추가했습니다.");
-
-                    if (!currentVideoId) {
-                        const timer = setTimeout(() => {
-                            pendingLoads.delete(timer);
-                            loadVideoById(videoId, true);
-                        }, 500);
-                        pendingLoads.add(timer);
-                    }
+                if (add && previous===input.value) input.value="";
+                fetchPlaylist();
+                if(add&&!currentVideoId){
+                    const timer=setTimeout(()=>{
+                        pendingLoads.delete(timer);
+                        if(!terminal&&!currentVideoId&&playlist.some(x=>x.video_url===url))loadVideoById(id,true);
+                    },500);
+                    pendingLoads.add(timer);
                 }
-            } catch (err) {
-                console.error("Watch request failed");
-            }
+            } catch {
+                if(!terminal)display?.queueError("처리 결과를 확인하지 못했습니다. 목록을 확인 후 다시 시도하세요.");
+            } finally {button.disabled=false;}
         }
-
-        // 비디오 추가 버튼 클릭 핸들러
-        document.getElementById("add-video-btn").onclick = addVideoFromInput;
-
-        // 비디오 추가 입력창 Enter 키 바인딩
-        document.getElementById("youtube-url-input").onkeypress = (event) => {
-            if (event.key === 'Enter') {
-                addVideoFromInput();
-            }
-        };
-
-        // 6. 실시간 채팅 UI 연동 및 이벤트 핸들러
-        document.getElementById("chat-input").onkeypress = (event) => {
-            if (event.key === 'Enter') {
-                sendChatMessage();
-            }
-        };
-
-        document.getElementById("send-chat-btn").onclick = sendChatMessage;
-
+        const videoInput = el("youtube-url-input");
+        function addVideoFromInput() {
+            const url=videoInput.value.trim();
+            if(url)return changeQueue('add',url,el('add-video-btn'));
+        }
+        el("add-video-btn").onclick=e=>{e?.preventDefault?.();return addVideoFromInput();};
         function sendChatMessage() {
-            const input = document.getElementById("chat-input");
-            const text = input.value.trim();
-            if (!text) return;
-
-            // 로컬 화면에 즉시 렌더링
-            appendChatMessage(addedBy, text);
-
-            // 전체 방 참여자들에게 웹소켓 중계 발송
-            sendWsMessage({
-                type: "chat",
-                username: addedBy,
-                text: text
-            });
-
-            input.value = "";
+            const input=el('chat-input'), text=input.value.trim();
+            if(!text||terminal)return;
+            display?.send(text);
         }
-
+        el('send-chat-btn').onclick=e=>{e?.preventDefault?.();sendChatMessage();};
         function appendChatMessage(sender, text) {
             const container = document.getElementById("chat-messages");
             const el = document.createElement("div");
@@ -1780,6 +930,206 @@
         // Presence and the 5-second reload grace must not wait for an iframe/CDN.
         initWebSocket();
         fetchPlaylist();
-    </script>
-</body>
-</html>
+
+</script>
+<!-- relay-view -->
+<script nonce="__WATCH_NONCE__">
+const $=s=>document.getElementById(s)
+const paths={link:'M3 19V16M9 19V12M15 19V8M21 19V4',users:'M12 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M1 20v-2q0-4 7-4t7 4v2M16 4q6 3 0 7M18 14q5 1 5 6',wide:'M2 5H22V19H2Z',panel:'M2 4H22V20H2Z M16 4V20',up:'M5 15l7-7 7 7',down:'M5 9l7 7 7-7',list:'M3 5H21M3 11H15M3 17H11M17 14L22 17L17 20Z',chat:'M3 4H21V17H10L5 21V17H3Z M7 9H17M7 12H13',send:'M2 3L22 12L2 21L6 12Z M6 12H21',play:'M6 4L20 12L6 20Z',pause:'M6 4H10V20H6Z M14 4H18V20H14Z',skip:'M4 5L15 12L4 19Z M17 5H20V19H17Z',full:'M3 9V4H9M15 4H21V9M21 15V20H15M9 20H3V15',mini:'M8 4V9H3M21 9H16V4M16 20V15H21M3 15H8V20',speaker:'M2 9H6L12 4V20L6 15H2Z M16 8Q20 12 16 16M19 5Q26 12 19 19',mute:'M2 9H6L12 4V20L6 15H2Z M16 9L22 15M22 9L16 15',x:'M5 5L19 19M5 19L19 5',playbar:'M4 9V16M9 4V21M14 10V16M19 6V18',layers:'M2 8L12 3L22 8L12 13Z M2 12L12 17L22 12M2 16L12 21L22 16',arrow:'M4 12H20M13 5L20 12L13 19',warn:'M12 3L2 20H22Z M12 9V13M12 16V17',clock:'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 6V12L16 14'}
+const svg=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path '+(['play','pause','skip'].includes(k)?'fill="currentColor" stroke="none" ':'')+'d="'+paths[k]+'"/></svg>'
+document.querySelectorAll('[data-ico]').forEach(e=>e.innerHTML=svg(e.dataset.ico))
+function button(id,k,label,txt=false){let e=$(id);e.innerHTML=svg(k)+(txt?label:'');e.title=label;e.setAttribute('aria-label',label)}
+const W=1440,H=810,TAU=Math.PI*2
+function primitives(c){
+ const box=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)}
+ const circ=(x,y,r,col)=>{c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=col;c.fill()}
+ const path=(p,col,stroke=null,w=1)=>{c.beginPath();for(let [x,y] of p)c.lineTo(x,y);if(col){c.closePath();c.fillStyle=col;c.fill()}if(stroke){c.lineWidth=w;c.strokeStyle=stroke;c.stroke()}}
+ const ln=(p,col,w=1)=>path(p,null,col,w)
+ const shade=(y1,y2,cs)=>{let g=c.createLinearGradient(0,y1,0,y2);cs.forEach((v,i)=>g.addColorStop(i/(cs.length-1),v));return g}
+ return {box,circ,path,ln,shade}
+}
+function drawDevice(){
+ let c=$('diagram').getContext('2d'),{box,circ,path,ln}=primitives(c)
+ c.clearRect(0,0,W,H);const e='#d5d4c4',o='#ffa034',dark='#1c1f1b'
+ c.save();c.translate(18,0);c.scale(.94,.94)
+ if(innerWidth<561){c.translate(-68,78);c.scale(.91,.91)}
+ for(let x=-1080;x<2100;x+=47){ln([[x,0],[x+1170,H+80]],'#f0f4da12',1);ln([[x,0],[x-1170,H+80]],'#f0f4da12',1)}
+ c.translate(82,223);c.transform(1,.14,-.075,1,0,0)
+ const hull=[[0,0],[432,0],[459,22],[459,347],[441,366],[16,366],[0,348]]
+ path([[0,0],[133,-101],[562,-101],[588,-82],[588,246],[441,366]],'#41443e',e,2)
+ for(let k=0;k<13;k++)ln([[534,-7+k*11],[568,-34+k*11]],'#bbbbad',3)
+ path(hull,'#292b27',e,2.6)
+ path([[432,0],[562,-101],[588,-82],[459,22]],'#484b43',e,1.5)
+ ln([[459,22],[588,-82]],e,2)
+ for(let i=0;i<13;i++)ln([[175+i*12,-18],[244+i*12,-73]],'#1c1f1b',6)
+ ln([[43,-41],[44,-113],[60,-125],[333,-125],[347,-117],[347,-41]],dark,22)
+ ln([[43,-41],[44,-113],[60,-125],[333,-125],[347,-117],[347,-41]],e,2)
+ function frame(x,y,w,h,f,st){path([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],f,st,1.7)}
+ frame(22,22,362,268,dark,e);frame(34,34,338,244,'#222720','#888e83')
+ for(let y=40;y<278;y+=6)box(36,y,334,1,'#ffffff09')
+ frame(404,47,32,32,dark,e);circ(420,63,6,o)
+ for(let y of [129,196,264]){circ(424,y,21,e);circ(424,y,19,dark);ln([[424,y],[431,y-14]],o,3)}
+ for(let k=0;k<20;k++)box(28+k*10,313,4,27,'#838679')
+ for(let k=0;k<4;k++)frame(251+k*35,315,25,20,'#171816','#abae9e')
+ let col=view==='retry'?'#ff9b7e':o
+ for(let h of [46,67,93]){c.beginPath();c.arc(204,157,h,0,TAU);c.strokeStyle='#bfccb738';c.lineWidth=1.5;c.stroke()}
+ ln([[204,50],[204,263]],'#bfccb72b',2);ln([[61,157],[345,157]],'#bfccb72b',2)
+ for(let x=61;x<350;x+=7){let y=2+Math.pow(Math.sin(x*.057),4)*Math.max(0,68-Math.abs(x-206)*.5);box(x,157-y,3,y*2,col)}
+ c.restore()
+}
+const app=$('app'),screenBox=$('screen'),mq=matchMedia('(max-width:1000px)');
+let view='idle', opened='', chat=false, queueOpen=true, wide=false, unread=0;
+function stage(mode,heading,copy,action) {
+    view=mode;
+    $('overlay').hidden=mode==='watch';
+    screenBox.classList.toggle('idling',mode!=='watch');
+    app.classList.toggle('wait',mode!=='watch');
+    if(mode==='watch') return;
+    $('heroTitle').textContent=heading;
+    $('heroCopy').textContent=copy;
+    $('heroGo').hidden=!action;
+    if(action)button('heroGo','skip',action,true);
+    drawDevice();
+}
+function finish(expired) {
+    app.className='ended';
+    $('ws-status-text').textContent="세션 종료";
+    $('health').classList.add('bad');
+    $('side').replaceChildren(); $('names').replaceChildren();
+    $('people').hidden=$('theater').hidden=$('toast-message').hidden=true;
+    $('current-video-title').textContent=$('by').textContent=$('upnext').textContent='';
+    stage('end',expired?'초대가 만료되었습니다':'시청이 종료되었습니다','디스코드 봇을 통해 새로운 방을 개설해 주세요.');
+}
+function begin(){
+    const connected=()=>ws?.readyState===WebSocket.OPEN;
+    const reading=()=>mq.matches?opened==='chat':chat&&!wide;
+    let waitTimer,chatTimer,posted,joinedAt;
+    const field=$('chat-input');
+    function layout(){
+        if(terminal)return;
+        const mobile=mq.matches, shown=reading(), queue=mobile?opened==='queue':queueOpen;
+        app.classList.toggle('wide',wide&&!mobile);
+        $('side').classList.toggle('show',!!opened);$('side').dataset.open=opened;
+        if(shown&&!document.hidden) unread=0;
+        for(const [id,on] of [['chatToggle',shown],['queueToggle',queue],['mq',opened==='queue'],['mc',opened==='chat']])$(id).setAttribute('aria-expanded',on);
+        $('queueBody').hidden=!queue;$('queuePanel').classList.toggle('fold',!queue);
+        $('chatPanel').classList.toggle('open',shown);$('chatBody').hidden=!shown;
+        $('unread').textContent=unread;$('unread').hidden=!unread;
+        $('last').textContent=shown?'접기':'열기';
+        $('total').textContent=String(playlist.length).padStart(2,'0');
+        $('theater').setAttribute('aria-pressed',wide);
+        button('theater',wide?'panel':'wide',wide?'기본 화면':'영화관 모드',true);
+        $('mq').innerHTML=svg('list')+'대기열 <span class="count">'+playlist.length+'</span>';
+        $('mc').innerHTML=svg('chat')+'채팅'+(unread?' <span class="count">'+unread+'</span>':'');
+        if(shown)$('chat-messages').scrollTop=$('chat-messages').scrollHeight;
+    }
+    function togglePanel(p) {opened=opened===p?'':p;layout()}
+    $('mq').onclick=()=>togglePanel('queue'); $('mc').onclick=()=>togglePanel('chat');
+    $('chatToggle').onclick=()=>mq.matches?togglePanel('chat'):(chat=!chat,layout());
+    $('queueToggle').onclick=()=>mq.matches?togglePanel('queue'):(queueOpen=!queueOpen,layout());
+    $('theater').onclick=()=>{wide=!wide;layout()};
+    function people(users){$('peeps').innerHTML=svg('users')+users.length+'명'+svg('up')}
+    function names(show){$('names').hidden=!show;$('peeps').setAttribute('aria-expanded',show)}
+    $('peeps').onclick=()=>names($('names').hidden);
+    document.addEventListener('click',e=>{if(!$('people').contains(e.target))names(false)});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'){names(false);wide=false;layout()}});
+    function title(){
+        if(terminal)return;
+        const i=playlist.findIndex(x=>extractVideoId(x.video_url)===currentVideoId);
+        const active=playlist[i], next=i>=0?playlist[i+1]:null;
+        $('current-video-title').textContent=active?.video_title||(currentVideoId?'공동 시청 중':'영상을 골라 함께 보세요');
+        $('by').textContent=active?active.added_by+'님이 추가':'';
+        $('below').hidden=!next;
+        $('upnext').textContent=next?.video_title||'';
+        document.querySelectorAll('.row').forEach((row,n)=>{
+            row.classList.toggle('on',i===n);
+            row.classList.toggle('active',i===n);
+            row.querySelector('.pick').setAttribute('aria-current',String(i===n));
+            row.querySelector('small').textContent=(i===n?'재생 선택 · ':next&&n===i+1?'다음 · ':'')+playlist[n].added_by;
+        });
+        if(currentVideoId&&connected()&&playerReady)stage('watch');
+    }
+    function media(label){$('playback-status').textContent=label;app.classList.toggle('paused',!label.startsWith('재생 중')&&!label.startsWith('재생 동기화'))}
+    function prepare(){
+        if(terminal||!connected())return;
+        if(!playerReady){stage('load','플레이어 준비 중','YouTube 응답을 기다리고 있습니다.');media('영상 준비 중');return}
+        $('ws-status-text').textContent='방 연결';$('health').classList.remove('bad');
+        if(!currentVideoId){stage('idle','시청 준비','대기열에서 영상을 선택하거나 YouTube 링크를 추가하세요.','영상 선택');media('영상 선택 대기')}
+        title();
+    }
+    function onWait(){
+        clearTimeout(waitTimer);
+        waitTimer=setTimeout(()=>{
+            if(terminal||playerReady||!connected())return;
+            stage('error','플레이어 연결 실패','YouTube 연결을 확인하고 다시 시도하세요.','다시 시도');
+            media('영상 준비 실패');$('ws-status-text').textContent='영상 오류';$('health').classList.add('bad');
+        },8000);
+    }
+    function lost(){
+        if(terminal)return;
+        $('health').classList.add('bad');
+        if(playerReady)player.pauseVideo();
+        stage('retry','다시 연결하는 중','연결이 복구되면 방의 현재 위치에 합류합니다.','연결 재시도');
+        media('방 연결 끊김');if(posted||field.value)unconfirmed();
+    }
+    function online(){joinedAt=performance.now();$('health').classList.remove('bad');prepare();onWait()}
+    function unconfirmed(){
+        clearTimeout(chatTimer);posted=null;
+        $('send-chat-btn').disabled=false;
+        $('chatError').textContent='전송 미확인 · 대화를 확인하고 다시 보내세요.';
+    }
+    function send(text){
+        if(posted)return;
+        if(!sendWsMessage({type:'chat',text,username:addedBy})){unconfirmed();return}
+        posted=text;$('chatError').textContent='전송 확인 중';$('send-chat-btn').disabled=true;
+        chatTimer=setTimeout(unconfirmed,5000);
+    }
+    function event(m){
+        if(joinedAt){oneWay=Math.min(750,(performance.now()-joinedAt)/2);joinedAt=0}
+        if(m.type==='media_ack' && pendingPlayback &&
+           (m.videoId!==pendingPlayback.videoId || m.state!==pendingPlayback.state || Math.abs(m.time-pendingPlayback.time)>1)){
+            receivePlayback({...m,type:'sync_response'});
+        }
+        if(m.type==='chat'&&(!reading()||document.hidden)){unread++;layout()}
+        if(m.type==='chat_ack'&&posted&&m.text===posted){
+            clearTimeout(chatTimer);appendChatMessage(addedBy,posted);
+            if(field.value.trim()===posted)field.value='';
+            posted=null;$('send-chat-btn').disabled=false;$('chatError').textContent='';
+        }
+    }
+    $('heroGo').onclick=()=>{
+        if(view==='retry'){reconnectAttempts=0;initWebSocket();return}
+        if(view==='error'){
+            $('health').classList.remove('bad');prepare();onWait();
+            if(window.YT?.Player)onYouTubeIframeAPIReady();
+            else {const api=document.createElement('script');api.src='https://www.youtube.com/iframe_api';document.head.append(api)}
+            return;
+        }
+        wide=false;queueOpen=true;opened='queue';layout();$('youtube-url-input').focus();
+    };
+    $('skip').onclick=playNextVideo;button('skip','skip','바로 재생',true);
+    $('add').onsubmit=e=>{e.preventDefault();addVideoFromInput()};
+    $('send').onsubmit=e=>{e.preventDefault();sendChatMessage()};
+    function viewport(){
+        if(terminal)return;
+        const height=window.visualViewport?.height||innerHeight;
+        app.style.setProperty('--vh',height+'px');
+        const typing=mq.matches&&document.activeElement?.tagName==='INPUT'&&height<650;
+        app.classList.toggle('typing',typing);
+        if(typing)requestAnimationFrame(()=>{window.scrollTo(0,0);document.activeElement?.scrollIntoView({block:'nearest'})});
+        if(view!=='watch')drawDevice();
+    }
+    window.visualViewport?.addEventListener('resize',viewport);
+    window.addEventListener('resize',viewport);document.addEventListener('focusin',viewport);
+    document.addEventListener('focusout',()=>requestAnimationFrame(viewport));
+    mq.addEventListener('change',()=>{wide=false;layout()});
+    document.addEventListener('visibilitychange',layout);
+    people([]);layout();title();viewport();stage('load','시청방 연결 중','초대와 영상 신호를 확인하고 있습니다.');
+    return {people,layout,media,online,lost,title,event,send,ready(){clearTimeout(waitTimer);prepare()},
+        queueError(text){$('queueError').textContent=text},
+        end(){clearTimeout(waitTimer);clearTimeout(chatTimer);playlist=[];posted=null;finish(false)}};
+}
+if(document.body.hasAttribute('data-expired'))finish(true);
+else display=begin();
+
+</script></body></html>

@@ -25,6 +25,7 @@ class WatchService:
             required=("repository", "stale-cleanup", "session-runtime"), clock=clock)
         self.sessions: dict[str, WatchSession] = {}
         self._creating = 0
+        self._draining = False
         self._connecting = 0
         self._gate = asyncio.Lock()
         self._started = False
@@ -110,6 +111,20 @@ class WatchService:
             self.telemetry.emit("watch.maintenance", component="watch", result="failed",
                 fields={"error_code": error.code.value, **exception_fields(error)})
 
+    @property
+    def draining(self) -> bool:
+        return self._draining
+
+    async def drain(self, enabled: bool) -> dict[str, bool | int]:
+        """Serialize operator admission changes with create, leaving current rooms intact."""
+        if type(enabled) is not bool:
+            raise ValidationError("invalid Watch drain flag")
+        async with self._gate:
+            self.require()
+            pending = await self.writer.cleanup(self.epoch, self.now())
+            self._draining = enabled
+            return {"draining": enabled, "rooms": len(self.sessions), "cleanup": len(pending)}
+
     async def create(self, guild: int, user: int, operation: str, issued: int) -> Invite:
         self.require()
         if type(issued) is not int or abs(self.now()-issued) > 60:
@@ -126,6 +141,8 @@ class WatchService:
                     if actor.closed:
                         raise ClosedSession("Watch duplicate terminal create")
                     return Invite(sid, token, actor.intent.expires, actor.published)
+                if self._draining:
+                    raise ShutdownError("Watch creation suspended")
                 if len(self.sessions) >= self.limits.sessions:
                     raise CapacityError("Watch session capacity")
                 try:

@@ -155,6 +155,12 @@ class WatchSession:
             raise ClosedSession("Watch peer closed")
         peer.rate.take(self.clock.monotonic())
         self.rate.take(self.clock.monotonic())
+        relay = getattr(peer.socket, "relay", False)
+        if relay and isinstance(raw, dict) and "forVideo" in raw and raw.get("type") in ("state_change", "seek", "sync_response"):
+            raw = raw.copy()
+            if raw.pop("forVideo") != self.playback.get("videoId"):
+                self.send_current(peer)
+                return
         value = protocol(raw)
         kind = value["type"]
         if kind == "join":
@@ -178,6 +184,10 @@ class WatchSession:
             self.playback.pop("playing", None)
             self.playback_at = self.clock.monotonic()
         self.broadcast(value, exclude=identity)
+        if relay and kind in {"seek", "state_change", "sync_response"} and "videoId" in self.playback:
+            peer.offer(dict(self.playback_snapshot(), type="media_ack", revision=self.revision))
+        if relay and kind == "chat":
+            peer.offer({"type": "chat_ack", "text": value["text"], "revision": self.revision})
 
     async def _apply(self, operation: str, args: tuple[Any, ...]) -> Any:
         now = self.now()

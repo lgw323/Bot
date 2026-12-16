@@ -92,7 +92,128 @@ function client(room, blocked=false) {
 }
 const current=(state='playing',time=42)=>({videoId:'aaaaaaaaaaa',state,time});
 const scenario=process.argv[3];
-if(['playing-refresh','paused-refresh','hydrate-before-ready','ready-before-hydrate','same-invite-return'].includes(scenario)) {
+if (['late-target','repeated-hydration','local-frozen','stalled-control','blocked-return'].includes(scenario)) {
+    const room=new Room(current()), c=client(room);
+    room.now=room.at=100000;
+    c.ready();c.open();c.frame.complete();c.tick(350);
+    room.input.length=0;
+    const seeks=[];
+    c.frame.seekTo=function(t){seeks.push(t);if(scenario!=='late-target')this.native(3,t)};
+    c.frame.playVideo=()=>{};
+    if(scenario==='late-target'){
+        c.receive({type:'seek',time:75});
+        c.tick(5200);c.frame.native(1,75);room.drain();
+        assert.equal(room.input.filter(m=>m.type==='seek').length,0,'late ACK is not a new user command');
+    }else if(scenario==='repeated-hydration'){
+        c.receive({type:'seek',time:75});c.tick(2000);
+        c.receive({type:'sync_response',...current('playing',77)});
+        c.tick(3100);
+        assert.deepEqual(seeks,[75],'a matching snapshot must not move a stalled player again');
+        assert.equal(c.elements.get('resume-playback-btn').hidden,false);
+    }else if(scenario==='local-frozen'){
+        c.frame.getCurrentTime=()=>75;
+        c.frame.native(1,75);c.tick(250);c.tick(5200);
+        assert.equal(c.elements.get('resume-playback-btn').hidden,false);
+    }else if(scenario==='stalled-control'){
+        c.frame.native(3,75);c.tick(5100);
+        c.frame.time=20;c.tick(300);
+        assert.deepEqual(room.input.filter(m=>m.type==='seek').map(m=>m.time),[75,20]);
+    }else{
+        c.ctx.playbackNeedsGesture('blocked');c.sockets[0].close(1006);c.tick(500);c.open();
+        assert.equal(c.elements.get('resume-playback-btn').hidden,false);
+        assert.equal(c.elements.get('playback-status').innerText,'blocked');
+    }
+} else if (["stalled-remote","stalled-native","stale-timeout","frozen-playing","blocked-rejoin","timeout-new-target","recovered-drift","offline-stall"].includes(scenario)) {
+    const room=new Room(current()), c=client(room);
+    room.now=room.at=100000;
+    c.ready();c.open();c.frame.complete();c.tick(400);
+    room.input.length=0;
+    const seeks=[];
+    c.frame.seekTo=function(t,ahead){
+        assert.equal(ahead,true);
+        seeks.push(t);
+        this.time=t;this.at=room.now;
+        this.state=scenario==='frozen-playing'||seeks.length>1?1:3;
+    };
+    c.frame.playVideo=()=>{};
+    if(scenario==='stalled-native'){
+        c.frame.native(3,75);
+        c.tick(4000);c.tick(7100);
+        assert.equal(c.frame.commands.length,1,'no reload while buffering');
+        assert.equal(c.elements.get('resume-playback-btn').hidden,false);
+        c.frame.native(3,20);c.frame.native(1,20);c.tick(300);
+        assert.deepEqual(room.input.filter(m=>m.type==='seek').map(m=>m.time),[75,20]);
+    }else{
+        c.receive({type:'seek',time:75});
+        if(scenario==='stalled-remote'){
+            for(let i=0;i<48;i++) c.tick(250);
+            assert.deepEqual(seeks,[75]);
+            assert.equal(c.frame.commands.length,1);
+            assert.equal(c.elements.get('resume-playback-btn').hidden,false);
+        }else if(scenario==='stale-timeout'){
+            const obsolete=[...c.timers.values()].find(t=>t.delay>=5000).f;
+            c.receive({type:'seek',time:20});c.tick(400);obsolete();
+            assert.equal(c.elements.get('resume-playback-btn').hidden,true);
+        }else if(scenario==='frozen-playing'){
+            c.frame.getCurrentTime=()=>75;
+            c.tick(500);assert.notEqual(c.elements.get('playback-status').innerText,'재생 동기화됨');
+            c.tick(5500);assert.equal(c.elements.get('resume-playback-btn').hidden,false);
+            assert.equal(seeks.length,1);
+        }else if(scenario==='blocked-rejoin'){
+            c.ctx.playbackNeedsGesture('blocked');
+            c.receive({type:'seek',time:98});c.tick(700);
+            assert.equal(seeks.length,1);c.recover();
+            assert.ok(Math.abs(c.frame.getCurrentTime()-98.7)<.01);
+        }else if(scenario==='timeout-new-target'){
+            c.tick(6100);c.receive({type:'seek',time:20});c.tick(400);
+            assert.deepEqual(seeks,[75,20]);assert.equal(c.elements.get('resume-playback-btn').hidden,true);
+        }else if(scenario==='recovered-drift'){
+            c.tick(2800);c.frame.native(1,75);c.tick(400);c.tick(400);
+            assert.equal(seeks.length,2);assert.ok(Math.abs(c.frame.getCurrentTime()-78.6)<.1);
+        }else if(scenario==='offline-stall'){
+            c.sockets[0].close(1006);c.tick(6500);
+            assert.equal(c.elements.get('resume-playback-btn').hidden,true);
+        }
+        assert.equal(room.input.filter(m=>['state_change','seek','sync_response'].includes(m.type)).length,0,'local recovery is private');
+    }
+} else if (['buffering-seek','stationary-stall','timer-delay','interrupt-seek','seek-after-timeout'].includes(scenario)) {
+    const room=new Room(current());
+    room.now=room.at=100000;
+    const a=client(room), b=client(room);
+    for(const peer of [a,b]){peer.open();peer.ready();peer.frame.complete();room.drain();}
+    room.input.length=0;
+    if(scenario==='seek-after-timeout'){
+        for(const c of [a,b]){
+            c.frame.native(3,42);
+            c.ctx.playbackNeedsGesture('timeout',true);
+        }
+        a.frame.native(1,20);room.drain();
+        assert.equal(room.snapshot().time,20);
+        assert.equal(b.frame.getCurrentTime(),20);
+        assert.deepEqual(room.input.filter(m=>m.type==='seek').map(m=>m.time),[20]);
+    }else if(scenario==='interrupt-seek'){
+        b.frame.seekTo=function(time){this.native(3,time)};
+        b.frame.playVideo=()=>{};
+        a.frame.native(3,31);room.drain();
+        assert.equal(b.frame.getCurrentTime(),31);
+        b.tick(120);
+        b.frame.native(3,14);room.drain();
+        assert.equal(room.snapshot().time,14);
+        assert.deepEqual(room.input.filter(m=>m.type==='seek').map(m=>m.time),[31,14]);
+    }else if(scenario==='timer-delay'){
+        a.tick(5200);
+        assert.equal(room.input.length,0,'a delayed browser tick is not a user seek');
+    } else {
+        const position=scenario==='buffering-seek'?75:42;
+        a.frame.native(3,position);room.drain();a.tick(2400);
+        assert.equal(room.state.state,'playing');
+        assert.equal(room.input.filter(m=>m.type==='seek').length,position===75?1:0);
+        assert.ok(Math.abs(b.frame.getCurrentTime()-position-2.4)<0.1,'non-stalled peer continues');
+        a.frame.native(1,position);room.drain();
+        assert.ok(Math.abs(a.frame.getCurrentTime()-b.frame.getCurrentTime())<0.1,'local recovery');
+        assert.equal(room.input.filter(m=>m.type==='state_change').length,0,'no echo');
+    }
+} else if(['playing-refresh','paused-refresh','hydrate-before-ready','ready-before-hydrate','same-invite-return'].includes(scenario)) {
     const paused=scenario==='paused-refresh', room=new Room(current(paused?'paused':'playing',42)), c=client(room);
     if(scenario==='ready-before-hydrate')c.ready();
     c.open();

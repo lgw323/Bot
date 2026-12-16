@@ -25,11 +25,17 @@
   },
   "lifecycle": {
     "manage.py": "4bf716f355d6ef765acb265a18914f5df5c14d0be0f4580bcc05f8392d409412",
-    "prepare_approved_fix.py": "02342284c0afa2448acd9eac9e1c5172970b364f7214da009de5c2b38638d0d5",
-    "promote_approved_fix.py": "6fc84d53da9906c97a0bdccec06f6c79e776c763b07d1340ed5c734a4e9c69de",
+    "prepare_approved_fix.py": "b28ca96844914a815bedda23409ed3ec561ee1e434a61ab0c782cdf6dea6dec4",
+    "promote_approved_fix.py": "149363eb369c1f6bc34313e6059b71223b53b7c445b0d8d6a09f6b0e412b03c1",
     "release_archive.py": "240e9a66741fda4f1f5dfcfd0664dfd24c50bb142f6adf134e3bfec900c00467",
     "restore_previous.py": "3dc4ac841fe8915d1dbafa79452ccdabf72e3550ad1bbb46536bb1ff6272f496"
   },
-  "pc": "650898d0d14b2d45d7c7d415e4b850a6751c751eeb75730c93364a55b5de2164",
+  "pc": "35aabaf79ffcbec77890803b66b5d599ea780d91203bcd14b2061741bf3f8d59",
+  "watch": {
+    "tools/watch_slot.py": "c5dfaabd3eaf6e10731f434db535905344f500f206522766de40804e0dbca590",
+    "tools/watch-transition.service": "037af58da1952fd43a49b51b30d3493a67732da868621478e31a4057d9f5ed16",
+    "systemd/99-watch-relay.conf": "05a6824f091c115ec0e0927734c8ca82a2df5df458e1b31795483cb1dbf0fd58"
+  },
+  "watch_admission": "d1eae3b607c187bf0388d6299836315c8561786158c52d3ad58e9ae2b53f0eb9",
   "runtime": "f60e366ea4864486fa79635b53ce927641dd0f264469110dd864cf3f403242ba"
 }

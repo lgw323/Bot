@@ -15,9 +15,24 @@ TOOLS = ROOT / 'deploy' / 'tools'
 def test_operator_assets(tmp_path, monkeypatch):
     from deploy.tools import build_operator_assets as assets
     from deploy.tools.build_approved_bundle import included
+    import ast
+    import hashlib
+    module = ast.parse((TOOLS / 'promote_approved_fix.py').read_text(encoding='utf8'))
+    cli = next(ast.literal_eval(node.value) for node in module.body if isinstance(node, ast.Assign)
+               and isinstance(node.targets[0], ast.Name) and node.targets[0].id == 'BOT_CLI')
+    for name, expected in cli.items():
+        data = (ROOT / 'src/discordbot/operations/adapters' / name).read_bytes()
+        assert hashlib.sha256(data.replace(b'\r\n', b'\n')).hexdigest() == expected
 
     payload = assets.artifacts()
     assert len(payload) == 9
+    split = assets.artifacts(with_watch=True)
+    assert len(split) == 14
+    assert b"ExecStopPost=" in split["systemd/watch-transition.service"]
+    assert b"watch_slot.py launch" in split["watch-web.service.d/99-watch-relay.conf"]
+    assert b"def fence_legacy" in split["watch-relay/watch_slot.py"]
+    for name in ('discordbot-update', 'discordbot-manual'):
+        assert b'promote_approved_fix.py timer-ready' in split[name + '.service.d/99-watch-admission.conf']
     assert json.loads(payload['discordbot-watch/code.json']) == assets.PINS['lifecycle']
     assert all(not included('deploy/tools/' + name) for name in assets.LIFECYCLE)
     unit = payload['discordbot-backup.service.d/99-rotation-v1.conf'].decode()

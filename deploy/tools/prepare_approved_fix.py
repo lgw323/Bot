@@ -11,6 +11,9 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import sqlite3
+import time
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -199,7 +202,23 @@ def verify(commit: str) -> None:
          and manifest['schema_min'] == manifest['schema_max'] == 5, 'manifest_mismatch')
 
 
-async def checkpoint(destination: Path) -> None:
+def online_snapshot(database: Path, target: Path) -> None:
+    """SQLite copies committed pages including the live Watch WAL. Never checkpoint the source."""
+    need(not os.path.lexists(target) and database.is_file() and not database.is_symlink(), 'invalid_checkpoint_source')
+    deadline = time.monotonic() + 90
+
+    def progress(status: int, remaining: int, total: int) -> None:
+        need(time.monotonic() < deadline, 'checkpoint_timeout')
+        need(total * page_size <= 128 * 1024**2, 'invalid_checkpoint_source')
+
+    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=2)) as source:
+        page_size = source.execute("PRAGMA page_size").fetchone()[0]
+        with closing(sqlite3.connect(target)) as snapshot:
+            source.backup(snapshot, pages=256, sleep=.05, progress=progress)
+            need(snapshot.execute('PRAGMA integrity_check').fetchall() == [('ok',)], 'checkpoint_unverified')
+
+
+async def checkpoint(destination: Path, *, bot_only: bool = False) -> None:
     from discordbot.operations.adapters.audit import Audit
     from discordbot.operations.adapters.deployment import backup_once
 
@@ -210,26 +229,28 @@ async def checkpoint(destination: Path) -> None:
     archive, audit = destination / 'archive', destination / 'audit'
     archive.mkdir(mode=0o700)
     audit.mkdir(mode=0o700)
-    # A read-only WAL database may need to rebuild its shared-memory index on
-    # open. Do that on a private copy of the fully stopped database and WAL.
+    # Only the paired, fully stopped path may copy SQLite files directly.
     with tempfile.TemporaryDirectory(dir=destination) as tmp:
         copy = Path(tmp) / database.name
-        for suffix in ('', '-wal', '-journal'):
-            source = Path(str(database) + suffix)
-            try:
-                fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            except FileNotFoundError:
-                if suffix:
-                    continue
-                raise
-            with os.fdopen(fd, 'rb') as handle:
-                before = os.fstat(handle.fileno())
-                need(stat.S_ISREG(before.st_mode) and before.st_size < 128 * 1024**2, 'invalid_checkpoint_source')
-                with Path(str(copy) + suffix).open('xb') as writer:
-                    shutil.copyfileobj(handle, writer)
-                after = source.stat(follow_symlinks=False)
-                need((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) ==
-                     (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns), 'checkpoint_source_changed')
+        if bot_only:
+            online_snapshot(database, copy)
+        else:
+            for suffix in ('', '-wal', '-journal'):
+                source = Path(str(database) + suffix)
+                try:
+                    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                except FileNotFoundError:
+                    if suffix:
+                        continue
+                    raise
+                with os.fdopen(fd, 'rb') as handle:
+                    before = os.fstat(handle.fileno())
+                    need(stat.S_ISREG(before.st_mode) and before.st_size < 128 * 1024**2, 'invalid_checkpoint_source')
+                    with Path(str(copy) + suffix).open('xb') as writer:
+                        shutil.copyfileobj(handle, writer)
+                    after = source.stat(follow_symlinks=False)
+                    need((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) ==
+                         (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns), 'checkpoint_source_changed')
         settings = SimpleNamespace(database=copy, backups=archive, audit=audit, key_id=cfg['key_id'],
             secrets=SimpleNamespace(db_key=(Path(os.environ['CREDENTIALS_DIRECTORY']) / 'db_key').read_bytes().strip()),
             backup_remote=None)
@@ -246,6 +267,7 @@ def main() -> int:
     args.add_argument('commit')
     args.add_argument('argument', nargs='?')
     args.add_argument('--previous', required=True)
+    args.add_argument('--bot-only', action='store_true')
     a = args.parse_args()
     user = 'discordbot' if a.mode == 'checkpoint' else 'discordbot-deploy'
     need(os.geteuid() == pwd.getpwnam(user).pw_uid != 0, 'wrong_worker_uid')
@@ -269,10 +291,14 @@ def main() -> int:
         need(store.current() == identity(a.commit), 'pointer_unconfirmed')
     elif a.mode == 'quiescent':
         from discordbot.operations.adapters.quiescence import CgroupQuiescence
-        for unit in ('discord-bot.service', 'watch-web.service'):
+        units = ('discord-bot.service',) if a.bot_only else ('discord-bot.service', 'watch-web.service')
+        for unit in units:
             CgroupQuiescence().verify(unit)
     else:
-        asyncio.run(checkpoint(Path(a.argument)))
+        if a.bot_only:
+            asyncio.run(checkpoint(Path(a.argument), bot_only=True))
+        else:
+            asyncio.run(checkpoint(Path(a.argument)))
     print('verified', a.mode, flush=True)
     return 0
 

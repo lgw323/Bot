@@ -1,0 +1,102 @@
+# 개인 서비스 표준 0.2.0-rc.1. 승인 후 선택한 프로젝트 루트에만 병합.
+root = true
+
+[*.cs]
+charset = utf-8
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+csharp_new_line_before_open_brace = all
+csharp_prefer_braces = true:warning
+dotnet_diagnostic.IDE0011.severity = warning
+dotnet_diagnostic.IDE1006.severity = warning
+dotnet_diagnostic.IDE0055.severity = warning
+# 접두사를 공용 API에서 일괄 허용하지 않는다. 계약 예외는 아래 문서 참조.
+
+dotnet_naming_style.constant.capitalization = pascal_case
+dotnet_naming_style.constant.required_prefix = C_
+
+dotnet_naming_style.member.capitalization = pascal_case
+dotnet_naming_style.member.required_prefix = M_
+
+dotnet_naming_style.shared.capitalization = pascal_case
+dotnet_naming_style.shared.required_prefix = S_
+
+dotnet_naming_style.argument.capitalization = camel_case
+dotnet_naming_style.argument.required_prefix = _
+
+dotnet_naming_style.local.capitalization = camel_case
+
+dotnet_naming_style.pascal.capitalization = pascal_case
+
+dotnet_naming_style.contract.capitalization = pascal_case
+dotnet_naming_style.contract.required_prefix = I
+
+dotnet_naming_style.async_method.capitalization = pascal_case
+dotnet_naming_style.async_method.required_suffix = Async
+
+dotnet_naming_symbols.constant_fields.applicable_kinds = field
+dotnet_naming_symbols.constant_fields.required_modifiers = const
+dotnet_naming_rule.constant_fields.symbols = constant_fields
+dotnet_naming_rule.constant_fields.style = constant
+dotnet_naming_rule.constant_fields.severity = warning
+
+dotnet_naming_symbols.local_constants.applicable_kinds = local
+dotnet_naming_symbols.local_constants.required_modifiers = const
+dotnet_naming_rule.local_constants.symbols = local_constants
+dotnet_naming_rule.local_constants.style = constant
+dotnet_naming_rule.local_constants.severity = warning
+
+dotnet_naming_symbols.static_fields.applicable_kinds = field
+dotnet_naming_symbols.static_fields.required_modifiers = static
+dotnet_naming_rule.static_fields.symbols = static_fields
+dotnet_naming_rule.static_fields.style = shared
+dotnet_naming_rule.static_fields.severity = warning
+
+dotnet_naming_symbols.fields.applicable_kinds = field
+dotnet_naming_rule.fields.symbols = fields
+dotnet_naming_rule.fields.style = member
+dotnet_naming_rule.fields.severity = warning
+
+dotnet_naming_symbols.parameters.applicable_kinds = parameter
+dotnet_naming_rule.parameters.symbols = parameters
+dotnet_naming_rule.parameters.style = argument
+dotnet_naming_rule.parameters.severity = warning
+
+dotnet_naming_symbols.locals.applicable_kinds = local
+dotnet_naming_rule.locals.symbols = locals
+dotnet_naming_rule.locals.style = local
+dotnet_naming_rule.locals.severity = warning
+
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_rule.interfaces.symbols = interfaces
+dotnet_naming_rule.interfaces.style = contract
+dotnet_naming_rule.interfaces.severity = warning
+
+dotnet_naming_symbols.asynchronous.applicable_kinds = method, local_function
+dotnet_naming_symbols.asynchronous.required_modifiers = async
+dotnet_naming_rule.asynchronous.symbols = asynchronous
+dotnet_naming_rule.asynchronous.style = async_method
+dotnet_naming_rule.asynchronous.severity = warning
+
+dotnet_naming_symbols.methods.applicable_kinds = method, local_function
+dotnet_naming_rule.methods.symbols = methods
+dotnet_naming_rule.methods.style = pascal
+dotnet_naming_rule.methods.severity = warning
+
+dotnet_naming_symbols.types.applicable_kinds = class, struct, enum, delegate
+dotnet_naming_rule.types.symbols = types
+dotnet_naming_rule.types.style = pascal
+dotnet_naming_rule.types.severity = warning
+
+dotnet_naming_symbols.names.applicable_kinds = namespace, property, event
+dotnet_naming_rule.names.symbols = names
+dotnet_naming_rule.names.style = pascal
+dotnet_naming_rule.names.severity = warning
+
+[*.g.cs]
+generated_code = true
+
+[*.generated.cs]
+generated_code = true

@@ -58,3 +58,31 @@ Never run auxiliary Python polling processes on Pi while production live
 validation is active. Read the existing observer's safe output with cat/SCP;
 do not broaden the writer guard. This fixture is local-only and must be stopped
 before final cross-platform candidate verification.
+
+## Watch 장거리 탐색 검증
+
+기존 가상환경, 고정 SDK와 로컬 NuGet 캐시, 설치된 Chrome이 필요하다. `tests/browser/Watch-Diagnostic.cmd`를 실행하면 임시 빌드와 합성 DB로 C# 방을 열고, 같은 새 Chrome 프로필에서 비교용 공식 IFrame으로 이동한다. 계정 로그인 없이 창을 앞에 두고 기다린다. 공개 예제만 음소거로 실행하며 포트 39851~39853과 임시 루프백 포트 하나를 사용한다. 결과는 실행기 옆 `diagnostics/results-*/watch-diagnostic.json`에 쓴다. 생성된 결과는 저장소에 추가하지 않는다.
+
+각 이벤트는 시작 후 경과 밀리초, 분류, 숫자 순서다. `pass`는 목표에 맞는 재생 위치가 연속 3회 진행된 경우, `check`는 제한 시간 내 미확인이다. `finish` 값은 0이 완료, 1이 플레이어 또는 방 준비 지연, 2가 재생 시작 지연, 3이 측정 중 예외다. 0도 모든 시험의 성공을 뜻하지 않는다. 창을 중간에 닫으면 측정이 일부만 남을 수 있다.
+
+아래 명령은 저장소 루트에서 실행한다. 두 번째 명령은 별도 대조군으로만 Chrome에 자동화 표시를 추가한다. 기본 실행기는 이 인자를 사용하지 않는다.
+
+```powershell
+$env:RELAY_DOTNET = "$HOME\Desktop\my_project\my_money\.tools\dotnet\dotnet.exe"
+.venv\Scripts\python.exe -B tests/browser/watch_diagnostic.py --output "$env:TEMP\watch-comparison" --automation-control
+```
+
+개발용 네트워크·버퍼 표본은 기존 Playwright와 설치된 Chrome에서만 수집한다. `LAB_OUTPUT`은 새 폴더로 지정한다. 공개 영상은 `LAB_CLIP` 값 api, bunny, song 중에서만 선택한다. `LAB_VISIBLE=1`은 창이 보이는 자동화이고 일반 실행기와는 다르다. 최소 플레이어의 음소거 비교에는 `LAB_MUTED=1`, 새 연결에서 특정 지점만 확인할 때는 `LAB_FIRST=75s`, `1142s`, `25%`, `50%`, `75%`, `95%` 또는 `rapid`를 사용한다. `stage=complete`와 각 `rows[].pass`를 함께 검사한다. 요청 주소와 본문, 콘솔 원문을 저장하지 않는다.
+
+```powershell
+$env:LAB_OUTPUT = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))).FullName
+$env:LAB_CLIP = 'api'
+$env:LAB_MODE = 'source'
+node tests/browser/watch_media.cjs
+$env:LAB_MODE = 'minimal'
+node tests/browser/watch_media.cjs
+$env:LAB_MODE = 'python'
+.venv\Scripts\python.exe -B tests/browser/watch_lab.py --python --browser tests/browser/watch_media.cjs
+$env:LAB_MODE = 'relay'
+.venv\Scripts\python.exe -B tests/browser/watch_lab.py --browser tests/browser/watch_media.cjs
+```

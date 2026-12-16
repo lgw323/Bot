@@ -44,7 +44,8 @@ def git(repo: Path, *args: str, input_bytes: bytes = b'', env: dict[str, str] | 
 
 
 def included(path: str) -> bool:
-    return (not path.startswith(('deploy/runbooks/', 'deploy/tools/', 'tests/integration/source_review/'))
+    return (path != 'deploy/systemd/99-watch-relay.conf'
+            and not path.startswith(('deploy/runbooks/', 'deploy/tools/', 'tests/integration/source_review/'))
             and not path.lower().endswith(('.md', '.rst')) and path not in OPERATOR_TESTS)
 
 

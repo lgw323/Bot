@@ -25,7 +25,15 @@ from uuid import uuid4
 
 OLD = '22d53d291706d07e6e5f0d5b610b974123ee49cd'
 WHEEL = '87117c98238f8c1fb47144c40b83bdc0436bc703c17e934e1553bc4c2f03b4dd'
-WORKER_SHA256 = '02342284c0afa2448acd9eac9e1c5172970b364f7214da009de5c2b38638d0d5'
+PAIRED_WORKER = '02342284c0afa2448acd9eac9e1c5172970b364f7214da009de5c2b38638d0d5'
+WORKER_SHA256 = 'b28ca96844914a815bedda23409ed3ec561ee1e434a61ab0c782cdf6dea6dec4'
+WATCH = Path('/opt/watch-relay')
+INITIAL_PAIR = 'r-a7efc6f413b614b7-87117c98238f8c1f'
+# Pin the two operations entrypoints independently from the signed application release.
+BOT_CLI = {
+    'cli.py': 'c8fbe2e600af5a81377090095441b35ff099b87a94bf5df226fd9bf9a50e06e7',
+    'watch_deployment.py': 'd3f2f7f7ac6b8422562636fed55032da6dd39ac8f7c1950ab9b225edc869a590',
+}
 MANAGER = Path('/opt/pi-rollback/discordbot-watch/manage.py')
 ROOT = Path('/opt/discordbot')
 BASE = Path('/opt/discordbot-approved-promotions')
@@ -248,18 +256,85 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def watch_identity(*, verify_archive: bool = False, timer: bool = False) -> tuple[str, str] | None:
+    """Called under controller.lock. Never silently fall back to paired on a split host."""
+    command = prop(PAIR[1], 'ExecStart')
+    launcher = str(WATCH / 'watch_slot.py') + ' launch' in command
+    if not os.path.lexists(WATCH):
+        need(not launcher and 'launch.py watch-web' in command, 'watch_mode_mismatch')
+        return None
+    trusted(WATCH, directory=True)
+    need(launcher and not os.path.lexists(WATCH / 'pending.json'), 'watch_mode_mismatch')
+    receipt = WATCH / 'active.json'
+    trusted(receipt)
+    need(receipt.stat().st_size <= 8192, 'watch_receipt_invalid')
+    state = json.loads(receipt.read_bytes())
+    active, previous = state.get('current'), state.get('previous')
+    need(isinstance(previous, dict) and isinstance(active, str)
+         and isinstance(previous.get('release'), str)
+         and all(re.fullmatch('watch-[a-f0-9]{64}', rid) for rid in (active, previous['release']))
+         and previous['release'] != active, 'watch_python_fallback_or_invalid')
+    if verify_archive:
+        archive = WATCH / (previous['release'] + '.tar.gz')
+        trusted(archive)
+        need(digest(archive) == previous.get('sha256'), 'watch_archive_invalid')
+    binary = WATCH / active / 'WatchRelay'
+    trusted(binary)
+    pid = prop(PAIR[1], 'MainPID')
+    need(pid.isdigit() and int(pid) > 1 and prop(PAIR[1], 'ActiveState') == 'active'
+         and (timer or binary.samefile(Path('/proc') / pid / 'exe')), 'watch_process_changed')
+    return active, pid
+
+
+def require_split_cli(release: Path) -> None:
+    for name, expected in BOT_CLI.items():
+        source = release / 'app/src/discordbot/operations/adapters' / name
+        need(source.resolve(strict=True) == source and source.is_file() and source.stat().st_size <= 128 * 1024,
+             'watch_cli_changed')
+        need(hashlib.sha256(source.read_bytes().replace(b'\r\n', b'\n')).hexdigest() == expected,
+             'watch_cli_changed')
+
+
+def verify_entry(*, bootstrap: bool = False) -> None:
+    release = (ROOT / 'current').resolve(strict=True)
+    need(release.parent == ROOT / 'releases' and re.fullmatch('r-[0-9a-f]{16}-[0-9a-f]{16}', release.name),
+         'unexpected_active_directory')
+    # The original Python image is a rollback anchor only. Never authorize its timer CLI.
+    if not (bootstrap and release.name == INITIAL_PAIR):
+        require_split_cli(release)
+
+
+def verify_guards() -> None:
+    expected = str(MANAGER.with_name('promote_approved_fix.py')) + ' timer-ready'
+    for job in JOBS[1:]:
+        need(expected in prop(job + '.service', 'ExecCondition'), 'watch_timer_guard_missing')
+
+
+def timer_ready() -> None:
+    # This is only a pre-start admission check. The CLI re-checks inside operations.lock.
+    watch = watch_identity(timer=True)
+    if watch:
+        verify_entry()
+        probe(build_opener(ProxyHandler({}), NoRedirect()), 'watch-web', 9011, watch[0])
+
+
+def probe(opener, service: str, port: int, expected: str) -> None:
+    for flag in ('live', 'ready'):
+        with opener.open(f'http://127.0.0.1:{port}/health/{flag}', timeout=3) as result:
+            row = json.loads(result.read(8193))
+        need(row.get(flag) is True and row.get('release') == expected and row.get('service') == service,
+             'pair_not_ready')
+
+
 def healthy(commit: str, seconds: int = 60) -> None:
     opener = build_opener(ProxyHandler({}), NoRedirect())
+    watch = watch_identity()
     deadline = time.monotonic() + seconds
     while True:
         try:
             for unit, port in zip(PAIR, (9010, 9011)):
-                service = unit.removesuffix('.service')
-                for flag in ('live', 'ready'):
-                    with opener.open(f'http://127.0.0.1:{port}/health/{flag}', timeout=3) as result:
-                        row = json.loads(result.read(8193))
-                    need(row.get(flag) is True and row.get('release') == identity(commit)
-                         and row.get('service') == service, 'pair_not_ready')
+                expected = watch[0] if watch and unit == PAIR[1] else identity(commit)
+                probe(opener, unit.removesuffix('.service'), port, expected)
             return
         except (OSError, ValueError, RuntimeError):
             if time.monotonic() >= deadline:
@@ -268,6 +343,17 @@ def healthy(commit: str, seconds: int = 60) -> None:
 
 
 class Promotion:
+    watch: tuple[str, str] | None = None
+
+    def confirm_watch(self) -> None:
+        if self.watch:
+            need(watch_identity() == self.watch, 'watch_process_changed')
+            probe(build_opener(ProxyHandler({}), NoRedirect()), 'watch-web', 9011, self.watch[0])
+
+    @property
+    def units(self) -> tuple[str, ...]:
+        return PAIR[:1] if self.watch else PAIR
+
     def __init__(self, previous: str, commit: str, bundle: Path, sha: str, controller_fd: int):
         self.controller_fd = controller_fd
         self.old, self.new, self.bundle, self.sha = previous, commit, bundle, sha
@@ -336,6 +422,8 @@ class Promotion:
         if argument is not None:
             argv.append(argument)
         argv.extend(['--previous', self.old])
+        if self.watch:
+            argv.append('--bot-only')
         emit('worker', action=action)
         cmd(argv, timeout=1840, action=action)
 
@@ -448,8 +536,10 @@ class Promotion:
         for item in (self.receipt, self.old_bundle, self.new_bundle, self.staged_worker):
             trusted(item)
         info = json.loads(self.receipt.read_bytes())
-        need(digest(self.staged_worker) == WORKER_SHA256 and
-             info == {'previous': self.old, 'commit': self.new, 'bundle': self.sha, 'worker': WORKER_SHA256,
+        worker = digest(self.staged_worker)
+        # Previously settled paired receipts retain their original pinned worker.
+        need((worker == WORKER_SHA256 or (not self.watch and worker == PAIRED_WORKER)) and
+             info == {'previous': self.old, 'commit': self.new, 'bundle': self.sha, 'worker': worker,
                       'old_bundle': digest(self.old_bundle)} and digest(self.new_bundle) == self.sha
              and ref(self.old_bundle) == self.old and ref(self.new_bundle) == self.new, 'prepared_receipt_changed')
 
@@ -461,6 +551,12 @@ class Promotion:
             self.manage('hydrate', source, target)
         self.worker('verify', self.new)
         self.worker('verify', self.old)
+        if self.watch:
+            # On the first Bot promotion only the predecessor can be legacy.
+            # Rollback restores it with both paired timer entrypoints still inhibited.
+            if identity(self.old) != INITIAL_PAIR:
+                require_split_cli(ROOT / 'releases' / identity(self.old))
+            require_split_cli(ROOT / 'releases' / identity(self.new))
 
     def remove_empty_stage(self) -> None:
         # Only new builds opt in. Preserve receipts, source, checkpoints and
@@ -518,11 +614,11 @@ class Promotion:
 
     def stop(self, *, recovering: bool = False) -> None:
         try:
-            ctl('stop', *PAIR, timeout=150)
+            ctl('stop', *self.units, timeout=150)
         except RuntimeError:
             if not recovering:
                 raise
-        for unit in PAIR:
+        for unit in self.units:
             need(prop(unit, 'ActiveState') in (('inactive', 'failed') if recovering else ('inactive',))
                  and prop(unit, 'MainPID') == '0' and (recovering or prop(unit, 'Result') == 'success'), 'pair_stop_uncertain')
         self.worker('quiescent', self.new)
@@ -535,11 +631,15 @@ class Promotion:
         need(digest(APPROVED) == digest(desired) and ref(APPROVED) == target, 'source_switch_unconfirmed')
 
     def restart(self, target: str) -> None:
-        ctl('start', *PAIR, timeout=140)
+        ctl('start', *self.units, timeout=140)
         healthy(target)
+        self.confirm_watch()
 
     def mark(self, status: str, source: str, target: str) -> None:
-        atomic(self.intent, json.dumps({'status': status, 'source': source, 'target': target}).encode(), mode=0o600)
+        entry = {'status': status, 'source': source, 'target': target}
+        if status == 'in_progress' and self.watch:
+            entry['watch'] = self.watch[0]
+        atomic(self.intent, json.dumps(entry).encode(), mode=0o600)
 
     def resume_timers(self) -> None:
         need(current() == ref(APPROVED) and current() in (self.old, self.new), 'cannot_rearm_mixed_sources')
@@ -574,6 +674,7 @@ class Promotion:
         source, target = (self.new, self.old) if rollback else (self.old, self.new)
         previous = self.transaction()
         if previous.get('status') == 'in_progress':
+            need(previous.get('watch') == (self.watch[0] if self.watch else None), 'watch_mode_mismatch')
             need(rollback, 'previous_transaction_needs_rollback')
             self.prepared(source, target, interrupted=True)
             # rollback always lands on old. A failed promotion is not a
@@ -585,6 +686,7 @@ class Promotion:
             self.finish(source, target)
             return
         need(current() == ref(APPROVED) == source, 'release_or_approved_branch_moved')
+        self.confirm_watch()
         self.prepared(source, target)
         if not rollback:
             healthy(source, 8)
@@ -594,6 +696,7 @@ class Promotion:
         emit('pause_timers')
         self.mark('in_progress', source, target)
         restore_timers = True
+        switched = False
         try:
             ctl('disable', '--now', *TIMERS)
             self.idle()
@@ -601,13 +704,16 @@ class Promotion:
             with lock(OPLOCK):
                 self.idle()
                 need(current() == ref(APPROVED) == source, 'release_changed_before_cutover')
+                self.confirm_watch()
                 try:
-                    emit('stop_pair')
+                    emit('stop_bot' if self.watch else 'stop_pair')
                     self.stop()
                     self.checkpoint()
+                    self.confirm_watch()
                     self.worker('switch', target, source)
                     self.restart(target)
                     self.set_source(target)
+                    switched = True
                 except BaseException:
                     # Restore only code and the scheduler source. The live database remains the authority.
                     restore_timers = False
@@ -626,7 +732,12 @@ class Promotion:
         finally:
             if restore_timers:
                 self.resume_timers()
-                self.mark('settled', source, target)
+                if switched:
+                    self.mark('settled', source, target)
+                elif rollback:
+                    self.mark('settled', target, source)
+                else:
+                    self.mark('recovered', source, target)
             else:
                 emit('uncertain_timers_disabled')
         self.finish(source, target)
@@ -636,6 +747,7 @@ class Promotion:
         need(all(prop(t, 'UnitFileState') == 'enabled' and prop(t, 'ActiveState') == 'active' for t in TIMERS),
              'timer_restore_unconfirmed')
         healthy(target)
+        self.confirm_watch()
         # Outside OPLOCK and the cutover exception handler. Retain the
         # healthy target if cleanup fails and allow a settled retry.
         self.manage('finalize', source, target)
@@ -644,6 +756,13 @@ class Promotion:
 
 
 def main() -> int:
+    if sys.argv[1:] == ['verify-entry']:
+        verify_guards()
+        verify_entry(bootstrap=True)
+        return 0
+    if sys.argv[1:] == ['timer-ready']:
+        timer_ready()
+        return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('prepare', 'apply', 'rollback'))
     parser.add_argument('--bundle', required=True, type=Path)
@@ -661,6 +780,13 @@ def main() -> int:
     trusted(MANAGER)
     with lock(BASE / 'controller.lock', create=True) as fd:
         promotion = Promotion(a.previous, a.commit, a.bundle, a.sha256, fd)
+        promotion.watch = watch_identity(verify_archive=True)
+        if promotion.watch:
+            # The resident archive manager imports its own copy of this controller.
+            installed = MANAGER.with_name('promote_approved_fix.py')
+            trusted(installed)
+            need(digest(installed) == digest(Path(__file__)), 'watch_controller_mismatch')
+            verify_guards()
         trusted(promotion.worker_file)
         need(digest(promotion.worker_file) == WORKER_SHA256, 'worker_pin_changed')
         promotion.stage.mkdir(mode=0o755, exist_ok=True)
