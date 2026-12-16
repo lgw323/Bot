@@ -25,7 +25,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest tests/
 ```
 
-현재 실행 코드는 `src/discordbot/`의 V2입니다. 운영 시작에는 검토된 immutable
+Discord Bot은 `src/discordbot/`의 Python V2, Watch는 `watch-server/`의 ASP.NET Core 10으로 실행합니다. 운영 시작에는 검토된 immutable
 release, release manifest, 명시적인 설정과 scoped credentials가 필요합니다.
 [운영 가이드](docs/operations.md)와 [배포 절차](deploy/runbooks/README.md)를 따릅니다.
 폐기된 루트 V1 시작 파일과 `.env` 템플릿은 현재 실행 경로가 아닙니다.
@@ -69,7 +69,7 @@ python -m pytest tests/ -W error::RuntimeWarning -W error::pytest.PytestUnraisab
 
 ## 데이터와 백업
 
-운영 Bot과 Python Watch는 같은 승인 릴리스를 사용합니다. [Watch 독립 배포 후보](deploy/runbooks/watch-independent.md)와 [로컬 재생 진단](tests/browser/README.md)은 별도로 검증합니다. 운영 설정, 자격 증명, SQLite와 음악 상태는 릴리스 밖에 둡니다.
+Bot과 Watch는 SQLite를 공유하며 독립 릴리스를 사용합니다. Python 복귀판을 유지하는 동안 Bot 업데이트와 수동 재시작은 제한됩니다. [Watch 배포와 복귀](deploy/runbooks/watch-independent.md) 및 [로컬 재생 진단](tests/browser/README.md)을 참고하세요. 운영 설정, 자격 증명, SQLite와 음악 상태는 릴리스 밖에 둡니다.
 비공개 Bot-Data의 `db-backup`은 소스와 분리합니다. 백업 작업은 별도 실행기에서 원격 사본을 다시 받아
 격리 복원까지 검증합니다. 최신 보존 수와 중단 시 조치는 [운영 도구 절차](deploy/runbooks/approved-operators.md)를 따릅니다.
 코드 롤백은 데이터 복구와 별도입니다.
@@ -81,7 +81,8 @@ python -m pytest tests/ -W error::RuntimeWarning -W error::pytest.PytestUnraisab
 
 | 위치 | 역할 |
 | --- | --- |
-| `src/discordbot/` | 현재 V2 platform, 저장소, Engagement, Music, Watch와 composition |
+| `src/discordbot/` | V2 platform, 저장소, Engagement, Music, Discord 제어 및 Python Watch 호환 코드 |
+| `watch-server/` | 운영 Watch HTTP·WebSocket 서버와 ARM64 빌드 설정 |
 | `compatibility/v1/` | 출처와 해시가 기록된 DB·Engagement·Music 비교 참조; 운영 runtime에서 import 금지 |
 | `scripts/` | 격리된 데이터 호환성 리허설과 명시적으로 선택하는 검증 도구 |
 | `deploy/` | V2 immutable release, systemd 자산과 운영 절차 |

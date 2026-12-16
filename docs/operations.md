@@ -10,10 +10,14 @@ V1의 단일 서버 환경 변수나 과거 초대 링크는 재사용하지 않
 
 ## 현행 Bot·Watch의 배포와 장애 대응
 
+2026-12-16부터 Python Bot과 ASP.NET Core 10 Watch를 독립 운영합니다. [Watch 전환 기록과 복구](../deploy/runbooks/watch-independent.md)에서 실행 ID와 Python 복귀판, 개설 차단과 해제, 종료 후 자동 복구와 수동 확인 방법을 확인합니다. Watch 전환 시 Bot을 재시작하지 않습니다. Cloudflare Tunnel, DNS, 인증과 SQLite 스키마 5를 유지합니다.
+
+Python 복귀판이 필요한 동안에는 예약·수동 타이머가 활성이어도 Bot 갱신 및 수동 재시작이 제한됩니다. 기존 요청을 지우지 않습니다. 다음 정상 C# 설치본과 직전 C# 복구 압축본이 검증되면 분리 CLI를 포함한 Bot 단독 승격을 별도 승인받습니다. 정기 백업은 독립 실행됩니다.
+
 변경을 인수할 때는 [소스와 설치본의 시험 범위](../README.md#required-source-and-installed-test-lanes)를 구분합니다.
 원본에서만 실행하는 시험은 저장소의 설정과 보조 스크립트를 포함해 실행합니다.
 설치본의 누락 모듈 오류를 없애려고 시험 도구나 개발 설정을 운영 패키지에 추가하지 않습니다.
-Bot과 Watch가 모두 목표 릴리스에서 준비 상태가 된 후에만 성공으로 기록합니다.
+Bot과 Watch가 각각 승인한 릴리스에서 준비 상태가 된 후에만 성공으로 기록합니다.
 하나만 준비되면 정리를 중단하고 전환 기록, 이전 압축본의 지문, 두 서비스의 준비 실패 원인을 확인합니다.
 작업 시간 초과 후에는 직전 결과와 잠금 소유 상태를 확인한 뒤 재시도합니다.
 
@@ -61,6 +65,8 @@ ARM64 지속 부하, 비정상 종료 복구, 복합 장애 검증은 각각 격
 기능 개요는 루트 `README.md`를 참고합니다.
 
 ## 승인한 코드 배포
+
+> 아래 공동 배포와 음악 패널 전환 예시는 분리 이전 기록입니다. 현행 Pi에서는 두 서비스를 함께 멈추는 절차를 실행하지 않습니다. 독립 운영은 위 [현행 절차](#현행-botwatch의-배포와-장애-대응)를 따릅니다.
 
 Pi는 `/etc/discordbot/update.json`에서 지정한 승인 번들의 `refs/heads/approved`와 현재 릴리스를 비교한다. 매일 03:00–03:30 KST에 예약 업데이트가 실행되고 수동 요청은 1분마다 확인한다. 승인 버전이 같으면 서비스를 계속 실행한다. 백업은 별도 타이머로 12시간마다 실행한다.
 
@@ -123,6 +129,8 @@ Discord에서 한 번 설정한 `IS_COMPONENTS_V2` 플래그는 제거할 수 �
 4. 원래 고정 패널이었다면 새 Embed를 먼저 고정한다. 새 패널의 정상 동작과 필요한 핀 인계를 확인한 뒤, 1단계의 ID와 일치하는 V2 메시지만 정리한다. 이전 게시자를 재시작해 새 Embed의 ID와 버튼 응답이 유지되는지 확인한다. 게시·버튼 검증·핀 인계가 실패하면 V2 메시지를 보전하고 실패한 단계부터 확인한다. 이 UI 복구에 DB나 음악 스냅샷 복원은 필요하지 않다.
 
 ## 확정된 새 Production 기준
+
+> 아래는 초도 구축 당시의 조건입니다. 현행 Watch 공개 경로와 인증 구성을 변경하거나 다시 설치하는 지침으로 사용하지 않습니다.
 
 - 장비는 Raspberry Pi 5, 운영체제는 **Ubuntu Server 24.04 LTS ARM64**다.
 - 주 네트워크는 Wi-Fi가 아니라 Ethernet/LAN이다. 고정 주소·DHCP reservation과
@@ -541,6 +549,8 @@ delivery is absent. Failed notification delivery never grants access or changes
 the destination. Live delivery must be verified after an approved startup; offline tests do not establish channel visibility or send permission.
 
 ## 승인한 운영 릴리스의 자동 업데이트와 수동 요청
+
+> 아래는 공동 배포 시점의 초기 설정입니다. 현재 Pi는 두 서비스에 적용된 개별 진입 조건을 우선합니다. 예약과 수동 작업의 실행 조건 불충족은 갱신 성공으로 집계하지 않습니다.
 
 `discordbot-update.timer`는 매일 03:00~03:30 KST에 운영 서버의 승인 브랜치를 확인합니다.
 최초 승인 커밋은 `22d53d291706d07e6e5f0d5b610b974123ee49cd`입니다. 업데이트 서비스는

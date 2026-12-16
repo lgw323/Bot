@@ -1,6 +1,6 @@
 # Approved Bot and Watch operator tools
 
-This procedure covers paired operation and the reviewed split Watch candidate on the ARM64 host. It assumes schema 5, Python 3.12, the locked wheelhouse, an installed independent backup runtime and the existing approved update and manual timers. Obtain authorization for host changes, releases, rollback or data recovery separately. Do not replay initial activation scripts or replace a live unit with the generic staging template.
+This procedure covers paired operation and the independent Watch installation on the ARM64 host. It assumes schema 5, Python 3.12, the locked wheelhouse, an installed independent backup runtime and the existing approved update and manual timers. Obtain authorization for host changes, releases, rollback or data recovery separately. Do not replay initial activation scripts or replace a live unit with the generic staging template.
 
 ## Verify and stage offline
 
@@ -18,7 +18,9 @@ On Linux also run `python3 -B -m pytest scripts/tests/test_release_slots.py scri
 - The ARM64 archive is separate. The delta in `backup_rotation/preserve.patch` reproduces the verified adapter sources for tests. It does not rebuild Python, installed wheels or the rest of the runtime. Never apply it to application sources in place. The approved application worker rejects changes to deployment, recovery, storage or packaging contracts. Operator tools, scripts and runbooks remain outside the code-only bundle.
 - Keep approved bundles, host keys, credentials, configuration, deployment receipts, archives, checkpoints and logs outside this repository. The static tool manifest contains only reviewed digests.
 
-## Split Watch candidate · requires separate installation approval
+## Independent Watch operation
+
+The Pi switched to the independent Watch launcher on 2026-12-16. The Python fallback pins the active Bot. Keep scheduled and manual Bot dispatch guarded until another verified C# release and a separate Bot promotion are approved. The [Watch runbook](watch-independent.md) records the original post-stop credential failure, the protected independent reconciliation job and manual recovery conditions. Check the main process result, receipts and actual readiness before taking any recovery action.
 
 The existing nine-asset build remains available for the paired layout. For a reviewed split transition, run `python -IB deploy/tools/build_operator_assets.py --with-watch --output <new-review-directory>`. Include `--runtime` when verifying the independent backup runtime archive. The fourteen-file output adds the two service admission conditions, Watch launcher, Watch service override and transition service. The [Watch runbook](watch-independent.md) covers the Watch slot and credentials. Neither a successful build nor an existing operator receipt authorizes a live change.
 
