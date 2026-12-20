@@ -6,7 +6,7 @@ No database, environment, credential, journal or deployment receipt is opened.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import asyncio
 import json
 import os
@@ -31,6 +31,11 @@ class ServiceObservation:
     next_run: datetime | None = None
     enabled: bool | None = None
     last_trigger: datetime | None = None
+    timer_active: bool | None = None
+    overdue_since: datetime | None = None
+    # Creation times of independently evidenced copies, never timer exits or marker mtimes.
+    recoverable_copy: datetime | None = None
+    deployment_copy: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,13 +49,6 @@ class ServiceSpec:
 SERVICES = (
     ServiceSpec('bot', 'Bot', 'discord-bot.service',
                 '런타임 기본 준비 검사. 외부 API·음성 재생 전체 검사는 아님'),
-    ServiceSpec('watch', 'Watch', 'watch-web.service',
-                'Watch 런타임 기본 준비 검사. 실제 브라우저·WebSocket 이용 검사는 아님'),
-    ServiceSpec('salary', 'Salary Meter', 'salary-meter.service', 'systemd 프로세스 상태'),
-    ServiceSpec('status', '운영 상태판', 'pi-service-status.service', 'systemd 프로세스 상태'),
-    ServiceSpec('study', 'Study', 'study-static.service', 'systemd 프로세스 상태'),
-    ServiceSpec('cloudflared', 'Cloudflared', 'cloudflared.service',
-                'systemd 프로세스 상태 · 공개 경로는 별도 확인'),
     ServiceSpec('backup', '정기 Bot DB 백업', 'discordbot-backup.service',
                 '예약 타이머·작업 종료 기록. 업로드·복원 무결성 증명은 별도'),
     ServiceSpec('update', '승인 릴리스 업데이트', 'discordbot-update.service', '예약 타이머·업데이트 작업 종료 기록'),
@@ -59,7 +57,9 @@ SERVICES = (
 PRIMARY_SERVICE_KEYS = tuple(spec.key for spec in SERVICES)
 PRIMARY_CHOICES = tuple((spec.key, spec.label) for spec in SERVICES)
 LEGACY_PRIMARY_SERVICE_KEYS = ('bot', 'supper', 'forme')
-LEGACY_MENUS = (LEGACY_PRIMARY_SERVICE_KEYS, (*LEGACY_PRIMARY_SERVICE_KEYS, 'mymoney'),
+# These values prove ownership of older Discord messages only.
+LEGACY_MENUS = (('bot', 'watch', 'salary', 'status', 'study', 'cloudflared', 'backup', 'update', 'manual'),
+                LEGACY_PRIMARY_SERVICE_KEYS, (*LEGACY_PRIMARY_SERVICE_KEYS, 'mymoney'),
                 ('bot', 'watch', 'supper', 'forme', 'cloudflared', 'backup'),
                 ('bot', 'watch', 'salary', 'astral', 'study', 'cloudflared', 'backup', 'update', 'manual'))
 TIMERS = {key: f'discordbot-{key}.timer' for key in ('backup', 'update', 'manual')}
@@ -68,8 +68,33 @@ UNITS = tuple(s.unit for s in SERVICES) + tuple(TIMERS.values())
 PROPERTIES = ('Id', 'LoadState', 'ActiveState', 'SubState', 'Result', 'ExecMainStatus',
               'ExecMainExitTimestamp', 'NextElapseUSecRealtime', 'LastTriggerUSec', 'UnitFileState')
 RELEASE = re.compile(r'r-[a-f0-9]{16}-[a-f0-9]{16}\Z')
+CONDITION_SKIPPED = '조건 미충족 · 실행 안 됨'
 UNKNOWN_VERSION = '실행 버전 미제공'
 NO_JOB = '최근 작업 미확인 · 검증된 기록 미제공'
+
+
+def valid_release(key: str, version: object) -> bool:
+    return key == 'bot' and type(version) is str and RELEASE.fullmatch(version) is not None
+
+
+def backup_status(row: ServiceObservation, now: datetime | None) -> tuple[str, str, str]:
+    """Independent timer, recovery point and pre-deployment age checks."""
+    schedule = recovery = deployment = '미확인'
+    if (row.key != 'backup' or now is None or row.observed_at is None
+            or not 0 <= (now - row.observed_at).total_seconds() <= 60):
+        return schedule, recovery, deployment
+    if row.timer_active is True:
+        due = row.overdue_since or row.next_run
+        if due is not None and due < now and (row.last_trigger is None or row.last_trigger < due):
+            schedule = '예약 시각 경과 · 실행 미확인'
+        elif row.next_run is not None and row.next_run > now and row.last_trigger is not None:
+            schedule = '다음 예약 전'
+    if row.recoverable_copy is not None and row.recoverable_copy <= row.observed_at:
+        age = now - row.recoverable_copy
+        recovery = f'{int(age.total_seconds())}초 경과 · ' + ('목표 초과' if age > timedelta(hours=6) else '목표 이내')
+    if row.deployment_copy is not None and row.deployment_copy <= row.observed_at:
+        deployment = '시간 조건 충족' if now - row.deployment_copy < timedelta(hours=6) else '시간 조건 미충족'
+    return schedule, recovery, deployment
 
 
 def unknown_observations() -> tuple[ServiceObservation, ...]:
@@ -89,25 +114,36 @@ def validate_observations(value: object) -> tuple[ServiceObservation, ...]:
                 or row.health_scope != spec.health_scope
                 or row.state not in {'실행 중', '실행 중 아님', '실패', '예약 대기', '미확인'}
                 or row.health not in {'통과', '미통과', '미확인'}
-                or row.version is not None and (type(row.version) is not str or RELEASE.fullmatch(row.version) is None)):
+                or row.version is not None and not valid_release(row.key, row.version)):
             raise ValueError('invalid service observations')
-        for stamp in (row.observed_at, row.next_run, row.last_trigger):
+        for stamp in (row.observed_at, row.next_run, row.last_trigger, row.overdue_since,
+                      row.recoverable_copy, row.deployment_copy):
             if stamp is not None and (type(stamp) is not datetime or stamp.tzinfo is None
                                       or stamp.utcoffset() != timezone.utc.utcoffset(stamp)):
                 raise ValueError('invalid service observation timestamp')
         expected = ('실행 health 응답' if row.version is not None else UNKNOWN_VERSION)
         if row.key in TIMERS:
             expected = '예약 작업 · 별도 실행 버전 없음'
-        if row.version_provenance != expected or row.version is not None and row.key not in ('bot', 'watch'):
+        if row.version_provenance != expected or row.version is not None and row.key != 'bot':
             raise ValueError('invalid service version evidence')
         if row.recent_job != NO_JOB:
-            if row.key == 'manual' and row.recent_job == '처리할 요청 없음':
+            if row.key == 'manual' and row.recent_job == CONDITION_SKIPPED:
                 pass
             elif row.key not in TIMERS or type(row.recent_job) is not str or re.fullmatch(
                     r'최근 작업 (정상|실패) 종료 · \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00', row.recent_job) is None:
                 raise ValueError('invalid service job evidence')
             else:
-                datetime.fromisoformat(row.recent_job.split(' · ')[1])
+                finished = datetime.fromisoformat(row.recent_job.split(' · ')[1])
+                if row.observed_at is None or finished > row.observed_at:
+                    raise ValueError('future job evidence')
+        if row.last_trigger is not None and (row.observed_at is None or row.last_trigger > row.observed_at):
+            raise ValueError('future timer trigger')
+        for stamp in (row.overdue_since, row.recoverable_copy, row.deployment_copy):
+            if stamp is not None and (row.key != 'backup' or row.observed_at is None or stamp > row.observed_at):
+                raise ValueError('invalid backup evidence')
+        if row.timer_active is not None and (type(row.timer_active) is not bool
+                or row.key not in TIMERS or row.observed_at is None):
+            raise ValueError('invalid timer activity')
         if (row.enabled is not None and type(row.enabled) is not bool
                 or row.key not in TIMERS and (row.next_run is not None or row.last_trigger is not None or row.enabled is not None)):
             raise ValueError('invalid service schedule')
@@ -207,13 +243,12 @@ async def _health(port: int, path: str) -> tuple[int, dict[str, Any]]:
 class ReadOnlyServiceStatus:
     """A fresh bounded sample per refresh; no cache of an old healthy result."""
 
-    def __init__(self, executor: Any, *, bot_port: int = 9010, watch_port: int = 9011,
+    def __init__(self, executor: Any, *, bot_port: int = 9010,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
-        if any(type(p) is not int or not 1 <= p <= 65535 for p in (bot_port, watch_port)):
+        if type(bot_port) is not int or not 1 <= bot_port <= 65535:
             raise ValueError('invalid loopback health port')
         self.executor, self.now = executor, now
-        self.endpoints = {'bot': (bot_port, '/health/ready'),
-                          'watch': (watch_port, '/health/ready')}
+        self.endpoints = {'bot': (bot_port, '/health/ready')}
 
     async def snapshot(self) -> tuple[ServiceObservation, ...]:
         return await self._sample()
@@ -243,18 +278,19 @@ class ReadOnlyServiceStatus:
                 try:
                     status, value = await _health(*self.endpoints[spec.key])
                     sampled = True
-                    expected = 'discord-bot' if spec.key == 'bot' else 'watch-web'
+                    expected = 'discord-bot'
                     release = value.get('release')
-                    valid = (type(value.get('ready')) is bool and value.get('service') == expected
-                             and type(release) is str and RELEASE.fullmatch(release) is not None)
+                    valid = (type(status) is int and status in (200, 503)
+                             and type(value.get('ready')) is bool and type(value.get('service')) is str
+                             and value['service'] == expected and valid_release(spec.key, release))
                     if valid:
                         version, provenance = release, '실행 health 응답'
                         health = '통과' if status == 200 and value['ready'] else '미통과'
-                    elif status == 503:
+                    elif type(status) is int and status == 503:
                         health = '미통과'
                 except (OSError, ValueError, aiohttp.ClientError):
                     pass
-            enabled = last_trigger = None
+            enabled = last_trigger = timer_active = overdue_since = None
             if spec.key in TIMERS:
                 timer = rows.get(TIMERS[spec.key], {})
                 sampled = sampled or timer.get('LoadState') == 'loaded'
@@ -262,6 +298,8 @@ class ReadOnlyServiceStatus:
                 armed = timer_loaded and timer.get('ActiveState') == 'active'
                 if timer_loaded:
                     timer_state = timer.get('ActiveState')
+                    if timer_state in ('active', 'inactive', 'failed'):
+                        timer_active = armed
                     if timer_state == 'failed' or active == 'failed':
                         state = '실패'
                     elif armed:
@@ -282,15 +320,18 @@ class ReadOnlyServiceStatus:
                     elif row.get('Result') in ('exit-code', 'timeout', 'signal', 'core-dump', 'oom-kill'):
                         job = '최근 작업 실패 종료 · ' + stamp.isoformat(timespec='seconds')
                 if spec.key == 'manual' and known and row.get('Result') == 'exec-condition':
-                    job = '처리할 요청 없음'
+                    job = CONDITION_SKIPPED
                 if armed:
                     if timer.get('next_epoch_us', '').isdigit():
                         next_run = datetime.fromtimestamp(int(timer['next_epoch_us']) / 1_000_000, timezone.utc)
                     else:
                         next_run = _systemd_time(timer.get('NextElapseUSecRealtime'))
                 if next_run is not None and next_run < observed:
+                    if spec.key == 'backup':
+                        overdue_since = next_run
                     next_run = None
                 provenance = '예약 작업 · 별도 실행 버전 없음'
             result.append(ServiceObservation(spec.key, spec.label, state, health, spec.health_scope,
-                                             observed if sampled else None, version, provenance, job, next_run, enabled, last_trigger))
+                                             observed if sampled else None, version, provenance, job,
+                                             next_run, enabled, last_trigger, timer_active, overdue_since))
         return tuple(result)

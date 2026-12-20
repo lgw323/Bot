@@ -55,13 +55,11 @@ async def test_current_inventory_distinguishes_runtime_readiness_process_and_tim
     snapshot = await status.snapshot()
     assert module.validate_observations(snapshot) == snapshot
     rows = {row.key: row for row in snapshot}
-    assert tuple(rows) == ('bot', 'watch', 'salary', 'status', 'study', 'cloudflared', 'backup', 'update', 'manual')
-    assert 'pi-service-status.service' in module.UNITS and 'astral-legacy.service' not in module.UNITS
+    assert tuple(rows) == ('bot', 'backup', 'update', 'manual')
+    assert set(module.UNITS) == {'discord-bot.service', 'discordbot-backup.service', 'discordbot-backup.timer',
+        'discordbot-update.service', 'discordbot-update.timer', 'discordbot-manual.service', 'discordbot-manual.timer'}
     assert all(row.observed_at == NOW for row in snapshot)
-    assert rows['bot'].version == rows['watch'].version == RELEASE
-    for key in ('salary', 'status', 'study', 'cloudflared'):
-        assert rows[key].state == '실행 중' and rows[key].health == '미확인' and rows[key].version is None
-        assert 'systemd' in rows[key].health_scope
+    assert rows['bot'].version == RELEASE
     for key in ('backup', 'update', 'manual'):
         assert rows[key].state == '예약 대기' and rows[key].enabled is True
         assert rows[key].last_trigger == NOW.replace(hour=8, minute=0)
@@ -70,7 +68,8 @@ async def test_current_inventory_distinguishes_runtime_readiness_process_and_tim
     assert '정상 종료' in rows['backup'].recent_job and '정상 종료' in rows['update'].recent_job
     assert rows['backup'].next_run == rows['update'].next_run == NOW.replace(hour=12, minute=0)
     assert rows['manual'].next_run == NOW+timedelta(seconds=45)
-    assert rows['manual'].recent_job == '처리할 요청 없음'
+    assert rows['manual'].recent_job == '조건 미충족 · 실행 안 됨'
+    assert rows['manual'].timer_active is True
 
 
 @pytest.mark.parametrize('state,sub,expected', [('failed', 'failed', '실패'), ('inactive', 'dead', '실행 중 아님'),
@@ -78,10 +77,10 @@ async def test_current_inventory_distinguishes_runtime_readiness_process_and_tim
 @pytest.mark.asyncio
 async def test_process_state_does_not_promote_http_probe_to_process_health(provider, state, sub, expected):
     status, rows = provider
-    rows['salary-meter.service'].update(ActiveState=state, SubState=sub)
-    result = (await status.snapshot())[2]
+    rows['discord-bot.service'].update(ActiveState=state, SubState=sub)
+    result = (await status.snapshot())[0]
     assert result.state == expected
-    assert result.health == '미확인'  # Salary Meter has no readiness endpoint in this collector.
+    assert result.health == '통과'  # Readiness and process state are independent.
 
 
 @pytest.mark.parametrize('error', [PermissionError('secret'), subprocess.TimeoutExpired('secret', 2),
@@ -93,7 +92,7 @@ async def test_unit_access_failure_never_leaks_error_or_reuses_previous_state(pr
     monkeypatch.setattr(module, '_query_units', Mock(side_effect=error))
     rows = await status.snapshot()
     assert rows[0].state == '미확인' and rows[0].health == '통과'
-    assert rows[4].observed_at is None and rows[4].state == '미확인'
+    assert rows[1].observed_at is None and rows[1].state == '미확인'
     assert 'secret' not in repr(rows)
 
 
@@ -119,7 +118,7 @@ async def test_http_timeout_gives_unknown_and_uses_fixed_loopback_paths(provider
     health = AsyncMock(side_effect=TimeoutError('secret query'))
     monkeypatch.setattr(module, '_health', health)
     rows = await status.snapshot()
-    assert [c.args for c in health.call_args_list] == [(9010, '/health/ready'), (9011, '/health/ready')]
+    assert [c.args for c in health.call_args_list] == [(9010, '/health/ready')]
     assert all(r.health == '미확인' for r in rows)
     assert 'secret' not in repr(rows)
 
@@ -143,13 +142,13 @@ def test_no_user_supplied_url_or_invalid_port(port):
 
 def test_systemd_command_is_readonly_fixed_allowlist_no_auth_or_environment(monkeypatch):
     wall_us = int(NOW.timestamp())*1_000_000
-    output = 'Id=study-static.service\nLoadState=loaded\n\nId=discordbot-manual.timer\nLoadState=loaded\n'
+    output = 'Id=discord-bot.service\nLoadState=loaded\n\nId=discordbot-manual.timer\nLoadState=loaded\n'
     run = Mock(side_effect=[SimpleNamespace(returncode=0, stdout=output),
                             SimpleNamespace(returncode=0, stdout=json.dumps([
                                 {'unit': 'discordbot-manual.timer', 'next': wall_us}]))])
     monkeypatch.setattr(module.subprocess, 'run', run)
     rows = module._query_units()
-    assert rows['study-static.service']['LoadState'] == 'loaded'
+    assert rows['discord-bot.service']['LoadState'] == 'loaded'
     assert rows['discordbot-manual.timer']['next_epoch_us'] == str(wall_us)
     show, timers = run.call_args_list
     assert show.args[0] == ['/usr/bin/systemctl', 'show', *module.UNITS,
@@ -165,8 +164,8 @@ def test_systemd_command_is_readonly_fixed_allowlist_no_auth_or_environment(monk
     assert not any(p in module.PROPERTIES for p in ('Environment', 'ExecStart', 'User', 'Description'))
 
 
-@pytest.mark.parametrize('text', ['', 'Id=study-static.service\nId=study-static.service', 'Id=ssh.service\nLoadState=loaded',
-    'Id=study-static.service\nEnvironment=TOKEN=secret', 'Id=study-static.service\n\nId=study-static.service', 'x' * 16385])
+@pytest.mark.parametrize('text', ['', 'Id=discord-bot.service\nId=discord-bot.service', 'Id=ssh.service\nLoadState=loaded',
+    'Id=discord-bot.service\nEnvironment=TOKEN=secret', 'Id=discord-bot.service\n\nId=discord-bot.service', 'x' * 16385])
 def test_unexpected_or_ambiguous_systemctl_output_is_discarded(text):
     assert module._unit_rows(text) == {}
 

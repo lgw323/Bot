@@ -1,4 +1,4 @@
-"""Primary services, independent Watch evidence; synthetic Discord only."""
+"""Primary services, Bot-only evidence; synthetic Discord only."""
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -13,9 +13,9 @@ from .test_admin_panel import interaction
 from .test_unified_panel import NOW, RELEASE, observations, unified
 
 
-REMOVED = ('supper', 'forme', 'mymoney', 'astral')
-EXPECTED_KEYS = ('bot', 'watch', 'salary', 'status', 'study', 'cloudflared', 'backup', 'update', 'manual')
-WATCH_RELEASE = 'r-' + 'c' * 16 + '-' + 'd' * 16
+REMOVED = ('supper', 'forme', 'mymoney', 'astral', 'salary', 'status', 'watch', 'study', 'cloudflared')
+OLD_KEYS = ('bot', 'watch', 'salary', 'status', 'study', 'cloudflared', 'backup', 'update', 'manual')
+EXPECTED_KEYS = ('bot', 'backup', 'update', 'manual')
 WATCH_FIELD = 'Watch · Bot 구성 요소'
 
 
@@ -39,13 +39,13 @@ def options(h, keys):
 
 
 @pytest.mark.asyncio
-async def test_selector_matches_the_nine_collected_services_and_timers(unified):
+async def test_selector_matches_the_four_collected_services_and_timers(unified):
     h = unified
     assert PRIMARY_SERVICE_KEYS == EXPECTED_KEYS
     assert tuple(spec.key for spec in SERVICES) == EXPECTED_KEYS
     assert tuple(option.value for option in h.panel.view.children[0].options) == PRIMARY_SERVICE_KEYS
     assert len(h.services.snapshot.return_value) == len(EXPECTED_KEYS)
-    assert WATCH_FIELD in fields(h)
+    assert WATCH_FIELD not in fields(h)
     assert {child.custom_id: child.disabled for child in h.panel.view.children[1:]} == {
         'ops:v2:refresh': False, 'ops:v2:restart': True,
         'ops:v2:update': True, 'ops:v2:backup': True}
@@ -55,7 +55,7 @@ async def test_selector_matches_the_nine_collected_services_and_timers(unified):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('key', EXPECTED_KEYS)
-async def test_primary_selection_keeps_same_panel_and_only_bot_nests_watch(unified, key):
+async def test_primary_selection_keeps_same_panel_and_no_watch(unified, key):
     h = unified
     marker = h.panel.store.read()
     click = interaction()
@@ -64,7 +64,7 @@ async def test_primary_selection_keeps_same_panel_and_only_bot_nests_watch(unifi
     assert h.panel.selected_service == key
     assert h.panel.message_id == 444 and h.panel.store.read() == marker
     assert h.channel.send.await_count == 1
-    assert (WATCH_FIELD in fields(h)) is (key == 'bot')
+    assert WATCH_FIELD not in fields(h)
     h.messages[444].delete.assert_not_called()
     h.inbox.accept_current.assert_not_called()
 
@@ -85,7 +85,7 @@ async def test_legacy_saved_selection_normalizes_to_bot_at_every_ui_boundary(uni
             view.stop()
     else:
         await h.panel._refresh_panel()
-        assert WATCH_FIELD in fields(h)
+        assert WATCH_FIELD not in fields(h)
     assert h.panel.selected_service == 'bot'
     assert h.channel.send.await_count == 1
     h.inbox.accept_current.assert_not_called()
@@ -107,7 +107,7 @@ async def test_removed_and_unknown_forged_selections_are_rejected_without_echo(u
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('old_keys', [
+@pytest.mark.parametrize('old_keys', [OLD_KEYS,
     ('bot', 'supper', 'forme'),
     ('bot', 'supper', 'forme', 'mymoney'),
     ('bot', 'watch', 'supper', 'forme', 'cloudflared', 'backup'),
@@ -116,6 +116,7 @@ async def test_removed_and_unknown_forged_selections_are_rejected_without_echo(u
 async def test_legacy_published_panel_upgrades_same_id_nonce_and_survives_restart(unified, old_keys):
     h = unified
     marker = h.panel.store.read()
+    h.messages[444].embeds[0].title = '🛠️ 서비스 상태 제어판'
     options(h, old_keys)
     assert h.panel._own_panel(h.messages[444], generation=marker['nonce'], guild_id=71)
     await h.panel.stop()
@@ -173,57 +174,51 @@ async def test_primary_shape_does_not_relax_existing_panel_identity_proof(unifie
 
 
 @pytest.mark.asyncio
-async def test_watch_failure_is_red_without_rewriting_healthy_bot_evidence(unified):
+async def test_live_bot_metrics_and_no_foreign_evidence(unified, monkeypatch):
     h = unified
-    with_rows(h, watch=dict(state='실패', health='미통과', version=WATCH_RELEASE,
-                           observed_at=NOW-timedelta(seconds=5)))
+    h.panel.command_state = lambda: (True, False)
+    h.bot.is_ready = lambda: True
+    h.bot.latency = .042
+    monkeypatch.setattr(h.panel, '_rss', lambda: '67 MiB')
     await h.panel._refresh_panel()
-    assert '프로세스: 실행 중' in current(h).description and '검사: 통과' in current(h).description
-    assert current(h).color.value == 0xFF0000
-    watch = fields(h)[WATCH_FIELD]
-    assert '실패' in watch and '미통과' in watch
-    assert next(spec.health_scope for spec in SERVICES if spec.key == 'watch') in watch
-    assert '2026-10-31 11:59:55 UTC' in watch and f'<t:{int((NOW-timedelta(seconds=5)).timestamp())}:R>' in watch
-    assert 'cccccccc' in watch and 'dddddddd' in watch and '실행 health 응답' in watch
-    assert 'aaaaaaaa' not in watch
+    body = str(current(h).to_dict())
+    assert '67 MiB' in body and '42 ms' in body and '명령 동기화 완료' in body
+    assert 'CPU' in body and '가동' in body
+    assert not any(x in body for x in ('Watch', 'Study', 'Salary', 'Cloudflare', 'ATLAS', '월급', '호스트'))
     assert 'aaaaaaaa' in fields(h)['실행 버전 · 출처']
 
 
 @pytest.mark.asyncio
-async def test_bot_failure_is_red_without_rewriting_healthy_watch_evidence(unified):
+async def test_bot_failure_is_red_and_separate_from_connectivity(unified):
     h = unified
-    with_rows(h, bot=dict(state='실패', health='미통과'), watch=dict(version=WATCH_RELEASE))
+    with_rows(h, bot=dict(state='실패', health='미통과'))
     await h.panel._refresh_panel()
     assert '프로세스: 실패' in current(h).description and '검사: 미통과' in current(h).description
     assert current(h).color.value == 0xFF0000
-    watch = fields(h)[WATCH_FIELD]
-    assert '프로세스: 실행 중' in watch and '검사: 통과' in watch
-    assert 'cccccccc' in watch
+    assert WATCH_FIELD not in fields(h)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('kind', ('unknown', 'stale', 'future', 'missing_time'))
-async def test_watch_unknown_or_noncurrent_evidence_is_explicit_and_gray(unified, kind):
+async def test_bot_unknown_or_noncurrent_evidence_is_explicit_and_gray(unified, kind):
     h = unified
     change = {'health': '미확인', 'version': None, 'version_provenance': '실행 버전 미제공'}
     if kind == 'stale':
-        change = {'observed_at': NOW-timedelta(seconds=61), 'version': WATCH_RELEASE}
+        change = {'observed_at': NOW-timedelta(seconds=61)}
     elif kind == 'future':
-        change = {'observed_at': NOW+timedelta(seconds=1), 'version': WATCH_RELEASE}
+        change = {'observed_at': NOW+timedelta(seconds=1)}
     elif kind == 'missing_time':
         change.update(state='미확인', observed_at=None)
-    with_rows(h, watch=change)
+    with_rows(h, bot=change)
     await h.panel._refresh_panel()
-    assert '프로세스: 실행 중' in current(h).description and '검사: 통과' in current(h).description
     assert current(h).color.value == 0x95A5A6
-    watch = fields(h)[WATCH_FIELD]
-    assert '미확인' in watch
+    assert '미확인' in current(h).description
     if kind == 'stale':
-        assert '오래된 관측' in watch and '이전 관측' in watch
+        assert '오래된 관측' in str(fields(h)) and '이전 관측' in current(h).description
     elif kind == 'future':
-        assert '미래 관측 시각' in watch and '이전 관측' in watch
+        assert '미래 관측 시각' in str(fields(h)) and '이전 관측' in current(h).description
     elif kind == 'missing_time':
-        assert '미제공' in watch
+        assert '미제공' in str(fields(h))
 
 
 @pytest.mark.asyncio
@@ -233,11 +228,11 @@ async def test_provider_failure_does_not_leave_previous_healthy_bot_or_watch(uni
     if failure == 'exception':
         h.services.snapshot.side_effect = RuntimeError('PRIVATE secret=synthetic')
     else:
-        with_rows(h, watch=dict(health_scope='PRIVATE secret=synthetic'))
+        with_rows(h, bot=dict(health_scope='PRIVATE secret=synthetic'))
     await h.panel._refresh_panel()
     assert '상태 수집 실패' in current(h).description
     assert current(h).color.value == 0x95A5A6
-    assert '미확인' in fields(h)[WATCH_FIELD]
+    assert WATCH_FIELD not in fields(h)
     assert 'PRIVATE' not in str(current(h).to_dict())
     h.inbox.accept_current.assert_not_called()
 
@@ -248,7 +243,7 @@ async def test_primary_select_checks_authority_before_provider_or_message_edit(u
     h = unified
     count = h.services.snapshot.await_count
     click = interaction(user=user, channel=channel, message=message)
-    click.data = {'values': ['status']}
+    click.data = {'values': ['backup']}
     await h.panel.view.children[0].callback(click)
     assert h.panel.selected_service == 'bot' and h.services.snapshot.await_count == count
     h.messages[444].edit.assert_not_called()
@@ -277,7 +272,7 @@ async def test_changed_generation_denies_old_primary_callback_without_new_messag
     h = unified
     h.panel.store.rotate(h.panel.store.read())  # Temporary local store only; no send.
     click = interaction()
-    click.data = {'values': ['salary']}
+    click.data = {'values': ['manual']}
     await h.panel.view.children[0].callback(click)
     assert h.panel.selected_service == 'bot' and h.panel.message_id is None
     assert h.channel.send.await_count == 1

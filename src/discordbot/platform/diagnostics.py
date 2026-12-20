@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
-from types import TracebackType
+from types import CodeType, FunctionType, TracebackType
 from collections.abc import Mapping
 
 from discordbot.platform.diagnostic_locations import PUBLIC_FRAME_PATHS
@@ -34,6 +34,49 @@ def safe_frame_location(value: object) -> str | None:
     return value if match and match[1] in PUBLIC_FRAME_PATHS else None
 
 
+# Explicit, reviewed Music symbols. A matching string alone is insufficient.
+_MUSIC_SYMBOLS = {
+    'discordbot/music/application/actor.py': {
+        'MusicActor._work.run', 'MusicActor._start.start', 'MusicActor._pump',
+        'MusicActor._dispatch', 'MusicActor._result', 'MusicActor._failed'},
+    'discordbot/music/adapters/processes.py': {'ProcessPool.run', 'ProcessPool.run.drain'},
+    'discordbot/music/adapters/cache.py': {'DiskCache.acquire', 'DiskCache.acquire.publish'},
+    'discordbot/music/adapters/providers.py': {
+        'YtDlpProvider.lookup', 'CachedMediaLibrary.acquire', 'CachedMediaLibrary.acquire.produce',
+        'CachedMediaLibrary._capture', 'CachedMediaLibrary._capture.consume', 'CachedMediaLibrary._direct'},
+    'discordbot/music/adapters/audio.py': {
+        'DiscordAudio.start', 'DiscordAudio._start', 'DiscordAudio._start.decode'},
+}
+
+
+def verified_symbol(location: str, symbol: object, actual: CodeType | None = None) -> str | None:
+    """Bind a public name to the loaded method or its nested code, without reading source."""
+    if type(symbol) is not str or not safe_frame_location(location):
+        return None
+    path, _, line = location.partition(':')
+    if symbol not in _MUSIC_SYMBOLS.get(path, ()):
+        return None
+    module = sys.modules.get(path[:-3].replace('/', '.'))
+    if module is None:
+        return None
+    owner, method, *nested = symbol.split('.')
+    cls = vars(module).get(owner)
+    func = vars(cls).get(method) if isinstance(cls, type) else None
+    if type(func) is not FunctionType or func.__globals__ is not vars(module):
+        return None
+    code = func.__code__
+    for name in nested:
+        matches = [c for c in code.co_consts if type(c) is CodeType and c.co_name == name]
+        if len(matches) != 1:
+            return None
+        code = matches[0]
+    if (actual is not None and code is not actual or code.co_filename != vars(module).get('__file__')
+            or code.co_qualname.replace('.<locals>.', '.') != symbol
+            or not any(number == int(line) for _, _, number in code.co_lines())):
+        return None
+    return symbol
+
+
 def safe_exception_fields(fields: Mapping[str, object]) -> dict[str, object]:
     """Revalidate evidence on receipt as well as when exceptions are captured."""
     safe: dict[str, object] = {}
@@ -54,6 +97,14 @@ def safe_exception_fields(fields: Mapping[str, object]) -> dict[str, object]:
     if type(value) in (tuple, list) and 1 <= len(value) <= MAX_FRAMES and all(
             safe_frame_location(item) is not None for item in value):
         safe['stack_frames'] = tuple(value)
+        symbols = fields.get('stack_symbols')
+        if type(symbols) in (tuple, list) and len(symbols) == len(value):
+            safe['stack_symbols'] = tuple(verified_symbol(loc, sym) for loc, sym in zip(value, symbols))
+        groups = fields.get('frame_causes')
+        if (type(groups) in (tuple, list) and len(groups) == len(value)
+                and all(type(g) is int and 0 <= g < len(chain) for g in groups)
+                and list(groups) == sorted(groups)):
+            safe['frame_causes'] = tuple(groups)
     if fields.get('trace_limited') is True:
         safe['trace_limited'] = True
     value = fields.get('correlation_id')
@@ -106,7 +157,7 @@ def exception_fields(error: BaseException) -> dict[str, object]:
     fields: dict[str, object] = {'exception_type': _exception_name(error)}
     chain: list[str] = []
     links: list[str] = []
-    frames: list[str] = []
+    frames: list[tuple[str, str | None, int]] = []
     seen: set[int] = set()
     current: BaseException | None = error
     limited = False
@@ -126,7 +177,9 @@ def exception_fields(error: BaseException) -> dict[str, object]:
             while tb is not None and scanned < 64:
                 location = _frame_location(tb)
                 if location is not None:
-                    frames.append(location)
+                    code = tb.tb_frame.f_code
+                    symbol = verified_symbol(location, code.co_qualname.replace('.<locals>.', '.'), code)
+                    frames.append((location, symbol, len(chain) - 1))
                 else:
                     limited = True
                 scanned += 1
@@ -147,11 +200,22 @@ def exception_fields(error: BaseException) -> dict[str, object]:
     limited = limited or current is not None or len(frames) > MAX_FRAMES
     if len(chain) > 1:
         fields['cause_type' if links[0] == 'cause' else 'context_type'] = chain[1]
-    if len(chain) > 2:
+    if len(chain) > 2 or len(chain) == 2 and frames:
         fields['exception_chain'] = tuple(chain)
         fields['chain_relations'] = tuple(links[:len(chain)-1])
     if frames:
-        fields['stack_frames'] = tuple(frames[-MAX_FRAMES:])
+        # Keep the handler and each exception's innermost public frame first.
+        keep = {0, *{group: i for i, (_, _, group) in enumerate(frames)}.values()}
+        for i in reversed(range(len(frames))):
+            if len(keep) >= MAX_FRAMES:
+                break
+            keep.add(i)
+        locations, symbols, groups = zip(*(frames[i] for i in sorted(keep)))
+        fields['stack_frames'] = locations
+        if any(symbols):
+            fields['stack_symbols'] = symbols
+        if len(chain) > 1:
+            fields['frame_causes'] = groups
     if limited:
         fields['trace_limited'] = True
     return fields

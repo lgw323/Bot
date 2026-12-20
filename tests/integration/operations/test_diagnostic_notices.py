@@ -190,6 +190,11 @@ async def test_feature_failure_identity_survives_actual_telemetry_send(
                      fields={**fields, 'content': 'PRIVATE_PAYLOAD', 'token': 'PRIVATE_SECRET'})
         TelemetryDrain(SimpleNamespace(telemetry_buffer=buffer)).flush()
         await owner.deliver_one()
+        if event in {'watch.maintenance', 'watch.shutdown', 'watch.metadata'}:
+            channel.send.assert_not_called()
+            evidence = next(notice(r) for r in caplog.records if r.name == log.name and r.fields.get('event') == event)
+            assert f'Code: {code}' in evidence.description and 'PRIVATE_' not in evidence.description
+            return
         assert channel.send.await_count == 1
         actual = channel.send.call_args.kwargs
         content = actual['embed'].description
@@ -251,3 +256,57 @@ def test_watch_failure_dedup_ignores_identity_but_separates_error_codes():
         assert len(owner.queue) == 3
     finally:
         owner.handler.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["db", "gateway"])
+async def test_recovery_edits_the_delivered_incident_once(kind):
+    owner, tick, channel = fixture()
+    def db(event, result):
+        return notice(record(logging.INFO, "discordbot.events",
+            fields={"incident_id": "a"*32, "event": "database.probe_"+event, "result":result}))
+    if kind == "db":
+        owner.enqueue(db("failed", "failed"))
+    else:
+        owner.announced = True
+        await owner.disconnected()
+        tick[0] = 60
+        owner._check_recovery_delay()
+    await owner.deliver_one()
+    channel.send.assert_awaited_once()
+    tick[0] += 6
+    if kind == "db":
+        owner.enqueue(db("recovered", "success"))
+    else:
+        await owner.resumed()
+    await owner.deliver_one()
+    channel.send.assert_awaited_once()
+    edit = channel.send.return_value.edit
+    edit.assert_awaited_once()
+    assert "회복" in edit.await_args.kwargs["embed"].title
+    await owner.stop()
+
+
+@pytest.mark.asyncio
+async def test_unmatched_db_recovery_cannot_issue_new_alert():
+    owner, _, channel = fixture()
+    owner.enqueue(notice(record(logging.INFO, "discordbot.events",
+        fields={"incident_id":"b"*32, "event":"database.probe_recovered", "result":"success"})))
+    await owner.deliver_one()
+    channel.send.assert_not_called()
+    await owner.stop()
+
+
+@pytest.mark.asyncio
+async def test_bot_watch_close_impact_is_visible_without_server_telemetry():
+    owner, _, channel = fixture()
+    for fields in (
+        {"event":"database.probe_failed","service":"watch-web","result":"failed"},
+        {"event":"watch.metadata","result":"unavailable"},
+        {"event":"watch.close","result":"failed","error_code":"deadline_exceeded"}):
+        owner.handler.emit(record(logging.WARNING, "discordbot.events", fields=fields))
+    assert len(owner.queue) == 1
+    await owner.deliver_one()
+    embed = channel.send.await_args.kwargs["embed"]
+    assert "종료" in embed.title and "deadline_exceeded" in embed.description and "watch.close" in embed.description
+    await owner.stop()

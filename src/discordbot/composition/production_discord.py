@@ -66,7 +66,8 @@ class DiscordFeatures:
                 state=s.state, inbox=inbox, status=status, clock=self.clock,
                 supervisor=r.supervisor, executor=r.executor,
                 services=ReadOnlyServiceStatus(r.executor, bot_port=s.discord_health_port,
-                    watch_port=s.watch_health_port, now=self.clock.now))
+                    now=self.clock.now), command_state=lambda: (self.deferred.started, self.deferred.failed))
+            self.logs.authorize_detail = lambda user: type(user) is int and user == s.master
             self.logs.on_delivered = self.operations.notice_delivered
             self.logs.panel_link_provider = self.operations.verified_link
         self.gateway = Gateway(self.bot, s.secrets.discord_token)

@@ -39,7 +39,7 @@ async def test_short_interval_recovery_card_has_no_zero_or_duplicate_time_and_ca
     clock[0]=10.2;await owner.ready();await owner.resumed()
     assert len(owner.queue)==1 and owner.reconnects==1
     item=owner.queue[0]
-    assert '전체 서비스 준비 상태는 별도 확인' in item.description
+    assert 'Bot 준비 상태는 별도 확인' in item.description
     assert '초' not in item.description and '원인' not in item.description
     fields=dict(item.card.fields)
     assert fields['관측된 연결 이벤트 간격']=='1초 미만'

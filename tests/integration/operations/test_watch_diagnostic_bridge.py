@@ -56,9 +56,9 @@ async def test_signed_status_relays_failure_and_recovery_without_discord_in_web(
             assert relay.pending
             await h.controller.refresh()  # signed request/response and schema validation
             await owner.deliver_one()
-            content = channel.send.call_args.kwargs['embed'].description
-            assert 'Event: watch.maintenance' in content and 'Code: database_unavailable' in content
-            assert 'Module: discordbot.watch.web' in content and 'PRIVATE_SECRET' not in content
+            channel.send.assert_not_called()
+            evidence = next(r.fields for r in caplog.records if r.name == log.name and r.msg == 'watch.maintenance')
+            assert evidence['error_code'] == 'database_unavailable' and 'PRIVATE_SECRET' not in repr(evidence)
             assert not relay.pending
             await h.controller.refresh()
             assert not owner.queue
@@ -69,10 +69,8 @@ async def test_signed_status_relays_failure_and_recovery_without_discord_in_web(
             now[0] = 5
             await h.controller.refresh()
             await owner.deliver_one()
-            assert 'Recovery: recovered' in channel.send.call_args.kwargs['embed'].description
-            (tmp_path/'actual-payloads.json').write_text(json.dumps([
-                {'content': c.kwargs['embed'].description, 'allowed_mentions': c.kwargs['allowed_mentions'].to_dict()}
-                for c in channel.send.call_args_list], ensure_ascii=False), encoding='utf-8')
+            channel.send.assert_not_called()
+            assert any(r.name == log.name and r.msg == 'database.probe_recovered' for r in caplog.records)
         finally:
             h.writer.heartbeat = heartbeat
             log.removeHandler(owner.handler)
@@ -137,7 +135,8 @@ async def test_bad_optional_diagnostics_do_not_break_health_or_send(tmp_path, ca
             receive_watch_diagnostics([{'event':'watch.maintenance','result':'failed',
                 'error_code':'database_unavailable', 'stage':'``` PRIVATE_SECRET', 'url':'PRIVATE_SECRET'}])
             await owner.deliver_one()
-            assert channel.send.await_count == 1 and 'PRIVATE_SECRET' not in channel.send.call_args.kwargs['embed'].description
+            channel.send.assert_not_called()
+            assert 'PRIVATE_SECRET' not in caplog.text
         finally:
             log.removeHandler(owner.handler)
             await owner.stop()
