@@ -167,4 +167,10 @@ def create_engagement_bot() -> commands.Bot:
     intents.message_content = True
     intents.members = True
     intents.voice_states = True
-    return commands.Bot(command_prefix=commands.when_mentioned, intents=intents, enable_debug_events=True)
+    class MentionHelp(commands.MinimalHelpCommand):
+        async def send_bot_help(self, mapping):
+            from discordbot.engagement.adapters.discord_ui import help_embed
+            await self.get_destination().send(embed=help_embed(), allowed_mentions=discord.AllowedMentions.none())
+
+    return commands.Bot(command_prefix=commands.when_mentioned, intents=intents,
+                        help_command=MentionHelp(), enable_debug_events=True)

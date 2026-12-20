@@ -36,11 +36,16 @@ class EngagementConfig:
     receipt_days: int = 7
     voice_capacity: int = 10_000
     request_seconds: float = 5.0
+    music_channels: tuple[tuple[int, int], ...] = field(default=(), repr=False)
 
     def __post_init__(self) -> None:
         from discordbot.platform.errors import ConfigurationError
         if (type(self.master_user_id) is not int or self.master_user_id <= 0
                 or any(type(value) is not int for value in (self.receipt_capacity, self.receipt_days, self.voice_capacity))
+                or type(self.music_channels) is not tuple
+                or any(type(pair) is not tuple or len(pair) != 2
+                       or any(type(x) is not int or x <= 0 for x in pair) for pair in self.music_channels)
+                or len(dict(self.music_channels)) != len(self.music_channels)
                 or type(self.birthday_channels) is not tuple
                 or any(type(pair) is not tuple or len(pair) != 2 for pair in self.birthday_channels)
                 or type(self.request_seconds) not in (int, float)

@@ -43,7 +43,7 @@ class DiscordFeatures:
     async def start(self):
         s, r = self.settings, self.runtime
         await validate_candidate(s.database)
-        engagement = EngagementResource(self.bot, self.database, EngagementConfig(s.master, s.main_channels), self.clock,
+        engagement = EngagementResource(self.bot, self.database, EngagementConfig(s.master, s.main_channels, music_channels=s.music_channels), self.clock,
             TaskSupervisor(capacity=2, history_capacity=8, clock=self.clock), Uuid4Generator().new_id())
         watch = DiscordWatchResource(self.bot, s.public_origin, f"http://127.0.0.1:{s.control_port}",
             s.secrets.control_key, s.admin_channel, s.master, self.clock, r.telemetry)

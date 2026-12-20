@@ -16,6 +16,28 @@ from discordbot.platform.errors import AppError, ConflictError, ExternalTemporar
 logger = logging.getLogger(__name__)
 
 
+def help_embed() -> "discord.Embed":
+    import discord
+    card = discord.Embed(title="봇 이용 안내", color=0xF58232)
+    card.add_field(name="음악 전용 채널 · /재생", inline=False, value=(
+        "검색 결과는 나만 보고, 선택한 곡은 함께 듣습니다. 음성 채널에 먼저 참여하세요.\n"
+        "YouTube 링크 하나만 보내면 자동 신청됩니다. 설명·첨부·여러 링크는 공유로 남습니다.\n"
+        "공동 조작은 봇과 같은 음성 채널의 멤버 또는 지정 관리자만 가능합니다."))
+    card.add_field(name="커뮤니티", inline=False, value=(
+        "`/내정보` 나만 보기\n`/랭킹` · `/생일목록` 기본 공개, 나만 보기 선택 가능"))
+    card.add_field(name="함께 시청 · /시청", value="초대는 채널에 공개됩니다. 링크를 가진 사람도 재생을 조작할 수 있습니다.", inline=False)
+    card.add_field(name="지정 관리자 전용", value="`/생일등록` · `/생일삭제` 결과는 개인 응답입니다. 등록된 생일은 목록과 축하 공지에 표시됩니다.", inline=False)
+    return card
+
+
+def member_name(member) -> str:
+    import discord
+    name = getattr(member, "display_name", None)
+    if not isinstance(name, str) or not name.strip():
+        return "알 수 없는 멤버"
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(name))
+
+
 def profile_embed(user: "discord.Member", progress: Progress) -> "discord.Embed":
     import discord
 
@@ -23,13 +45,13 @@ def profile_embed(user: "discord.Member", progress: Progress) -> "discord.Embed"
     total = required_xp(progress.level) - previous
     current = progress.total - previous
     ratio = current / total
-    filled = int(ratio * 10)
-    bar = "🟩" * filled + "⬜" * (10 - filled)
-    embed = discord.Embed(title=f"👤 {user.display_name}님의 정보", color=0x3498DB)
-    embed.add_field(name="현재 레벨", value=f"**Lv.{progress.level}**", inline=True)
+    filled = int(ratio * 8)
+    bar = "■" * filled + "□" * (8 - filled)
+    embed = discord.Embed(title=f"{member_name(user)}님의 정보", color=0xF58232,
+        description=f"**레벨 {progress.level}** · 다음 레벨까지 **{total-current:,} XP**\n`{bar}`  {ratio*100:.1f}%")
+    embed.add_field(name="현재 레벨 진행도", value=f"{current:,} / {total:,} XP", inline=True)
     embed.add_field(name="총 누적 경험치", value=f"**{progress.total:,} XP**", inline=True)
-    embed.add_field(name="경험치 상세", value=f"💬 텍스트: {progress.text:,} XP\n🎙️ 음성: {progress.voice:,} XP", inline=False)
-    embed.add_field(name="다음 레벨까지 (진행도)", value=f"{bar} **{ratio*100:.1f}%**\n`[ {current:,} / {total:,} XP ]` (달성까지 **{total-current:,} XP** 남음)", inline=False)
+    embed.add_field(name="경험치 상세", value=f"채팅 {progress.text:,} XP · 음성 {progress.voice:,} XP", inline=False)
     embed.add_field(name="음성 채널 누적 체류", value=f"**{int(progress.seconds // 3600)}시간 {int(progress.seconds % 3600 // 60)}분**", inline=False)
     embed.set_thumbnail(url=user.display_avatar.url)
     return embed
@@ -39,7 +61,7 @@ def chunks(lines: list[str], maximum: int = 3500) -> list[str]:
     pages: list[str] = []
     current = ""
     for line in lines:
-        if len(current) + len(line) + 1 > maximum:
+        if len((current + line).encode("utf-16-le")) // 2 + 1 > maximum:
             pages.append(current)
             current = ""
         current += ("\n" if current else "") + line
@@ -76,7 +98,8 @@ def EngagementCog(service: EngagementService) -> "commands.Cog":
         async def on_message(self, message: discord.Message) -> None:
             try:
                 await self.service.message(message.guild.id if message.guild else None, message.author.id,
-                    str(message.id), message.content, message.created_at, bot=message.author.bot)
+                    str(message.id), message.content, message.created_at, bot=message.author.bot,
+                    channel_id=message.channel.id)
             except AppError as exc:
                 logger.warning("engagement message failed: %s", exc.code.value)
 
@@ -105,11 +128,10 @@ def EngagementCog(service: EngagementService) -> "commands.Cog":
             lines = []
             for index, row in enumerate(rows):
                 member = interaction.guild.get_member(row.user_id)
-                name = member.display_name if member else f"알 수 없는 유저 ({row.user_id})"
+                name = member_name(member)
                 progress = Progress(row.xp, row.total_vc_seconds)
-                medal = ("🥇", "🥈", "🥉")[index] if index < 3 else "🏅"
-                lines.append(f"{medal} **{index+1}위** | {name} - **Lv.{progress.level}** ({progress.total:,} XP)\n\n")
-            embed = discord.Embed(title=f"🏆 {interaction.guild.name} 랭킹 TOP 10", color=0xF1C40F,
+                lines.append(f"**{index+1}위**  {name} · 레벨 {progress.level} ({progress.total:,} XP)\n")
+            embed = discord.Embed(title=f"{interaction.guild.name} · 경험치 상위 10명", color=0xF58232,
                 description="".join(lines) if lines else "이 서버에 경험치가 기록된 유저가 없습니다.")
             await interaction.followup.send(embed=embed)
 
@@ -127,7 +149,7 @@ def EngagementCog(service: EngagementService) -> "commands.Cog":
             except AppError as exc:
                 await error_response(interaction, exc)
                 return
-            await interaction.followup.send(f"✅ {user.display_name} 님의 생일을 {month}월 {day}일로 등록했습니다.", ephemeral=True)
+            await interaction.followup.send(f"{discord.utils.escape_mentions(user.display_name)}님의 생일을 {month}월 {day}일로 등록했습니다. 생일 목록과 공개 축하에 표시됩니다.", ephemeral=True)
 
         @app_commands.command(name="생일삭제", description="[어드민 전용] 멤버의 생일 정보를 삭제합니다.")
         @app_commands.describe(user="생일을 삭제할 멤버")
@@ -140,7 +162,7 @@ def EngagementCog(service: EngagementService) -> "commands.Cog":
             except AppError as exc:
                 await error_response(interaction, exc)
                 return
-            content = f"✅ {user.display_name} 님의 생일 정보를 삭제했습니다." if deleted else f"❌ {user.display_name} 님의 등록된 생일 정보가 없습니다."
+            content = f"{discord.utils.escape_mentions(user.display_name)}님의 생일 정보가 더 이상 등록되어 있지 않습니다." if deleted else f"{discord.utils.escape_mentions(user.display_name)}님의 등록된 생일 정보가 없습니다."
             await interaction.followup.send(content, ephemeral=True)
 
         @app_commands.command(name="생일목록", description="서버에 등록된 생일 목록을 확인합니다.")
@@ -164,10 +186,10 @@ def EngagementCog(service: EngagementService) -> "commands.Cog":
                 lines = []
                 for row in page:
                     member = interaction.guild.get_member(row.user_id)
-                    name = member.display_name if member else f"알 수 없는 유저({row.user_id})"
+                    name = member_name(member)
                     lines.append(f"• **{name}**: {row.birth_month}월 {row.birth_day}일")
                 for description in chunks(lines):
-                    embed = discord.Embed(title="🎂 서버 생일 목록 🎂", description=description, color=0xFFB6C1)
+                    embed = discord.Embed(title="서버 생일 목록", description=description, color=0xF58232)
                     send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
                     await send(embed=embed, ephemeral=ephemeral)
                 if len(page) < 100:
@@ -193,6 +215,6 @@ class DiscordBirthdayDelivery:
         if not isinstance(channel, discord.TextChannel) or channel.guild.id != guild_id:
             raise ConflictError("birthday channel is unavailable or belongs to another guild")
         for mentions in chunks([f"<@{user}>" for user in users], maximum=3000):
-            embed = discord.Embed(title="🎉 오늘은 생일입니다! 🎉", color=0xFFB6C1,
-                description=f"@everyone 오늘은 {mentions.replace(chr(10), ', ')} 님의 생일입니다!\n모두 축하해주세요! 🎂🎁")
+            embed = discord.Embed(title="오늘의 생일", color=0xF58232,
+                description=f"@everyone 오늘은 {mentions.replace(chr(10), ', ')} 님의 생일입니다!\n함께 축하해 주세요!")
             await channel.send(embed=embed)

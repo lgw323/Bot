@@ -56,11 +56,11 @@ async def test_profile_private_master_other_stealth_self_missing_and_dm(service)
     await cog.profile.callback(cog, request, member())
     request.response.defer.assert_awaited_once_with(ephemeral=True)
     embed = request.followup.send.call_args.kwargs["embed"]
-    assert embed.title == "👤 테스터님의 정보"
+    assert embed.title == "테스터님의 정보"
     assert {f.name: f.value for f in embed.fields}["총 누적 경험치"] == "**12 XP**"
     admin = interaction(42)
     await cog.profile.callback(cog, admin, member())
-    assert admin.followup.send.call_args.kwargs["embed"].title == "👤 친구님의 정보"
+    assert admin.followup.send.call_args.kwargs["embed"].title == "친구님의 정보"
     missing = interaction(12)
     await cog.profile.callback(cog, missing, None)
     assert missing.followup.send.call_args.kwargs["embed"].fields[1].value == "**0 XP**"
@@ -100,7 +100,7 @@ async def test_birthday_denial_invalid_success_delete_and_empty_visibility(servi
     invalid.response.send_message.assert_awaited_once_with("올바른 날짜를 입력해주세요.", ephemeral=True)
     good = interaction(42)
     await cog.register_birthday.callback(cog, good, target, 2, 29)
-    good.followup.send.assert_awaited_once_with("✅ 친구 님의 생일을 2월 29일로 등록했습니다.", ephemeral=True)
+    good.followup.send.assert_awaited_once_with("친구님의 생일을 2월 29일로 등록했습니다. 생일 목록과 공개 축하에 표시됩니다.", ephemeral=True)
     listed = interaction()
     listed.guild.get_member.return_value = target
     await cog.list_birthdays.callback(cog, listed, False)
@@ -108,13 +108,13 @@ async def test_birthday_denial_invalid_success_delete_and_empty_visibility(servi
     assert "2월 29일" in listed.response.send_message.call_args.kwargs["embed"].description
     deleted = interaction(42)
     await cog.delete_birthday.callback(cog, deleted, target)
-    deleted.followup.send.assert_awaited_once_with("✅ 친구 님의 생일 정보를 삭제했습니다.", ephemeral=True)
+    deleted.followup.send.assert_awaited_once_with("친구님의 생일 정보가 더 이상 등록되어 있지 않습니다.", ephemeral=True)
     empty = interaction()
     await cog.list_birthdays.callback(cog, empty, False)
     empty.response.send_message.assert_awaited_once_with("현재 등록된 생일 정보가 없습니다.", ephemeral=True)
     missing = interaction(42)
     await cog.delete_birthday.callback(cog, missing, member(999))
-    missing.followup.send.assert_awaited_once_with("❌ 친구 님의 등록된 생일 정보가 없습니다.", ephemeral=True)
+    missing.followup.send.assert_awaited_once_with("친구님의 등록된 생일 정보가 없습니다.", ephemeral=True)
 
 
 @pytest.mark.asyncio
@@ -160,7 +160,7 @@ async def test_delivery_never_crosses_guild_channel(service):
     channel.send.assert_not_awaited()
     channel.guild.id = 100
     await delivery.send(100, 1001, (10,))
-    assert channel.send.call_args.kwargs["embed"].description == "@everyone 오늘은 <@10> 님의 생일입니다!\n모두 축하해주세요! 🎂🎁"
+    assert channel.send.call_args.kwargs["embed"].description == "@everyone 오늘은 <@10> 님의 생일입니다!\n함께 축하해 주세요!"
 
 
 @pytest.mark.asyncio
@@ -254,3 +254,38 @@ async def test_phase3_database_requires_explicit_copy_expansion_before_feature_s
     assert not feature.supervisor.snapshot().active
     assert path.read_bytes() == before
     await runtime.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("private", [False, True])
+async def test_unknown_member_never_displays_numeric_id(service, private):
+    await service.repository.add_progress(100, 123456789, 100, 0, service.request())
+    cog = EngagementCog(service)
+    request = interaction()
+    request.guild.get_member.return_value = None
+    await cog.leaderboard.callback(cog, request, private)
+    request.response.defer.assert_awaited_once_with(ephemeral=private)
+    embed = request.followup.send.await_args.kwargs["embed"]
+    assert "알 수 없는 멤버" in embed.description and "123456789" not in embed.description
+    assert "1위" in embed.description and len(embed) < 6000
+
+
+@pytest.mark.asyncio
+async def test_mention_help_explains_actual_seven_commands_and_visibility(service):
+    from discordbot.engagement.adapters.discord_runtime import create_engagement_bot
+    from discordbot.music.adapters.runtime import build_music_cog
+    from discordbot.watch.adapters.discord_io import build_watch_cog
+    bot = create_engagement_bot()
+    destination = SimpleNamespace(send=AsyncMock())
+    try:
+        bot.help_command.context = SimpleNamespace(channel=destination)
+        await bot.help_command.send_bot_help({})
+        card = destination.send.await_args.kwargs["embed"]
+        commands = [c.name for cog in (EngagementCog(service), build_music_cog(None),
+            build_watch_cog(bot, None, "https://watch.example.test")) for c in cog.get_app_commands()]
+        text = str(card.to_dict())
+        assert len(commands) == 7 and all("/"+name in text for name in commands)
+        assert all(x in text for x in ("공개", "같은 음성 채널", "지정 관리자", "링크 하나"))
+        assert len(card) < 6000 and len(card.fields) <= 25
+    finally:
+        await bot.close()
