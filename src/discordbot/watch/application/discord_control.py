@@ -100,7 +100,7 @@ class DiscordWatch:
             sid = created["session_id"]
             admin = await self.messages.create(sid, interaction.guild, interaction.user)
             await self.control.call("bind", {"session_id": sid, "channel": admin[0], "message": admin[1], "admin": True})
-            channel, message = await interaction.invite(created["capability"])
+            channel, message = await interaction.invite(created["capability"], expires=created["expires"])
             await self.control.call("bind", {"session_id": sid, "channel": channel, "message": message, "admin": False})
             self.health.update("loopback", HealthStatus.OK)
         except BaseException as error:
