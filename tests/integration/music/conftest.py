@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest_asyncio
 
@@ -43,6 +43,8 @@ async def rig():
     clock, sleep = FakeClock(), Sleep()
     supervisor = TaskSupervisor(capacity=128, history_capacity=512, clock=clock)
     audio, library, provider, repository = AsyncMock(), AsyncMock(), AsyncMock(), AsyncMock()
+    audio.voice_idle = Mock(return_value=True)
+    audio.announcing = Mock(return_value=False)
     library.acquire.side_effect = lambda track: Media("synthetic", track.item_id)
     library.speech.return_value = Media("synthetic-tts", "tts")
     provider.lookup.return_value = (song(),)

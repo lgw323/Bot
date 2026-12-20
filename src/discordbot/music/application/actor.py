@@ -56,6 +56,7 @@ class MusicActor:
         self._current: Track | None = None
         self._session: str | None = None
         self._attempt: str | None = None
+        self._trace: dict[str, Any] = {}  # Never use a restored session ID (may contain a guild ID).
         self._media: Media | None = None
         self._status = "idle"
         self._generation = self._revision = self._failures = 0
@@ -69,9 +70,10 @@ class MusicActor:
         self._preferences: deque[Track] = deque(maxlen=20)
         self._recommended_id: str | None = None
         self._pending_recommendation: Track | None = None
-        self._requests: deque[tuple[str, str, int, bool, asyncio.Future]] = deque()
+        self._requests: deque[tuple[str, str, int, bool, Callable[[], int] | None, asyncio.Future]] = deque()
         self._receipts: deque[str] = deque(maxlen=128)
         self._tts: deque[str] = deque()
+        self._music_ready = asyncio.Event()
         self._resume_paused = False
         self._restore_identity: str | None = None
         self.changed = changed
@@ -165,13 +167,26 @@ class MusicActor:
             self._retired.add(job[1])
             job[1].add_done_callback(self._retired.discard)
 
+    def _progress(self, phase: str, **extra: Any) -> None:
+        if self._trace:
+            logger.info('music.playback_progress', extra={'fields': dict(self._trace, playback_phase=phase, **extra)})
+            if phase in {'cancelled', 'skipped', 'exhausted', 'ended'}:
+                self._trace = {}
+
     def _work(self, name: str, operation: Callable[[], Awaitable[Any]], seconds: float) -> None:
         self._cancel(name)
         token = uuid4().hex
+        fields = {'stage': name, 'work_id': token}
+        if name == 'prepare':
+            fields.update(cycle_id=self._trace.get('cycle_id', token), attempt_number=self._failures + 1)
+        elif self._trace and (name == 'retry' or name == 'start' and self._status == 'starting'):
+            fields.update(cycle_id=self._trace['cycle_id'], attempt_number=self._trace['attempt_number'])
+        if name == 'start':
+            fields['audio_attempt'] = self._attempt
+        announcement = name == 'tts' or name == 'start' and self._status == 'tts_starting'
 
         async def run() -> None:
             value, error, error_code = None, None, None
-            fields = {'stage':name, 'work_id':token}
             state_before = self._status
             logger.info('music.work_started', extra={'fields':fields})
             try:
@@ -182,13 +197,20 @@ class MusicActor:
             except Exception as exc:
                 error = type(exc).__name__
                 error_code = exc.code.value if isinstance(exc, AppError) else 'internal'
-                logger.warning('music.work_failed', extra={'fields':dict(fields,
-                    error_code=exc.code.value if isinstance(exc, AppError) else 'internal',
-                    state_before=state_before, state_after=self._status, voice_connected=self._connected,
-                    **exception_fields(exc),
-                    **safe_failure_fields(exc.context if isinstance(exc, AppError) else {}))})
+                job = self._jobs.get(name)
+                if announcement and not self._smoke_enabled():
+                    logger.info("music.announcement_failed", extra={"fields":dict(fields, error_code=error_code)})
+                elif job and job[0] == token:
+                    logger.warning('music.work_failed', extra={'fields':dict(fields,
+                        error_code=error_code, state_before=state_before, state_after=self._status,
+                        voice_connected=self._connected, **exception_fields(exc),
+                        **safe_failure_fields(exc.context if isinstance(exc, AppError) else {}))})
+                else:
+                    logger.info('music.work_discarded', extra={'fields':fields})
             else:
-                logger.info('music.work_succeeded', extra={'fields':fields})
+                job = self._jobs.get(name)
+                event = 'music.work_succeeded' if job and job[0] == token else 'music.work_discarded'
+                logger.info(event, extra={'fields':fields})
             try:
                 future = self.post("result", name=name, token=token, value=value, error=error, error_code=error_code)
                 try:
@@ -203,8 +225,16 @@ class MusicActor:
                 await self.library.release(value)
 
         self._jobs[name] = (token, self.supervisor.start(self._spec(name, token, seconds + 10), run))
+        if 'cycle_id' in fields:
+            self._trace = fields
+            if name == 'prepare' and self._failures:
+                self._progress('retrying')
 
     async def _stop_audio(self, *, corrupt: bool = False) -> None:
+        self._music_ready.clear()
+        if self._current and not self._status.startswith("tts"):
+            self._cancel("tts")
+            self._tts.clear()
         self._offset = self.projection().elapsed
         self._started_at, self._attempt = None, None
         self._cancel("prepare")
@@ -230,6 +260,7 @@ class MusicActor:
         except CapacityError:
             self._status = "idle"
             self._error = "preparation_capacity_exhausted"
+            self._progress('capacity')
 
     async def _recommend(self, seed: Track, recent: tuple[Track, ...],
                          preferences: tuple[Track, ...]) -> Track | None:
@@ -251,12 +282,13 @@ class MusicActor:
     def _play_recommendation(self) -> None:
         # Wait for direct link requests, but not for searches awaiting a user's selection.
         track = self._pending_recommendation
-        if track is not None and not any(enqueue for _, _, _, enqueue, _ in self._requests):
+        if track is not None and not any(enqueue for _, _, _, enqueue, _, _ in self._requests):
             self._recommended_id = track.item_id
             self._enqueue((track,))
             logger.info("music.autoplay_enqueued")
 
     def _advance(self, previous: Track | None = None, *, skipped: bool = False) -> None:
+        self._progress('skipped' if skipped else 'ended')
         if self._current and (not self._history or self._history[-1].item_id != self._current.item_id):
             self._history.append(self._current)
             if previous and not skipped and previous.item_id != self._recommended_id:
@@ -283,6 +315,7 @@ class MusicActor:
         await self._stop_audio(corrupt=True)
         self._failures += 1
         if self._failures >= 3:
+            self._progress('exhausted')
             self._error = "playback_failed_three_times"
             self._advance()
         else:
@@ -290,6 +323,7 @@ class MusicActor:
             self._retry_at = self.clock.monotonic() + delay
             self._status = "retry"
             self._work("retry", lambda: self.sleeper.sleep(delay), delay + 5)
+            self._progress('scheduled', retry_delay_seconds=delay)
 
     def _smoke_enabled(self) -> bool:
         return (self.fail_fast() if callable(self.fail_fast) else self.fail_fast) or self._full_sweep_enabled()
@@ -299,6 +333,7 @@ class MusicActor:
 
     async def _stop_for_smoke(self, *, hard: bool = False) -> None:
         """Latch admission before yielding; retain the newest queue for preservation."""
+        self._progress('cancelled')
         soft = self._full_sweep_enabled() and not hard
         self.smoke_failed = not soft
         self._accepting = soft
@@ -314,8 +349,6 @@ class MusicActor:
         if attempt != self._attempt or any(c.operation == "ended" and c.payload.get("attempt") == attempt for c in self._mailbox):
             return
         try:
-            logger.info('music.playback_ended', extra={'fields':{'stage':'playback_callback',
-                'work_id':attempt, 'result':'failed' if failed else 'completed'}})
             self.post("ended", attempt=attempt, failed=failed)
         except (ShutdownError, CapacityError):
             # Internal events have 16 reserved slots; repeated callbacks for an
@@ -325,14 +358,14 @@ class MusicActor:
     def _start(self, media: Media, *, tts: bool = False) -> None:
         self._media, self._attempt = media, uuid4().hex
         attempt, session, track = self._attempt, self._session, self._current
-        offset, volume = (0, 2.) if tts else (self._offset, self._volume)
+        offset, volume = (0, 2. if self._volume else 0.) if tts else (self._offset, self._volume)
         self._status = "tts_starting" if tts else "starting"
 
         async def start() -> None:
             await self.audio.start(media, attempt, offset, volume, self._notify)
             # Queue the durable start fact before any further cancellable await.
             # Accounting remains valid even if skip invalidates this attempt.
-            future = self.post("started", attempt=attempt, session=session, track=track, tts=tts)
+            future = self.post("started", attempt=attempt, session=session, track=track, tts=tts, volume=volume)
             await asyncio.shield(future)
 
         self._work("start", start, 10)
@@ -349,7 +382,7 @@ class MusicActor:
         self._play_recommendation()
         if not self._requests or "lookup" in self._jobs:
             return
-        _, query, requester, _, _ = self._requests[0]
+        _, query, requester, _, _, _ = self._requests[0]
         limit = 50 if "list=" in query else 3
         target = query if query.startswith(("http://", "https://", "ytsearch")) else "ytsearch3:" + query
         try:
@@ -379,6 +412,9 @@ class MusicActor:
         if self.smoke_failed and op not in {'close', 'inspect'}:
             if op == 'result': return False
             raise ShutdownError('Music smoke stopped after first failure')
+        # Evaluate Discord authority in the serialized mailbox, not when a view opens.
+        if guard := p.get("guard"):
+            guard()
         if op == "inspect":
             return self.projection()
         if op == "enqueue":
@@ -401,7 +437,7 @@ class MusicActor:
                 raise ValidationError("invalid music query")
             future = asyncio.get_running_loop().create_future()
             future.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
-            self._requests.append((receipt, query, p["requester_id"], p.get("enqueue", True), future))
+            self._requests.append((receipt, query, p["requester_id"], p.get("enqueue", True), p.get("target"), future))
             self._next_request()
             return future
         if op == "connect":
@@ -424,17 +460,29 @@ class MusicActor:
                                                    p["track"].title, DatabaseRequest.within(3))
             if p["attempt"] == self._attempt:
                 self._status = "tts" if p["tts"] else "playing"
+                if not p["tts"]:
+                    self._progress('started')
+                volume = (2. if self._volume else 0.) if p["tts"] else self._volume
+                if p.get('volume', volume) != volume:
+                    await self.audio.set_volume(volume)
                 self._started_at = None if p["tts"] else self.clock.monotonic()
                 if not p["tts"] and self._resume_paused:
                     await self.audio.pause()
                     self._status, self._started_at, self._resume_paused = "paused", None, False
+                if not p["tts"]:
+                    self._music_ready.set()
         elif op == "ended":
             if p["attempt"] != self._attempt:
                 return False
+            tts = self._status.startswith("tts")
+            if tts:
+                logger.info('music.announcement_ended', extra={'fields':dict(work_id=p['attempt'], failed=p['failed'])})
+            else:
+                logger.info('music.playback_ended', extra={'fields':dict(self._trace, stage='playback_callback',
+                    work_id=p['attempt'], result='failed' if p['failed'] else 'completed')})
             if self._smoke_enabled() and p['failed']:
                 await self._stop_for_smoke()
                 return True
-            tts = self._status.startswith("tts")
             previous = self._current
             await self._stop_audio(corrupt=p["failed"])
             if tts:
@@ -456,6 +504,7 @@ class MusicActor:
             keep_in_loop = self._loop == LoopMode.QUEUE and self._status in {"playing", "paused"}
             self._cancel("autoplay")
             self._cancel("tts")
+            self._cancel("join-tts")
             self._tts.clear()
             await self._stop_audio()
             self._resume_paused = False
@@ -489,11 +538,15 @@ class MusicActor:
             value = volume_value(p["value"])
             await self.repository.set_volume(self.guild_id, value, DatabaseRequest.within(3))
             self._volume = value
+            if self._status in {"playing", "paused"}:
+                await self.audio.set_volume(value)
+            elif self._status == "tts":
+                await self.audio.set_volume(2. if value else 0.)
         elif op == "edit":
             action = p["action"]
+            if (action in {"clear", "shuffle"} or "guard" in p) and p["revision"] != self._revision:
+                raise ConflictError("stale queue confirmation", safe_message="대기열이 바뀌었습니다. 다시 열어 주세요.")
             if action in {"clear", "shuffle"}:
-                if p["revision"] != self._revision:
-                    raise ConflictError("stale queue confirmation")
                 if action == "clear":
                     self._queue.clear()
                 else:
@@ -512,9 +565,11 @@ class MusicActor:
             # TTS/reconnect preparation may already hold the music pause intent.
             self._resume_paused = self._resume_paused or self._status == "paused"
             await self._stop_audio()
+            self._progress('disconnected')
             self._connected, self._status = False, "disconnected"
             self._generation += 1
             self._cancel("tts")
+            self._cancel("join-tts")
             self._cancel("autoplay")
             self._tts.clear()
             if self._current or self._queue:
@@ -532,7 +587,9 @@ class MusicActor:
         elif op == "tts":
             if not p.get("enabled", True) or not self._connected:
                 return False
-            if len(self._tts) >= self.bounds.tts_queue:
+            # A prefetched successor counts against the waiting-room limit.
+            waiting = len(self._tts) + int("tts" in self._jobs and self.audio.announcing())
+            if waiting >= self.bounds.tts_queue:
                 raise CapacityError("TTS queue full")
             text = p["text"]
             if not isinstance(text, str) or not 0 < len(text) <= 200:
@@ -586,14 +643,27 @@ class MusicActor:
     def _start_tts_generation(self) -> None:
         if self._tts and "tts" not in self._jobs and not self._status.startswith("tts"):
             text = self._tts.popleft()
-            self._work("tts", lambda: self.library.speech(text), 20)
+            async def announcement() -> Media | None:
+                media = await self.library.speech(text)
+                if self._current is None or self._validation_failed:
+                    return media  # Idle announcements retain their standalone audio slot.
+                try:
+                    # Preparation and retry never wait for speech. Only this worker waits.
+                    await self._music_ready.wait()
+                    if self._attempt and not asyncio.current_task().cancelling():
+                        await self.audio.announce(media, self._attempt)
+                finally:
+                    await self.library.release(media)
+                return None
+
+            self._work("tts", announcement, 20)
 
     def _announcement_pending(self) -> bool:
-        return self._status.startswith("tts") or "tts" in self._jobs
+        return self._status.startswith("tts")
 
     def _continue_after_announcement(self) -> None:
         self._start_tts_generation()
-        if self._announcement_pending() or self._status != "idle":
+        if self._announcement_pending() or "tts" in self._jobs or self._status != "idle":
             return
         if self._current:
             self._prepare()
@@ -605,7 +675,7 @@ class MusicActor:
             await self._stop_for_smoke(hard=error_code in {'data_integrity', 'database_unavailable'})
             return True
         if name == "lookup":
-            receipt, _, _, enqueue, future = self._requests.popleft()
+            receipt, _, _, enqueue, target, future = self._requests.popleft()
             if future.cancelled():
                 self._next_request()
                 return True
@@ -618,6 +688,12 @@ class MusicActor:
                 tracks = tuple(value[:50])
                 if tracks:
                     if enqueue:
+                        if target is not None:
+                            channel = target()
+                            if not self._connected or self._voice_channel != channel:
+                                await self._dispatch("connect", {"channel_id": channel})
+                            if future.cancelled() or target() != channel:
+                                raise ConflictError("requester moved", safe_message="음성 채널이 바뀌었습니다. 다시 신청해 주세요.")
                         self._enqueue(tracks)
                     self._receipts.append(receipt)
                 if not future.done():
@@ -626,8 +702,14 @@ class MusicActor:
                 if not future.done():
                     future.set_exception(exc)
             self._next_request()
+        elif name == "tts" and self._current and not self._validation_failed:
+            self._start_tts_generation()
+            # If enqueue won the race with an idle worker's result, release its
+            # unused lease instead of interrupting the newly admitted song.
+            return value is None
         elif error:
-            self._error = "music_" + name + "_failed"
+            if name != "tts" and not (name == "start" and self._status.startswith("tts")):
+                self._error = "music_" + name + "_failed"
             if name in {"prepare", "start"}:
                 if self._status.startswith("tts"):
                     await self._stop_audio()
@@ -638,10 +720,10 @@ class MusicActor:
             elif name == "tts":
                 self._continue_after_announcement()
         elif name == "prepare":
+            self._progress('prepared')
             self._start(value)
         elif name == "retry":
             self._retry_at = None
-            # A pending announcement can defer preparation until its own result.
             self._status = "idle"
             self._prepare()
         elif name == "autoplay":
@@ -654,12 +736,11 @@ class MusicActor:
         elif name in {"empty", "reconnect"}:
             await self._leave()
         elif name == "tts":
-            self._resume_paused = self._resume_paused or self._status == "paused"
-            await self._stop_audio()
             self._start(value, tts=True)
         return True
 
     async def _leave(self) -> None:
+        self._progress('cancelled')
         self._generation += 1
         for name in tuple(self._jobs):
             self._cancel(name)

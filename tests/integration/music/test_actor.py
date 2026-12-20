@@ -143,12 +143,20 @@ async def test_autoplay_success_and_history_filter(rig):
 async def test_cf05_tts_completion_and_skip_never_resurrect_track(rig):
     actor = rig[0]()
     first = await playing(actor)
+    blocker = asyncio.Event()
+    async def announce(*args):
+        await blocker.wait()
+    rig[3].announce.side_effect = announce
     await actor.ask("tts", text="친구님이 입장하셨습니다.")
-    await settle(lambda: actor.projection().status == "tts")
-    tts = actor.projection().attempt
+    # The real music attempt remains the only end callback during speech.
+    await settle(lambda: rig[3].announce.await_count == 1)
+    assert actor.projection().attempt == first.attempt
+    tts = actor._jobs['tts'][0]
     await asyncio.gather(actor.ask("skip", session_id=first.session_id),
                          actor.ask("ended", attempt=first.attempt, failed=False),
-                         actor.ask("ended", attempt=tts, failed=False))
+                         actor.ask("result", name="tts", token=tts, value=None, error=None))
+    blocker.set()
+    assert not await actor.ask("ended", attempt=tts, failed=False)
     await settle(lambda: actor.projection().status == "playing")
     assert actor.projection().current.item_id == "2"
     assert len(rig[6].record_start.await_args_list) == 2
@@ -158,10 +166,11 @@ async def test_tts_resume_keeps_logical_session(rig):
     actor = rig[0]()
     first = await playing(actor)
     await actor.ask("tts", text="입장")
-    await settle(lambda: actor.projection().status == "tts")
-    await actor.ask("ended", attempt=actor.projection().attempt, failed=False)
-    await settle(lambda: actor.projection().status == "playing")
+    await settle(lambda: rig[3].announce.await_count == 1 and "tts" not in actor._jobs)
+    assert actor.projection().status == "playing"
+    assert actor.projection().attempt == first.attempt
     assert actor.projection().session_id == first.session_id
+    assert rig[6].record_start.await_count == 1
 
 
 async def test_empty_timer_cancel_on_join_and_reconnect_expiry(rig):
