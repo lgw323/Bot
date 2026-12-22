@@ -159,7 +159,25 @@ internal sealed class Database : IDisposable
         }
         const string C_Ddl = "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY name";
         const string C_Ledger = "SELECT version,identity,checksum,state FROM v2_migrations ORDER BY version";
-        static string GetSql(SqliteDataReader _r) => _r.GetString(0).ReplaceLineEndings("\n");
+        static string GetSql(SqliteDataReader _r)
+        {
+            string sql = _r.GetString(0).ReplaceLineEndings("\n");
+            if (!sql.StartsWith("CREATE TABLE ", StringComparison.Ordinal)) { return sql; }
+
+            // SQLite quotes renamed tables. V1 has no string literals or quoted defaults.
+            sql = sql.Replace("CREATE TABLE \"favorites\"", "CREATE TABLE favorites", StringComparison.Ordinal)
+                .Replace("CREATE TABLE \"users\"", "CREATE TABLE users", StringComparison.Ordinal);
+            if (sql.IndexOfAny(['\'', '"', '`', '[', ']']) >= 0) { return sql; }
+            if (sql.Contains("--", StringComparison.Ordinal))
+            {
+                sql = string.Join('\n', sql.Split('\n').Select(_line => _line.Split("--", 2)[0]));
+            }
+            string[] tokens = sql.Replace("(", " ( ").Replace(")", " ) ").Replace(",", " , ")
+                .Split([' ', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            return tokens.Length > 3 && tokens[2] is "users" or "favorites" or "music_settings" or
+                "music_play_counts" or "watch_sessions" or "watch_playlists"
+                ? string.Join(' ', tokens) : sql;
+        }
         static (long, string, string, string) GetEntry(SqliteDataReader _r) =>
             (_r.GetInt64(0), _r.GetString(1), _r.GetString(2), _r.GetString(3));
         if (_db.GetValue("PRAGMA integrity_check") is not "ok" || _db.GetValue("PRAGMA user_version") is not 0L ||

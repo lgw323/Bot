@@ -57,6 +57,28 @@ public sealed class FavoriteOrderTests
     }
 
     [Fact]
+    public void LegacyLayoutKeepsItsConstraints()
+    {
+        using var f = new Fixture();
+        using var connection = f.Open();
+        var db = new Session(connection);
+        db.Execute("""
+            DROP TABLE favorites;
+            CREATE TABLE "favorites" (
+                user_id INTEGER, -- V1 user
+                url TEXT,
+                title TEXT,
+                PRIMARY KEY(user_id, url)
+            );
+            """);
+        using var legacy = Database.OpenExisting(f.FileName);
+        db.Execute("ALTER TABLE favorites RENAME TO old_favorites; ALTER TABLE old_favorites RENAME TO favorites;");
+        using var renamed = Database.OpenExisting(f.FileName);
+        db.Execute("DROP TABLE favorites; CREATE TABLE favorites (user_id INTEGER, url TEXT, title TEXT, PRIMARY KEY(url,user_id));");
+        Assert.Throws<InvalidDataException>(() => Database.OpenExisting(f.FileName));
+    }
+
+    [Fact]
     public async Task ExistingRequiresValidatedWalAsync()
     {
         using var f = new Fixture();

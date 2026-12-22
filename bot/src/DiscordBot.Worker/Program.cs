@@ -100,10 +100,15 @@ internal static class Program
         {
             return await Lab.LifecycleAsync(_args[0] == "--tree-lab");
         }
-        if (_args is ["--production"])
+        if (_args is ["--production"] or ["--check-production-db"])
         {
             try
             {
+                if (_args[0] == "--check-production-db")
+                {
+                    using var check = Database.OpenExisting(ProductionSite.C_Database);
+                    return 0;
+                }
                 var site = ProductionSite.Load();
                 using var lease = new FileStream(Path.Combine(site.PanelRoot.FullName, "csharp.lock"),
                     FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -112,9 +117,11 @@ internal static class Program
                 await production.RunAsync();
                 return Environment.ExitCode;
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                Console.Error.WriteLine("운영 설정·권한 또는 실행 실패");
+                var frame = new System.Diagnostics.StackTrace(error, true).GetFrames()
+                    .FirstOrDefault(_f => _f.GetMethod()?.DeclaringType?.Assembly == typeof(Program).Assembly);
+                Console.Error.WriteLine($"운영 설정·권한 또는 실행 실패 {error.GetType().Name} {frame?.GetMethod()?.Name}:{frame?.GetFileLineNumber()}");
                 return 1;
             }
         }
