@@ -59,6 +59,8 @@ internal sealed class CodexState
     public bool FeedNext { get; set; }
     public DateTimeOffset? ForecastAt { get; set; }
     public DateTimeOffset? FeedAt { get; set; }
+    public CodexActivity Activity { get; init; } = new();
+    public CodexPanelId? Panel { get; set; }
     public List<CodexCase> Cases { get; init; } = [];
 
     private CodexCase? Find(CodexEvent _item)
@@ -109,6 +111,7 @@ internal sealed class CodexState
                 if ((active && (item.Deadline != null || newSinceStart && recent)) ||
                     (newSinceStart && recent && item.Kind is not (CodexKind.Watch or CodexKind.Closed)))
                 {
+                    Activity.Record(item, _now, true);
                     entry.Queue(CodexAction.Notify);
                     entry.Schedule(_now);
                 }
@@ -143,7 +146,11 @@ internal sealed class CodexState
                 entry.Current = item with { Observed = old.Observed };
             }
             bool changed = old.Kind != item.Kind || old.Deadline != item.Deadline;
-            if (changed) { entry.Schedule(_now); }
+            if (changed)
+            {
+                entry.Schedule(_now);
+                Activity.Record(entry.Current, _now, false);
+            }
             if (item.Kind == CodexKind.Closed || item.Kind == CodexKind.Watch && !active)
             {
                 entry.Pending = null;
@@ -185,6 +192,7 @@ internal sealed class CodexState
             if (!present || item.Deadline <= _now)
             {
                 entry.Current = item with { Kind = CodexKind.Closed, Deadline = null };
+                Activity.Record(entry.Current, _now, false);
                 entry.NextHours = 0;
                 entry.Pending = null;
                 if (entry.Message != null) { entry.Queue(CodexAction.Edit); }

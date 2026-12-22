@@ -23,13 +23,17 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         var file = new FileInfo(PathName);
         string destination = $"{_route.Guild}/{_route.Channel}/{_route.Owner}";
         if (file.LinkTarget != null) { throw new InvalidDataException(); }
-        if (!file.Exists) { return new() { Version = 1, Destination = destination }; }
+        if (!file.Exists)
+        {
+            if (File.Exists(PathName + ".part")) { throw new InvalidDataException(); }
+            return new() { Version = 1, Destination = destination };
+        }
         if (file.Length > 4194304 || !OperatingSystem.IsWindows() && file.UnixFileMode != C_Private)
         {
             throw new InvalidDataException();
         }
         var state = JsonSerializer.Deserialize<CodexState>(File.ReadAllBytes(file.FullName), S_Json);
-        if (state is not { Version: 1 } || state.Destination != destination || state.Cases.Count > 512 ||
+        if (state is not { Version: 1 } || state.Destination != destination || !state.Activity.Valid || state.Panel is { Valid: false } || state.Cases.Count > 512 ||
             state.Cases.Any(_case => _case == null || _case.Keys.Count is < 1 or > 16 ||
                 !_case.Keys.Contains(_case.Current.Id) || !Enum.IsDefined(_case.Current.Kind) ||
                 _case.History.Count > 16 || _case.NextHours is not (0 or 1 or 6) ||
@@ -45,6 +49,7 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
 
     private void Save(CodexState _state)
     {
+        StorageError = true;
         string temp = PathName + ".part";
         if (new FileInfo(temp).LinkTarget != null) { throw new InvalidDataException(); }
         File.Delete(temp); // Interrupted write. The exclusive state lock is held.
@@ -53,13 +58,23 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         using (var stream = new FileStream(temp, options))
         {
             JsonSerializer.Serialize(stream, _state, S_Json);
-            if (stream.Length > 4194304) { throw new InvalidDataException(); }
+            if (stream.Length > 4194304)
+            {
+                // 기존 발송 영수증과 예약이 통계보다 우선한다.
+                _state.Activity.Posts.Clear();
+                _state.Activity.Changes.Clear();
+                _state.Activity.Partial = _clock.GetUtcNow();
+                stream.SetLength(0);
+                JsonSerializer.Serialize(stream, _state, S_Json);
+                if (stream.Length > 4194304) { throw new InvalidDataException(); }
+            }
             stream.Flush(true);
         }
         File.Move(temp, PathName, true);
+        StorageError = false;
     }
 
-    internal async Task TickAsync(CancellationToken _token)
+    private FileStream Acquire()
     {
         if (!_route.Allows(_route.Guild, _route.Channel, _route.Owner, false, true))
         {
@@ -75,11 +90,64 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         }
         string lockPath = PathName + ".lock";
         if (root.LinkTarget != null || new FileInfo(lockPath).LinkTarget != null) { throw new InvalidDataException(); }
-        using var gate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    internal CodexState Snapshot()
+    {
+        using var gate = Acquire();
+        return Load();
+    }
+
+    internal void SavePanel(CodexPanelId? _expected, CodexPanelId _next)
+    {
+        using var gate = Acquire();
         var state = Load();
+        if (state.Panel != _expected || !_next.Valid) { throw new InvalidDataException(); }
+        state.Panel = _next;
+        Save(state);
+    }
+
+    internal bool StorageError { get; private set; }
+    private CodexFault M_Stage;
+    private bool M_Editing;
+
+    internal async Task TickAsync(CancellationToken _token)
+    {
+        StorageError = true;
+        using var gate = Acquire();
+        var state = Load();
+        StorageError = false;
         var now = _clock.GetUtcNow();
         NotBefore = state.NextPoll;
         if (now < NotBefore) { return; }
+        state.Activity.Begin(state.FeedNext, now);
+        M_Stage = CodexFault.Http;
+        M_Editing = false;
+        try { await PollAsync(state, now, _token); }
+        catch (Exception error) when (!_token.IsCancellationRequested && !StorageError)
+        {
+            // 판정 도중 예외가 난 객체의 일부 변경은 기록하지 않는다.
+            var saved = Load();
+            now = _clock.GetUtcNow();
+            var fault = M_Stage == CodexFault.Http && error is OperationCanceledException or TimeoutException
+                ? CodexFault.Timeout : M_Stage;
+            saved.Activity.Fail(fault, now);
+            if (M_Stage == CodexFault.Delivery)
+            {
+                saved.Activity.DeliveryFailure = now;
+                saved.Activity.DeliveryBlocked = true;
+                saved.Activity.EditFailed = M_Editing;
+            }
+            Save(saved);
+            throw;
+        }
+    }
+
+    private async Task PollAsync(CodexState _state, DateTimeOffset _now, CancellationToken _token)
+    {
+        var state = _state;
+        var now = _now;
         state.Started ??= now;
         bool feed = state.FeedNext;
         NotBefore = state.NextPoll = now.AddSeconds(62);
@@ -91,13 +159,16 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         now = _clock.GetUtcNow();
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
+            M_Stage = CodexFault.Limited;
             var retry = response.Headers.RetryAfter;
             var after = retry?.Date ?? now.Add(retry?.Delta ?? TimeSpan.FromMinutes(5));
             if (after > state.NextPoll) { NotBefore = state.NextPoll = after; }
             Save(state);
         }
         response.EnsureSuccessStatusCode();
+        M_Stage = CodexFault.Format;
         var snapshot = CodexSource.Read(response, await response.Content.ReadAsByteArrayAsync(_token), feed, now);
+        M_Stage = CodexFault.Delivery;
         // A POST may have reached Discord even if its response never reached this process.
         foreach (var entry in state.Cases.Where(_case => _case.Pending?.Attempted == true))
         {
@@ -105,8 +176,12 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
             entry.Finish(now, await _channel.FindAsync(entry.Pending!.Receipt, _token));
             Save(state);
             if (entry.Message == null) { throw new InvalidDataException("delivery uncertain"); }
+            state.Activity.DeliveryBlocked = false;
         }
+        M_Stage = CodexFault.Judgment;
         state.Apply(snapshot, now);
+        state.Activity.Complete(snapshot, now);
+        M_Stage = CodexFault.Delivery;
         Save(state);
         foreach (var entry in state.Cases.Where(_case => _case.Pending != null &&
             !(_case.Current.Kind == CodexKind.Watch && _case.MissingSince != null) &&
@@ -121,17 +196,19 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
                 Save(state);
                 continue;
             }
+            bool edit = M_Editing = job.Action == CodexAction.Edit;
             await _channel.ValidateAsync(_token);
-            bool edit = job.Action == CodexAction.Edit;
             if (!edit && await _channel.FindAsync(job.Receipt, _token) is { } found)
             {
+                state.Activity.DeliveryBlocked = false;
                 entry.Finish(now, found);
                 Save(state);
                 continue;
             }
             now = _clock.GetUtcNow();
             if (entry.Current.Kind == CodexKind.Watch && entry.Current.Deadline <= now) { continue; }
-            var message = CodexMessage.Build(entry, job, _route.Owner, now);
+            string? jump = state.Panel?.Message is { } panel ? $"https://discord.com/channels/{_route.Guild}/{_route.Channel}/{panel}" : null;
+            var message = CodexMessage.Build(entry, job, _route.Owner, now, jump);
             if (!edit)
             {
                 entry.Pending = job with { Attempted = true };
@@ -147,6 +224,7 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
                 Save(state);
                 throw;
             }
+            state.Activity.DeliveryBlocked = false;
             entry.Finish(now, entry.Message);
             Save(state);
         }
@@ -171,16 +249,44 @@ internal sealed class CodexWorker(CodexRoute _route, TimeProvider _clock, Discor
                 Timeout = TimeSpan.FromSeconds(12),
                 MaxResponseContentBufferSize = 524288
             };
-            var monitor = new CodexMonitor(_route, _clock, http, new CodexDiscord(_client, _route, _gateway));
+            var discord = new CodexDiscord(_client, _route, _gateway);
+            var monitor = new CodexMonitor(_route, _clock, http, discord);
             var health = new Health(_log, Operation.Codex);
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(65), _clock);
-            do
+            var publisher = new CodexPublisher(monitor, discord, _clock);
+            var panelHealth = new Health(_log, Operation.Codex);
+            var clicks = new InteractionTasks(_e => _log.Report(_e, Operation.Codex, Guid.NewGuid()));
+            Task editing = Task.CompletedTask;
+            Task ClickAsync(SocketMessageComponent _click)
             {
-                if (_gateway?.Live == true && _clock.GetUtcNow() >= monitor.NotBefore)
+                if (_click.Data.CustomId.StartsWith(CodexPanel.C_Prefix, StringComparison.Ordinal))
                 {
-                    await health.CheckAsync(monitor.TickAsync, _stoppingToken);
+                    clicks.Submit(() => discord.DetailsAsync(_click, publisher, _stoppingToken));
                 }
-            } while (await timer.WaitForNextTickAsync(_stoppingToken));
+                return Task.CompletedTask;
+            }
+            _client.ButtonExecuted += ClickAsync;
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(65), _clock);
+            try
+            {
+                do
+                {
+                    if (_gateway?.Live != true) { continue; }
+                    if (_clock.GetUtcNow() >= monitor.NotBefore)
+                    {
+                        await health.CheckAsync(monitor.TickAsync, _stoppingToken);
+                    }
+                    if (editing.IsCompleted)
+                    {
+                        await editing;
+                        editing = panelHealth.CheckAsync(_ct => publisher.RefreshAsync(_gateway.Connection, _ct), _stoppingToken);
+                    }
+                } while (await timer.WaitForNextTickAsync(_stoppingToken));
+            }
+            finally
+            {
+                _client.ButtonExecuted -= ClickAsync;
+                await Task.WhenAll(editing, clicks.DrainAsync());
+            }
         }
         catch (Exception) when (_stoppingToken.IsCancellationRequested) { }
         catch (Exception error) { _log.Report(error, Operation.Codex, Guid.NewGuid()); }

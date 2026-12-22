@@ -48,6 +48,20 @@ public sealed partial class TrialTests
             Assert.True(wire.Mentions["users"]?.AsArray().Count is null or 0);
             Assert.Equal(1, wire.Creates);
             Assert.Equal(1, wire.Edits);
+            var panel = CodexPanel.Build(new() { Version = 1, Destination = "test" }, new string('a', 24), f.Clock.Now);
+            Assert.Null(await channel.LocateAsync(null, default));
+            var panelId = await channel.PutAsync(null, panel, default);
+            var saved = new CodexPanelId(new string('a', 24), panelId);
+            Assert.True(wire.Mentions!["users"]?.AsArray().Count is null or 0);
+            Assert.Equal(saved, await channel.LocateAsync(null, default));
+            Assert.Equal(saved, await channel.LocateAsync(saved, default));
+            Assert.Equal(panelId, await channel.PutAsync(panelId, panel, default));
+            Assert.True(wire.Mentions!["parse"]?.AsArray().Count is null or 0);
+            Assert.True(wire.Mentions["users"]?.AsArray().Count is null or 0);
+            await Assert.ThrowsAsync<InvalidDataException>(() => channel.LocateAsync(saved with { Message = id }, default));
+            await Assert.ThrowsAsync<InvalidDataException>(() => channel.LocateAsync(saved with { Nonce = new string('b', 24) }, default));
+            await client.GetGuild(site.Guild).GetTextChannel(site.Codex).DeleteMessageAsync(panelId);
+            Assert.Null(await channel.LocateAsync(saved, default));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 new CodexDiscord(client, route with { Channel = site.VoiceChannel }).ValidateAsync(default));
             var exposed = JsonSerializer.SerializeToNode(wire.Channel(site.Codex, true))!;
