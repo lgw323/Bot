@@ -31,7 +31,7 @@ class SqliteMusicRepository:
         identifier(user_id)
         require_page(limit, offset, self._db.config.page_limit)
         return await self._db.read(request, lambda conn: tuple(Favorite(*row) for row in conn.execute(
-            "SELECT url,title FROM favorites WHERE user_id=? ORDER BY url LIMIT ? OFFSET ?", (user_id, limit, offset))))
+            "SELECT url,title FROM favorites WHERE user_id=? ORDER BY CASE WHEN rowid>? THEN rowid END DESC,url LIMIT ? OFFSET ?", (user_id, 1 << 60, limit, offset))))
 
     async def put_favorite(self, user_id: int, favorite: Favorite, request: DatabaseRequest) -> None:
         identifier(user_id)

@@ -152,12 +152,18 @@ class DataRecovery:
         def work(control: WorkControl) -> ValidationReport:
             distinct_paths(source, destination)
             cipher = cipher_from(key)
+            from discordbot.storage.adapters import worker_state
+            state = worker_state.capture(source)
             with candidate_file(destination) as snap:
                 report = snapshot(source, snap, control, max_bytes=self._db.config.max_backup_bytes * 4)
                 with closing(connect(snap, control, writable=False)) as conn:
+                    if state != worker_state.capture(source):
+                        raise ConflictError("worker state changed during snapshot")
                     chunks = []
                     length = 0
-                    for line in conn.iterdump():
+                    from discordbot.storage.adapters.v2_order import dump, verify_order
+                    lines = dump(conn) if report.migration_version == 5 else conn.iterdump()
+                    for line in lines:
                         control.checkpoint()
                         chunk = (line + "\n").encode("utf-8")
                         length += len(chunk)
@@ -166,15 +172,26 @@ class DataRecovery:
                             raise DataIntegrityError("backup exceeds configured size budget")
                         chunks.append(chunk)
                 plaintext = b"".join(chunks)
+                if state is not None:
+                    if report.migration_version != 5:
+                        raise DataIntegrityError("worker state requires schema 5")
+                    plaintext = worker_state.include(plaintext, state)
+                    if len(plaintext) > (self._db.config.max_backup_bytes - 256) * 3 // 4:
+                        raise DataIntegrityError("worker state exceeds backup budget")
                 payload = BACKUP_HEADER + cipher.encrypt(plaintext)
                 # Verify the exact emitted format through the independent restore reader.
                 sql, legacy = decode(payload, key, self._db.config.max_backup_bytes)
+                if state is not None and worker_state.extract(sql.encode("utf8")) != state:
+                    raise DataIntegrityError("worker state mismatch")
                 with candidate_file(destination) as verification:
                     with closing(sqlite3.connect(verification, isolation_level=None)) as conn:
                         restore_script(conn, sql, legacy=legacy, key=key, control=control)
                         verified = require_valid(checked_validation(conn))
                         if (report.data_checksum, report.metadata_checksum, report.counts, report.migration_version) != (verified.data_checksum, verified.metadata_checksum, verified.counts, verified.migration_version):
                             raise DataIntegrityError("backup restore reconciliation failed")
+                        if report.migration_version == 5:
+                            with closing(connect(snap, control, writable=False)) as original:
+                                verify_order(original, conn, control)
                 with candidate_file(destination, ".encrypted") as encrypted:
                     encrypted.write_bytes(payload)
                     sync_file(encrypted)
