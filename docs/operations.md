@@ -6,7 +6,7 @@
 
 | 대상 | 실행 경로와 확인 방법 |
 |---|---|
-| discord-bot.service | C# Worker, .NET 10 ARM64. /opt/discordbot/current의 manifest를 검사한 뒤 --production으로 실행한다. 9010의 준비 응답으로 Gateway·명령·음악·DB를 확인한다. Worker 소스 f3c605a, 승인 릴리스 r-63acaffa1810698a-87117c98238f8c1f. 직전 C# 복귀판은 a08037b, r-6539c68dcf3fe413-87117c98238f8c1f다. |
+| discord-bot.service | C# Worker, .NET 10 ARM64. /opt/discordbot/current의 manifest를 검사한 뒤 --production으로 실행한다. 9010의 준비 응답으로 Gateway·명령·음악·DB를 확인한다. Worker 소스 b8415ef, 승인 릴리스 r-7bf65869fbb8e999-87117c98238f8c1f. 직전 C# 복귀판은 f3c605a, r-63acaffa1810698a-87117c98238f8c1f다. |
 | watch-web.service | ASP.NET Core 10 ARM64 독립판. 9000 공개, 9001 서명 제어, 9011 상태. 서버당 4방·전체 8방. /opt/watch-relay/active.json의 current와 직전 C# 압축본을 대조한다. |
 | discordbot-backup | 독립 Python 런타임과 rotation-v1. 매일 04:00 KST, discordbot-backup.timer가 discordbot-backup-daily.service를 실행한다. 수동 실행은 discordbot-backup.service, 재시도는 별도 타이머이다. |
 | 운영 관측 | pi-status와 상태판에서 서비스·예약·최근 결과·시각을 따로 본다. Discord 관리자 채널은 봇 관련 사건만 다룬다. |
@@ -28,6 +28,9 @@ curl -fsS http://127.0.0.1:9011/health/ready
 동일 Correlation ID의 상태 변경 수와 실제 실패 시도를 구분한다. Work ID별 최초 실패와 최종 실패를 세고, 제어 명령으로 취소된 작업은 재접속에 포함하지 않는다. 상세 카드의 종료 코드 미관측은 정상 종료를 의미하지 않는다. DAVE v는 op 4 협상 값, 전환은 op 22 수신 수, 거절은 op 31 송신 요청 수다. RTP 간격은 로컬 UDP 쓰기 완료 시점 기준 최근 256개이며 일시정지·곡 사이 무음과 공백이 포함될 수 있다. 송출 직전 FFmpeg 상태와 마지막 쓰기 시각은 오류 발생 시점 기준이다. 원문 이벤트·음원·음성 데이터는 수집하지 않는다.
 
 [Discord.Net 3.20.2](https://github.com/discord-net/Discord.Net/tree/be2c8de62d27e38c4e886c209eb1fd9fe4fca1f4)에서 [참여자 목록과 C 문자열](https://github.com/discord-net/Discord.Net/pull/3288), [전환 번호](https://github.com/discord-net/Discord.Net/pull/3306) 및 동일 연결의 큐 반환·무음·짧은 스트림 처리를 보정한다. 상위 버전 교체 전 패치별 반영 여부와 스킵·재협상·RTP 연속성을 다시 확인한다. 기존 버전에서 관측한 취소의 실제 Voice 종료 코드와 청취 이상 기여도는 미확인이다.
+
+- Pi ARM64 격리 시험에서는 20 ms 합성 프레임 200개씩 두 곡을 보내고 공급을 한 번 90 ms 지연했다. SDK Opus와 로컬 UDP를 통과한 120 ms 큐에서 곡 경계의 RTP 순번·시각 불연속은 1회에서 0회로 줄었다. 60 ms에서는 무음 보충이 필요했고 240 ms에서는 송신 간격 개선이 뚜렷하지 않아 120 ms를 유지한다. 이 시험은 Discord 중계와 수신단을 포함하지 않는다.
+- 청취 확인은 허가된 곡 두 개로 한 번만 진행한다. 먼저 60~100%에서 30초 이상 재생하고, 동의한 참여자 한 명의 입퇴장 시 안내·더킹·음량 복귀를 확인한다. 일시정지·재개와 다음 곡 전환 후 30초 이상 듣는다. 고음량 증폭은 별도로 분리한다. 이상이 생기면 KST 시각과 조작·증상만 대조한다.
 
 ## 배포와 독립 복귀
 
