@@ -10,13 +10,15 @@ public sealed class FavoriteOrderTests
         Title = "새 노래 '제목'\n두 번째 줄"
     };
 
-    [Fact]
-    public async Task CandidateAndFallbackAsync()
+    [Theory]
+    [InlineData("WAL")]
+    [InlineData("DELETE")]
+    public async Task CandidateAndFallbackAsync(string _mode)
     {
         using var f = new Fixture(_path => InteropTests.Run(_path, "seed-v2"));
         using (var watch = f.Open())
         {
-            Assert.Equal("wal", new Session(watch).GetValue("PRAGMA journal_mode=WAL"));
+            Assert.Equal(_mode.ToLowerInvariant(), new Session(watch).GetValue("PRAGMA journal_mode=" + _mode));
         }
         var shelf = new MusicShelf(f.Db);
         string[] GetUrls() => shelf.List(1).Select(_item => _item.Url).ToArray();
@@ -52,8 +54,12 @@ public sealed class FavoriteOrderTests
         InteropTests.Run(f.FileName, "order");
         using var restored = Database.OpenReadOnly(Path.Combine(f.Root.FullName, "ordered.db"));
         Assert.Equal(shelf.List(1), new MusicShelf(restored).List(1));
+        InteropTests.Run(f.FileName, "abort-write", 71);
         InteropTests.Run(f.FileName, "fallback");
         Assert.Equal(expected, GetUrls());
+        using var recovered = Database.OpenExisting(f.FileName);
+        Assert.Equal(_mode.ToLowerInvariant(), recovered.Read(_db => _db.GetValue("PRAGMA journal_mode")));
+        Assert.Null(recovered.Read(_db => _db.GetValue("SELECT 1 FROM favorites WHERE user_id=987")));
     }
 
     [Fact]
@@ -79,7 +85,7 @@ public sealed class FavoriteOrderTests
     }
 
     [Fact]
-    public async Task ExistingRequiresValidatedWalAsync()
+    public async Task ExistingPreservesValidatedJournalAsync()
     {
         using var f = new Fixture();
         Assert.Throws<InvalidDataException>(() => Database.OpenExisting("relative.db"));
@@ -89,7 +95,11 @@ public sealed class FavoriteOrderTests
         using var connection = f.Open();
         var db = new Session(connection);
         Assert.Equal("delete", db.GetValue("PRAGMA journal_mode=DELETE"));
+        using var existing = Database.OpenExisting(f.FileName);
+        Assert.Equal("delete", db.GetValue("PRAGMA journal_mode"));
+        db.Execute("PRAGMA application_id=770007");
         Assert.Throws<InvalidDataException>(() => Database.OpenExisting(f.FileName));
+        db.Execute("PRAGMA application_id=0");
         Assert.Equal("wal", db.GetValue("PRAGMA journal_mode=WAL"));
         db.Execute("PRAGMA application_id=770007");
         Assert.Throws<InvalidDataException>(() => Database.OpenExisting(f.FileName));

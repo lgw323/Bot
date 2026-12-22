@@ -94,6 +94,11 @@ async def main(mode):
         await events.apply_voice(VoiceEvent(8, 1, "new", "second", 0, 2, False, 0), 100, request)
         await events.flush_voice("new", 64, request)
         return
+    if mode == "abort-write":
+        writer = sqlite3.connect("fixture.db")
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute("INSERT INTO favorites VALUES(987,'interrupted','ignore')")
+        os._exit(71)  # no commit, rollback or connection finalizer
     if mode in ("order", "snapshot-abort"):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import v2_order

@@ -5,7 +5,7 @@ namespace DiscordBot.Tests;
 
 public sealed class InteropTests
 {
-    internal static void Run(string _path, string _mode)
+    internal static void Run(string _path, string _mode, int _expectedExit = 0)
     {
         string python = Environment.GetEnvironmentVariable("BOT_PYTHON") ?? throw new InvalidOperationException("BOT_PYTHON");
         var info = new ProcessStartInfo(python)
@@ -22,7 +22,7 @@ public sealed class InteropTests
             process.WaitForExit();
             throw new TimeoutException();
         }
-        Assert.Equal(0, process.ExitCode);
+        Assert.Equal(_expectedExit, process.ExitCode);
     }
 
     [Fact]

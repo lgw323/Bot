@@ -94,6 +94,12 @@ public sealed class DataTests
         using (var transaction = watch.BeginTransaction())
         {
             new Session(watch, transaction).Execute("INSERT INTO watch_sessions(session_id,guild_id,created_by) VALUES('room',7,2)");
+            using var backup = new SqliteConnection("Data Source=:memory:");
+            backup.Open();
+            using var reader = f.Open();
+            reader.BackupDatabase(backup);
+            Assert.Null(new Session(backup).GetValue("SELECT 1 FROM watch_sessions"));
+            Assert.Equal(6L, new Session(backup).GetValue("SELECT xp FROM users"));
             Assert.Empty(new Library(f.Db).GetInvitations(7));
             Assert.Equal(6, f.Service.GetProfile(7, 1).Total);
             var error = await Assert.ThrowsAsync<SqliteException>(() => f.MessageAsync(2));

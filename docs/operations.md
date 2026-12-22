@@ -36,7 +36,7 @@ curl -fsS http://127.0.0.1:9011/health/ready
 
 ## 보존과 복원
 
-- 공유 SQLite 스키마 5를 유지한다. 쓰는 중인 DB 파일 하나만 복사하지 않는다. 온라인 스냅샷의 무결성·외래 키·이전 기록과 업무 데이터, 캡처 전후 상태가 일치해야 한다. Watch는 Bot 정지 뒤에도 쓸 수 있다. 정지 WAL 도구는 합성 검증 전용이다.
+- 공유 SQLite 스키마 5를 유지한다. Worker는 운영 DB의 기존 DELETE 또는 WAL만 허용한다. DELETE는 롤백 저널 방식이다. 시작할 때 저널을 바꾸지 않는다. 두 방식 모두 Watch와 쓰기가 경합할 수 있으므로 기존 잠금 대기와 재시도 한도를 유지한다. 쓰는 중인 DB 파일 하나만 복사하지 않는다. 온라인 스냅샷의 무결성·외래 키·이전 기록과 업무 데이터, 캡처 전후 상태가 일치해야 한다. Watch는 Bot 정지 뒤에도 쓸 수 있다. 정지 WAL 도구는 합성 검증 전용이다.
 - discordbot-backup-state.socket은 백업 계정만 접속할 수 있다. Bot 계정의 전용 읽기 서비스가 허용된 상태만 제공한다. 장애 시 소켓과 템플릿 유닛, 어댑터 지문을 대조한다. Codex 디렉터리와 상태 파일의 권한을 완화하지 않는다.
 - 기존 통합 복구 비밀번호와 비공개 Bot-Data의 db-backup 브랜치를 사용한다. V2는 SQL 전체를 암호화한다. [작성기](../src/discordbot/storage/adapters/recovery.py), v2_order와 [상태 어댑터](../src/discordbot/storage/adapters/worker_state.py)를 함께 검증한다. Worker 상태가 있으면 서버 설정·재생·관리 사건·요청 결과·발송 영수증·Codex 예약을 DB와 한 쌍으로 관리한다. 이전 DB 전용본에 없는 상태가 복원됐다고 간주하지 않는다.
 - 통합 복구 도구 recovery-tools의 270ce28 호환판을 사용한다. 감시와 외부 발송을 차단한 새 비공개 경로에서 원격 암호문과 메타데이터를 다시 받아 지문을 확인한다. 기존본은 DB 검증, 결합본은 restore_pair와 동일한 쌍 검증까지 수행한다. integrity_check, foreign_key_check, 마이그레이션 5건, XP·생일·보관함 rowid·음악 설정·서버별 상태와 영수증을 대조한다. 복구 비밀번호가 없거나 출처가 불명확하면 새 키나 빈 DB로 덮지 않는다.

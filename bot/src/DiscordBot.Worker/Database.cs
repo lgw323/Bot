@@ -60,7 +60,8 @@ internal sealed class Database : IDisposable
         M_Writable = _writable;
         Read(_db =>
         {
-            if (_production && (_db.GetValue("PRAGMA application_id") is not 0L || _db.GetValue("PRAGMA journal_mode") is not "wal"))
+            if (_production && (_db.GetValue("PRAGMA application_id") is not 0L ||
+                _db.GetValue("PRAGMA journal_mode") is not ("wal" or "delete")))
             {
                 throw new InvalidDataException("database mode");
             }
