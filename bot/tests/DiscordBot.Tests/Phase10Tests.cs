@@ -168,6 +168,11 @@ public sealed partial class TrialTests
         foreach (var name in new[] { "backup", "gateway", "invite", "cleanup", "retry", "exhaust", "prepare" })
         {
             var fault = TrialRun.Fault(f.Log, name);
+            Assert.StartsWith("[모의 장애]", Admin.Error(fault).Embed.Title);
+            Assert.Contains("실제 재생과 무관", Admin.Detail(fault));
+            var actual = fault with { Handler = new("bot/MusicPlayer.cs", 1, "CycleAsync") };
+            Assert.DoesNotContain("모의 장애", Admin.Error(actual).Embed.Title);
+            Assert.DoesNotContain("실제 재생과 무관", Admin.Detail(actual));
             Assert.True(fault.Handler is { Line: > 0, Method: "Fault" });
             Assert.Equal("bot/TrialCases.cs", fault.Causes.Single().Origin?.File);
         }

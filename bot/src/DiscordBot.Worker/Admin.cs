@@ -89,7 +89,7 @@ internal sealed record BotSnapshot(string Usage, string Version, int Latency, bo
         string version = _release == null ? typeof(Panel).Assembly.GetName().Version?.ToString() ?? "미확인" :
             System.Text.RegularExpressions.Regex.IsMatch(_release, @"\Ar-[0-9a-f]{16}-[0-9a-f]{16}\z") ? _release : "미확인";
         return new(usage, version, _latency, _registered,
-            _latest == null ? "미확인" : $"{Admin.Feature(_latest.Event)} · {_latest.Code} · {Admin.Stage(_latest.State)} · {_latest.KoreanTime:MM.dd HH:mm:ss} KST");
+            _latest == null ? "미확인" : $"{Admin.Caption(_latest)} · {_latest.Code} · {Admin.Stage(_latest.State)} · {_latest.KoreanTime:MM.dd HH:mm:ss} KST");
     }
 }
 
@@ -186,6 +186,9 @@ internal static class Admin
         .AddComponent(new ContainerBuilder().WithAccentColor(new Color(0xf58232))
             .AddComponent(new TextDisplayBuilder(Detail(_item)))).Build();
 
+    internal static string Caption(Incident _item) =>
+        (TrialRun.IsSimulated(_item) ? "[모의 장애] " : "") + Feature(_item.Event);
+
     internal static string Feature(Operation _operation) => _operation switch
     {
         Operation.Startup => "시작",
@@ -220,7 +223,8 @@ internal static class Admin
         static string Where(Location? _site) => _site == null ? "미확인" :
             $"{_site.Class}.{_site.Method} ({_site.File} L{_site.Line})";
         string chain = string.Join("\n↳ 원인 ", _item.Causes.Select(_cause => $"{_cause.Type} · {Where(_cause.Origin)}"));
-        string text = $"**{Feature(_item.Event)} · {_item.Event} · {_item.Code}**\n{Diagnosis(_item)}\n발생 {chain}\n처리 {Where(_item.Handler)}\n" +
+        string notice = TrialRun.IsSimulated(_item) ? "[모의 장애] 알림 시험용입니다. 실제 재생과 무관합니다.\n" : "";
+        string text = notice + $"**{Feature(_item.Event)} · {_item.Event} · {_item.Code}**\n{Diagnosis(_item)}\n발생 {chain}\n처리 {Where(_item.Handler)}\n" +
             $"Correlation ID {_item.CorrelationId:N}\nWork ID {_item.WorkId?.ToString("N") ?? "미확인"}\n재생 주기 {_item.CycleId?.ToString("N") ?? "해당 없음"}\n" +
             $"{Attempt(_item)} · {Stage(_item.State)}{Schedule(_item)} · {_item.KoreanTime:yyyy-MM-dd HH:mm:ss} KST";
         return text.Length <= 2000 ? text : text[..1980] + "\n이하 생략";
@@ -242,7 +246,7 @@ internal static class Admin
 
     internal static Card Error(Incident _item, string? _panel = null)
     {
-        var embed = new EmbedBuilder().WithColor(0xf58232).WithTitle($"{Feature(_item.Event)} · {Stage(_item.State)}")
+        var embed = new EmbedBuilder().WithColor(0xf58232).WithTitle($"{Caption(_item)} · {Stage(_item.State)}")
             .WithDescription($"**{_item.Code}** · {Attempt(_item)}{Schedule(_item)}\n{_item.KoreanTime:MM.dd HH:mm:ss} KST")
             .WithFooter($"Correlation ID {_item.CorrelationId:N}");
         if (_item.Event == Operation.Gateway && _item.Started is { } start && _item.State == Recovery.Recovered)

@@ -114,11 +114,25 @@ internal sealed partial class TrialRun
         }
     }
 
+    internal static bool IsSimulated(Incident _item) =>
+        _item.Handler is { File: "bot/TrialCases.cs", Method: "Fault" };
+
     internal async Task RunAsync(IHost _host, CancellationTokenSource _stop, string _mode)
     {
         var services = _host.Services;
         var log = services.GetRequiredService<Diagnostics>();
-        log.Changed += _item => Mark((_item.Handler is { File: "bot/TrialCases.cs", Method: "Fault" } ? "sim." : "error.") + _item.Code);
+        log.Changed += _item =>
+        {
+            bool simulated = IsSimulated(_item);
+            Mark((simulated ? "sim." : "error.") + _item.Code);
+            if (!simulated && _item.Event == Operation.Audio && _item.State is Recovery.First or Recovery.Failed)
+            {
+                // Count failures separately from edits. Never record the song, IDs or exception text.
+                Mark("audio.failure");
+                var site = _item.Causes.FirstOrDefault()?.Origin;
+                Record("audio.failure", new { _item.Code, _item.Attempt, File = site?.File, Line = site?.Line });
+            }
+        };
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
         var token = linked.Token;
         Record("scope", new { Offline, Options.Personal, Options.Media, Options.Tts, Options.Watch, Options.Codex, Options.Mention, Options.Icons, Options.Cleanup, Options.Recover });
