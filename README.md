@@ -30,7 +30,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-루트에서 실행한다. $Dave는 검토된 Windows x64 libdave v1.3.0 DLL의 절대 경로다. [검증기](bot/Verify.ps1)가 Opus와 DAVE 지문을 확인한다. 비밀이나 운영 DB 없이 실행하는 로컬 진입점은 --self-test다.
+루트에서 실행한다. $Dave는 검토된 Windows x64 libdave v1.3.0 DLL의 절대 경로다. [검증기](bot/Verify.ps1)가 Opus와 DAVE 지문을 확인한다. 비밀이나 운영 DB 없이 실행하는 로컬 진입점은 --self-test다. 공개 원본에는 운영 자격과 시험 앱의 개인 식별값을 넣지 않는다. 별도 시험 앱의 결합 모드를 다시 빌드할 때만 보존한 비공개 Trial.html 원본을 MSBuild의 TrialPage 속성으로 지정한다. 일반 빌드·운영 게시에는 포함하지 않는다.
 
 ```powershell
 $py = (Resolve-Path .venv/Scripts/python.exe).Path
