@@ -205,12 +205,15 @@ public sealed class MusicUiTests
             return _i < 6 ? t : t with { Title = $"{t.Title} · {_i + 1}" };
         }).ToArray();
         Main("play", S_Play);
+        var sample = new Track("https://youtu.be/YE7VzlLtp-4", "Big Buck Bunny", 597, 42, "Blender", "https://i.ytimg.com/vi/YE7VzlLtp-4/maxresdefault.jpg");
+        Main("blender", S_Play with { Current = sample });
         Main("idle", MusicTests.S_Empty with { Volume = .6 });
         Main("connect", S_Play with { Status = "준비 중", Elapsed = 0 });
         Main("prepare", S_Play with { Status = "준비 중", Elapsed = 0 });
         Main("pause", S_Play with { Status = "일시정지", Paused = true });
         Main("retry", S_Play with { Status = "3초 후 재시도" });
-        Main("fail", MusicTests.S_Empty with { Status = "재생 실패", Volume = .6, Voice = 11 });
+        Main("fail", MusicTests.S_Empty with { Status = "재생 실패", Volume = .6, Voice = 11, Failure = "재생 실패 · 비공개 영상으로 표시됩니다." });
+        Main("afterFailure", S_Play with { Failure = "재생 실패 · 비공개 영상으로 표시됩니다." });
         Main("empty", S_Play with { Queue = [] });
         Main("many", S_Play with { Queue = Many(1, 31) });
         Main("mute", S_Play with { Volume = 0 });

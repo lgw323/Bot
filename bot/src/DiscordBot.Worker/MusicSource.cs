@@ -159,11 +159,23 @@ internal sealed class MusicSource(MediaTools _tools, MediaCache _cache, bool _sy
                 // Blender Foundation, Big Buck Bunny (CC BY). Local decode only, never broadcast.
                 var song = new Track("https://www.youtube.com/watch?v=YE7VzlLtp-4", "Big Buck Bunny", 596, 1, "Blender");
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                var links = new[] { song.Url, "https://music.youtube.com/watch?v=YE7VzlLtp-4&list=RDYE7VzlLtp-4",
+                    "https://youtu.be/YE7VzlLtp-4?si=sample", "https://m.youtube.com/watch?v=YE7VzlLtp-4&feature=share" };
+                var covers = new MusicCover();
+                foreach (string url in links)
+                {
+                    var single = (await tools.LookupAsync(Track.Single(url), 1, 1, timeout.Token)).Single();
+                    if (single.Id != song.Id || single.Duration <= 0 || single.MissingArtist) { throw new InvalidDataException(); }
+                    Console.WriteLine($"Single {new Uri(url).Host} duration {single.Duration} verified cover {await covers.ResolveAsync(single, timeout.Token) != MusicArt.C_Url}");
+                }
+                var playlist = await tools.LookupAsync("https://www.youtube.com/playlist?list=UUSMOQeBJ2RAnuFungnQOxLg", 1, 4, timeout.Token);
+                if (playlist.Length < 2) { throw new InvalidDataException(); }
+                Console.WriteLine($"Blender playlist metadata {playlist.Length}");
                 int downloads = 0;
                 for (int pass = 0; pass < 2; pass++)
                 {
                     int frames = 0;
-                    await cache.UseAsync("music:" + song.Url, _ct =>
+                    await cache.UseAsync("music:" + Track.Single(links[pass]), _ct =>
                     {
                         downloads++;
                         return tools.DownloadAsync(song, _ct);
@@ -175,6 +187,19 @@ internal sealed class MusicSource(MediaTools _tools, MediaCache _cache, bool _sy
                     if (frames == 0 || downloads != 1) { throw new InvalidDataException(); }
                     Console.WriteLine($"CC BY Blender PCM frames {frames} downloads {downloads}");
                 }
+                var live = new MusicSource(tools, cache, false);
+                Track? enriched = null;
+                live.Details += (_, _track) => enriched = _track;
+                var saved = new Track(links[2], song.Title, 0, 1);
+                var restored = new Playing(1, 2, 3, saved, [], "probe", 1, 10, .5, Repeat.NONE, false, false, "복원");
+                await cache.UseAsync("music:" + Track.Single(saved.Url), _ => throw new InvalidDataException(),
+                    (_path, _ct) => live.CompleteAsync(restored, _path, tools.LookupAsync, _ct), timeout.Token);
+                int resumed = 0;
+                await live.PlayAsync(restored, (_, _) => { resumed++; return Task.CompletedTask; }, timeout.Token);
+                if (enriched is not { Duration: > 0 } || enriched.MissingArtist || enriched.Id != song.Id ||
+                    resumed == 0 || !MusicUi.Panel(restored with { Current = enriched }, []).Build("m7:probe:").Components.Any())
+                { throw new InvalidDataException(); }
+                Console.WriteLine($"Saved song local duration {enriched.Duration} restored PCM frames {resumed}");
             }
             catch (Exception error)
             {
