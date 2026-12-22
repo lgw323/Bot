@@ -10,14 +10,14 @@
     "src/discordbot/storage/adapters/execution.py": "2b53b0e67f1742b6526fe366a2d596290c70226d532c9782c2e25caa20e54c14",
     "src/discordbot/storage/adapters/recovery.py": "6fbc775136abd06d4d1dbf39162fbb0f789841ae2732cf35195ac544aed36444",
     "src/discordbot/storage/adapters/v2_order.py": "a50ef6007f11d80dfd095d5eec86a53a43b926adc2bd3e6e8de5c5553f874041",
-    "src/discordbot/storage/adapters/worker_state.py": "8a6679b9aa6cc86e19f2ec5c7c7c3f7a5821985c23be85561344161afa7e3935"
+    "src/discordbot/storage/adapters/worker_state.py": "33ed10000de10f7173adb799de5830e3cb37cf6c0946c1da28facb51ad60f99e"
   },
   "backup": {
     "99-rotation-v1.conf": "b53a66d2175d69de0d7476423d892e4b7be8886b39674aa4dbe2e76d9d2954d2",
     "backup.py": "99a309ea9c51d7935c7fd879c849f01d2d496ca0de4d43dbe0ad0d2b2370a96f",
     "discordbot-backup-retry.service": "745abecdedf712244b3865d8fe4407d91d206276555c8d3987da8750840f02ce",
     "discordbot-backup-retry.timer": "85d77308b397ee1cd888af0b28be9872e243e79f84518bc54ffc90a9b7a90fbf",
-    "preserve.patch": "1b3a51d9def780b6265466a4b50ff941654d4bb4b1f28bdf2baa6da987e760fd",
+    "preserve.patch": "2bb6cd8f88c7f7d91a4bd1829071ce5c0da8e8647f5d772b2b74dafc1b366d1d",
     "retry.py": "373f13f497c5ef832f60b5fb417c5f34198e77edee303a72f2607deff8e81b91",
     "rotation.py": "17ab0f81ae5b128db4b65719d5d6baf18c1eb2faeea27a1894a312a704a77ccb"
   },
@@ -51,6 +51,11 @@
   "watch_admission": "d1eae3b607c187bf0388d6299836315c8561786158c52d3ad58e9ae2b53f0eb9",
   "worker": {
     "99-worker.conf": "1356bb086c0e536a458d6c6cebdb290fb4eaf626004d5c7e8584055507602dea",
+    "discordbot-backup-state.socket": "4d13200ab99b780cd0e7814fa7e23045a61c3a650e41391ab83aed98e35e9ecc",
+    "discordbot-backup-state@.service": "a7913d57e39cd61c9736b48a2ea07642e90a0201ae17c4283c91043f48a7d3a6",
+    "discordbot-panel-status.service": "d93f6c0df8200fcf177821de22ee518ecfec8403bb441d1dfc9b88acea0d3cd7",
+    "discordbot-panel-status.timer": "9f90f3ac8ef86b087aa1c30c5ea91afa569d063c218b12022d46e7b2a74e837d",
+    "project_status.py": "b2a65cf6dc84776a6bc9ce43beee74aa81c3d0ff37d2d0635fe40b203399e792",
     "worker_release.py": "6a007781784ebd695fd5a4ba58b6bda30b90f35ba252e2983caa27f69d294926"
   }
 }

@@ -168,3 +168,27 @@
 -                raise DatabaseUnavailableError("database filesystem operation unavailable") from None
 +                raise DatabaseUnavailableError("database filesystem operation unavailable",
 +                                               context={"os_errno": exc.errno}) from None
+--- a/src/discordbot/storage/adapters/worker_state.py
++++ b/src/discordbot/storage/adapters/worker_state.py
+@@ -122,0 +123,2 @@
++    if database == Path("/var/lib/discordbot/data/bot_database.db"):
++        return read_private_state()
+@@ -171,0 +174,18 @@
++
++
++def read_private_state():
++    # Only the independent writer uses this overlay. The stopped checkpoint reads its private copy.
++    import socket
++    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
++        client.settimeout(8)
++        client.connect("/run/discordbot-backup-state.sock")
++        with client.makefile("rb") as stream:
++            return extract(stream.read(27 * 1024**2))
++
++
++if __name__ == "__main__":
++    import sys
++    if not sys.flags.isolated or len(sys.argv) != 1 or os.getuid() == 0:
++        raise SystemExit(2)
++    # No request arguments, credentials or network. A failed read never degrades to a DB-only backup.
++    sys.stdout.buffer.write(include(PREFIX, collect(Path("/var/lib/discordbot/state"))))

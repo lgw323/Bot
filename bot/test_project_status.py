@@ -36,6 +36,25 @@ class StatusTests(unittest.TestCase):
         self.sample["extensions"] = dict(backups=self.sample.pop("backups"))
         self.assertEqual(project(self.sample, now=self.now), result)
 
+    def test_receipt_requires_stable_slot_and_matching_archive(self):
+        import hashlib
+        read = adapter["checked_receipt"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            other = "watch-" + "b" * 64
+            row = dict(current="watch-" + "a" * 64,
+                       previous=dict(release=other, sha256=hashlib.sha256(b"test").hexdigest()))
+            (root / "active.json").write_text(json.dumps(row))
+            archive = root / (other + ".tar.gz")
+            self.assertIsNone(read(root))
+            archive.write_bytes(b"test")
+            self.assertEqual(read(root), row)
+            (root / "pending.json").touch()
+            self.assertIsNone(read(root))
+            (root / "pending.json").unlink()
+            archive.write_bytes(b"changed")
+            self.assertIsNone(read(root))
+
     def test_bad_results_and_age(self):
         for value in (False, "exec-condition ", [], "private"):
             self.sample["timers"]["discordbot-manual.timer"]["result"] = value

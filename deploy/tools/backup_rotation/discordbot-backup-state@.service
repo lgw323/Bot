@@ -1,0 +1,21 @@
+[Unit]
+Description=Read the bounded DiscordBot state inventory
+
+[Service]
+User=discordbot
+Group=discordbot
+ExecStart=/usr/bin/python3 -IB /opt/discordbot-backup/releases/v1-f60e366ea4864486/src/discordbot/storage/adapters/worker_state.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeMaxSec=10
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+InaccessiblePaths=/etc/discordbot /var/lib/discordbot/data /var/lib/discordbot/backups
+RestrictAddressFamilies=AF_UNIX

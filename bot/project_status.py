@@ -1,4 +1,4 @@
-"""Offline adapter for commands/pi-service-status/observe.py v2. Never polls services."""
+"""Filter a v2 Pi observation offline or from the installed local collector."""
 
 from datetime import datetime, timezone
 import json
@@ -109,7 +109,43 @@ def unique(pairs):
     return row
 
 
+def checked_receipt(root):
+    import hashlib
+    pending = root / "pending.json"
+    path = root / "active.json"
+    try:
+        if os.path.lexists(pending) or path.is_symlink() or path.stat().st_size > 8192:
+            return None
+        raw = path.read_bytes()
+        row = json.loads(raw, object_pairs_hook=unique)
+        if protected(row) is not False:
+            return None
+        archive = root / (row["previous"]["release"] + ".tar.gz")
+        if archive.is_symlink() or not archive.is_file():
+            return None
+        with archive.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != row["previous"]["sha256"]:
+                return None
+        if raw == path.read_bytes() and not os.path.lexists(pending):
+            return row
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def installed():
+    import subprocess
+    raw = subprocess.check_output(["/usr/bin/python3", "-IB", "/opt/pi-service-status/observe.py"], timeout=12)
+    if len(raw) > 32768:
+        raise ValueError("observation too large")
+    sample = json.loads(raw, object_pairs_hook=unique)
+    receipt = checked_receipt(Path("/opt/watch-relay"))
+    publish(sample, Path("/var/lib/discordbot/state"), receipt=receipt)
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--installed"]:
+        installed()
+        raise SystemExit(0)
     if len(sys.argv) != 2:
         raise SystemExit("usage: project_status.py PRIVATE_EXISTING_DIRECTORY < observation-v2.json")
     try:

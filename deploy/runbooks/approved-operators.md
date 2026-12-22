@@ -47,7 +47,7 @@ Daily cutover requires the matching monitoring release. Bind the existing timer 
 
 ## Worker approval and stopped-state recovery
 
-Use `python -IB deploy/tools/build_operator_assets.py --with-watch --with-worker` to check **19** operator assets. Use a new output directory to stage the set. The launcher and service override are separate from the five lifecycle modules. Staging does not enable a service. Compare the installed Watch bytes and its actual rollback archive with the trusted receipt. Never use a local comparison build as an installed identity. A Python fallback, missing archive, unverified live service, open room, pending invite or queued job blocks the switch.
+Use `python -IB deploy/tools/build_operator_assets.py --with-watch --with-worker` to check **24** operator assets. Use a new output directory to stage the set. The launcher and service override are separate from the five lifecycle modules. Staging does not enable a service. Compare the installed Watch bytes and its actual rollback archive with the trusted receipt. Never use a local comparison build as an installed identity. A Python fallback, missing archive, unverified live service, open room, pending invite or queued job blocks the switch.
 
 For the first Worker promotion, reproduce the ARM64 payload from the reviewed remote source. The root-owned review directory is `/opt/discordbot-approved-promotions/worker/<approved>/`. Provide the exact publish tree in `arm/` and a private `approved.json` under read-only access for the deployment account. Pin the following fields independently of the upload.
 
@@ -59,7 +59,9 @@ Verify the native tests, release manifest, credentials binding, service user and
 
 Before switching, require a verified backup less than six hours old and independent remote restore. After stopping Bot and confirming process and lock release, the Worker checkpoint uses the three pinned V2 adapters with the predecessor runtime. It takes a committed online SQLite copy between matching Bot state inventories, verifies the restored private copy and preserves explicit favorite rowids. The staging lock marker is local to the temporary copy. Abort on missing or changed state. Watch may continue writing after this recovery point. Preserve the live database during code rollback and reconcile message receipts before admitting work. A database replacement requires a separate loss assessment and decision.
 
-Use `bot/project_status.py` with a fresh v2 collector observation on stdin and an existing private output directory. Missing evidence remains unknown. Check the service, backup publisher and collector together before changing the two daily triggers to one 04:00 trigger. Confirm the first scheduled remote restore before retiring the prior recovery paths.
+Install the independent writer's pinned worker_state overlay from preserve.patch and the matching discordbot-backup-state socket and template before starting Worker. Keep the application checkpoint adapter unchanged. Only discordbot-deploy can open the 0600 socket. Each connection reads the fixed inventory as discordbot without keys or network. The writer compares two reads around its SQLite snapshot. A missing reader or invalid state must fail the backup. Keep this reader for rollback while csharp.lock exists. Never widen Codex state permissions.
+
+Install project_status.py beside the launcher and enable discordbot-panel-status.timer. Its --installed mode runs the local observer every 30 seconds. Pending or invalid Watch evidence must remain unknown. For offline checks use `bot/project_status.py` with a fresh v2 collector observation on stdin and an existing private output directory. Missing evidence remains unknown. Check the service, backup publisher and collector together before changing the two daily triggers to one 04:00 trigger. Confirm the first scheduled remote restore before retiring the prior recovery paths.
 
 ## Approved code promotion and rollback
 

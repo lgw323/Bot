@@ -1,0 +1,16 @@
+[Unit]
+Description=Project the local Pi observation for the DiscordBot panel
+
+[Service]
+Type=oneshot
+User=discordbot
+Group=discordbot
+ExecStart=/usr/bin/python3 -IB /opt/pi-rollback/discordbot-watch/project_status.py --installed
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/discordbot/state
+InaccessiblePaths=/etc/discordbot /var/lib/discordbot/data /var/lib/discordbot/backups
+TimeoutStartSec=20

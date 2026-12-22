@@ -31,7 +31,11 @@ def test_operator_assets(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='independent Watch'):
         assets.artifacts(with_worker=True)
     candidate = assets.artifacts(with_watch=True, with_worker=True)
-    assert len(candidate) == 19
+    assert len(candidate) == 24
+    sock = candidate['systemd/discordbot-backup-state.socket']
+    assert b'SocketUser=discordbot-deploy' in sock and b'SocketMode=0600' in sock
+    reader = candidate['systemd/discordbot-backup-state@.service']
+    assert b'User=discordbot' in reader and b'LoadCredential' not in reader and b'PrivateNetwork=yes' in reader
     assert b'worker_release.py' in candidate['discord-bot.service.d/99-worker.conf']
     assert b'independent(slots)' in candidate['discordbot-watch/worker_release.py']
     assert b"ExecStopPost=" in split["systemd/watch-transition.service"]
@@ -85,6 +89,14 @@ if __name__ == '__main__':
     assert rotation.POLICY == (24, 90, 30)
     # Import the real entry point without invoking main or resolving settings.
     from unittest.mock import patch
+    synthetic = {'guilds.json': b'{"Version":1,"Servers":[]}'}
+    with patch('socket.AF_UNIX', 1, create=True), patch('socket.socket') as sock:
+        stream = sock.return_value.__enter__.return_value.makefile.return_value.__enter__.return_value
+        stream.read.return_value = worker_state.include(worker_state.PREFIX, synthetic)
+        assert worker_state.read_private_state() == synthetic
+        stream.read.return_value = b''
+        with pytest.raises(ValueError):
+            worker_state.read_private_state()
     with patch.object(sys, 'path', sys.path.copy()):
         import backup
     assert backup.AUTHORIZED_POLICY == rotation.CALENDAR

@@ -91,6 +91,11 @@ def artifacts(*, with_watch: bool = False, with_worker: bool = False) -> dict[st
             items[dest + name] = checked(ROOT / 'bot' / name, PINS['worker'][name], python_source=True)
             if name.endswith('.py') and PINS['worker'][name].encode() not in code['prepare_approved_fix.py']:
                 raise ValueError('Worker launcher pin changed')
+        items['discordbot-watch/project_status.py'] = checked(
+            ROOT / 'bot/project_status.py', PINS['worker']['project_status.py'], python_source=True)
+        for name in ('discordbot-backup-state.socket', 'discordbot-backup-state@.service',
+                     'discordbot-panel-status.timer', 'discordbot-panel-status.service'):
+            items['systemd/' + name] = checked(BACKUP / name, PINS['worker'][name], python_source=True)
         if PINS['watch']['tools/watch_slot.py'].encode() not in code['prepare_approved_fix.py']:
             raise ValueError('Slot verifier pin changed')
     return items
