@@ -39,7 +39,11 @@ internal sealed record Track([property: JsonPropertyName("webpage_url")] string 
 }
 internal enum Repeat { NONE, SONG, QUEUE }
 internal sealed record Playing(long Guild, long Text, long? Voice, Track? Current, Track[] Queue, string? Session,
-    long Revision, int Elapsed, double Volume, Repeat Loop, bool Auto, bool Paused, string Status, int Attempt = 0);
+    long Revision, int Elapsed, double Volume, Repeat Loop, bool Auto, bool Paused, string Status, int Attempt = 0)
+{
+    // Transient panel feedback, intentionally not part of MusicFile.
+    internal string? Failure { get; init; }
+}
 
 internal sealed class MusicFile(DirectoryInfo _directory)
 {

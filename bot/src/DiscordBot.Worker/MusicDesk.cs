@@ -219,9 +219,12 @@ internal sealed partial class MusicDesk(DiscordSocketClient _client, SocketGuild
             string key = M_Revision == state.Revision ? M_Key : Id();
             var songs = _library.GetPlayCounts(state.Guild).Take(3).ToList();
             bool connecting = state.Voice.HasValue && (long?)_guild.CurrentUser.VoiceChannel?.Id != state.Voice;
+            var cover = _access.IsTrial ? null : await M_Cover.ResolveAsync(state.Current, _ct);
+            var latest = _player.State;
+            if (latest.Revision != state.Revision) { return; }
+            state = latest;
             var view = MusicUi.Panel(state, songs, _access.IsTrial, connecting);
-            var cover = _access.IsTrial ? view.Cover : await M_Cover.ResolveAsync(state.Current, _ct);
-            if (_player.State.Revision != state.Revision) { return; }
+            if (_access.IsTrial) { cover = view.Cover; }
             if (cover == MusicArt.C_Url && !_guild.CurrentUser.GetPermissions(Music).AttachFiles) { cover = null; }
             bool attach = cover == MusicArt.C_Url;
             using var image = attach && (!M_Attached || M_Message == null) ? new MemoryStream(MusicArt.S_Image, false) : null;

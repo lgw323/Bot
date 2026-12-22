@@ -221,7 +221,7 @@ internal static class MusicUi
         if (t != null)
         {
             title = Label(t.Title, 90);
-            string artist = string.IsNullOrWhiteSpace(t.Artist) ? "아티스트 미상" : Label(t.Artist, 56);
+            string artist = t.MissingArtist ? "아티스트 미상" : Label(t.Artist, 56);
             if (!_trial && Track.Link(t.Url) != null && Regex.IsMatch(t.Id, "^[a-zA-Z0-9_-]{11}$")) { artist += $"  ·  [원곡](<https://youtu.be/{t.Id}>)"; }
             string requester = _trial ? "시험 멤버" : $"<@{t.User}>";
             body = $"{artist}\n{Progress(_s.Elapsed, t.Duration)}\n-# {mode}  ·  {vol}  ·  신청 {requester}";
@@ -236,10 +236,11 @@ internal static class MusicUi
             bool failed = status == "재생 실패";
             title = failed ? "곡을 재생하지 못했어요" : "음악 주크박스";
             if (!failed) { status = _s.Voice.HasValue ? "재생 대기 · 음성 연결됨" : "재생 대기"; }
-            body = (failed ? "세 번 시도했어요. 다른 곡을 골라 주세요." : "검색하거나 보관함에서 곡을 골라 주세요.") + $"\n-# {mode}  ·  {vol}";
+            body = (failed ? "다른 곡을 선택해 주세요." : "검색하거나 보관함에서 곡을 골라 주세요.") + $"\n-# {mode}  ·  {vol}";
             rows.Add(next == null ? [search, shelf, new("queue", "대기열", Icon: "queue")] : [search, shelf]);
             rows.Add(_s.Voice.HasValue ? [loop, auto, volume, more] : [loop, auto, volume]);
         }
+        if (_s.Failure is { } reason) { body += "\n-# " + (t != null ? "직전 " : "") + reason; }
         if (_s.Auto) { status += " · 자동 추천 켜짐"; }
         return new(title, body, rows.ToArray(), "서버 인기곡에서 추가", picks, Cover: t == null ? null : Cover(t.Thumbnail, t.Id) ?? MusicArt.C_Url, Status: status, UpNext: next);
     }
@@ -262,7 +263,7 @@ internal static class MusicUi
                 placeholder: "곡 제목을 입력하세요", maxLength: 2048).Build();
 }
 
-// RefreshAsync serializes access. Keep only the last verdict, never the image.
+// RefreshAsync serializes access. Cache bounded, expiring verdicts, never remote image bytes.
 internal sealed class MusicCover
 {
     private static readonly HttpClient S_Web = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });

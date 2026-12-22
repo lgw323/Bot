@@ -111,6 +111,49 @@ public sealed class MusicTests(ITestOutputHelper _out)
         Assert.DoesNotContain("secret", JsonSerializer.Serialize(incidents));
     }
 
+    [Theory]
+    [InlineData("ERROR: [youtube] id: Private video. Sign in", "private_reported")]
+    [InlineData("ERROR: Video unavailable. This video has been removed", "removed_reported")]
+    [InlineData("ERROR: Video unavailable", "unavailable_reported")]
+    [InlineData("ERROR: Sign in to confirm your age", "login_reported")]
+    [InlineData("ERROR: Not available in your country", "restricted_reported")]
+    [InlineData("ERROR: HTTP Error 503", "provider_temporary")]
+    [InlineData("WARNING: Private video\nERROR: extractor failed", null)]
+    public void ProviderEvidence(string _text, string? _expected) => Assert.Equal(_expected, MediaFailure.ProviderCode(_text));
+
+    [Theory]
+    [InlineData("private_reported", 1)]
+    [InlineData("removed_reported", 1)]
+    [InlineData("unavailable_reported", 3)]
+    public async Task FailureSurvivesNextStartAsync(string _code, int _attempts)
+    {
+        using var f = new Fixture();
+        var log = f.Log;
+        List<Incident> incidents = [];
+        log.Changed += incidents.Add;
+        var next = S_Song with { Url = "https://youtu.be/bbbbbbbbbbb" };
+        await using var player = new MusicPlayer(S_Empty, new(f.Db), log, Find, async (_s, _send, _ct) =>
+        {
+            if (_s.Current == S_Song) { throw new MediaFailure(_code); }
+            await _send(new byte[3840], _ct);
+            await Task.Delay(Timeout.Infinite, _ct);
+        }, Write, (_, _) => Task.CompletedTask);
+        Assert.True(await player.RequestAsync(1, 1, () => 11, _ => Task.FromResult(new[] { S_Song, next }), default));
+        await UntilAsync(() => player.State.Status == "재생 중");
+        Assert.Equal(next, player.State.Current);
+        Assert.Contains(MediaFailure.Reason(_code)!, MusicUi.Panel(player.State, []).Body);
+        var last = incidents[^1];
+        Assert.Equal(_attempts, last.Attempt);
+        Assert.Equal(Recovery.Failed, last.State);
+        Assert.Equal("음원 확보", Admin.Caption(last));
+        Assert.NotNull(last.WorkId);
+        Assert.NotNull(last.CycleId);
+        Assert.Null(last.Audio);
+        var store = new IncidentStore(f.Root, 1, 2, f.Clock);
+        store.Record(last);
+        Assert.Equal(_code, Assert.Single(new IncidentStore(f.Root, 1, 2, f.Clock).Snapshot()).Item.Code);
+    }
+
     [Fact]
     public async Task FailureThenNextAsync()
     {
@@ -165,7 +208,7 @@ public sealed class MusicTests(ITestOutputHelper _out)
         log.Changed += _e => { if (_e.State == Recovery.Cancelled) { cancelled.TrySetResult(); } };
         await using var player = new MusicPlayer(S_Empty, new(f.Db), log, Find, (_, _, _) => throw new HttpRequestException(), Write);
         await AddAsync(player);
-        await UntilAsync(() => player.State.Status == "3초 후 재시도");
+        await UntilAsync(() => player.State.Status.StartsWith("3초 후 재시도", StringComparison.Ordinal));
         Assert.True(player.Control(player.State.Revision, () => true, "skip"));
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(1));
         Assert.False(player.Announce(null, new byte[4]));
