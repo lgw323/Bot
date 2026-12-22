@@ -139,8 +139,9 @@ internal sealed class MusicPlayer : IAsyncDisposable
             switch (_action)
             {
                 case "pause" when s.Current != null && (s.Status is "재생 중" or "일시정지" || M_Halted):
+                    var resume = M_Halted ? "준비 중" : "재생 중";
                     M_Halted = false;
-                    Set(s with { Paused = !s.Paused, Status = s.Paused ? "재생 중" : "일시정지" }); break;
+                    Set(s with { Paused = !s.Paused, Status = s.Paused ? resume : "일시정지" }); break;
                 case "skip" when s.Current != null:
                     M_Halted = false;
                     M_UserCancelled = !_automatic;
@@ -280,6 +281,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                 }
                 if (incident != null) { incident = M_Log.Transition(incident with { WorkId = work, Audio = Trace(false) }, Recovery.Retrying, attempt); }
                 int sent = 0;
+                int buffered = 0;
                 long resumedAt = 0;
                 bool active = true;
                 async Task FrameAsync(byte[] _data, CancellationToken _cancel)
@@ -303,11 +305,12 @@ internal sealed class MusicPlayer : IAsyncDisposable
                         else { await Task.Delay(20, _cancel); }
                     }
                     await M_Write(_data, _cancel);
-                    if (sent == 0 && !M_Started()) { return; }
+                    if (sent == 0 && !M_Started()) { buffered++; return; }
                     lock (M_Gate)
                     {
                         if (!active || M_State.Session != start.Session) { return; }
-                        M_Frames++;
+                        M_Frames += buffered + 1;
+                        buffered = 0;
                         if (M_Frames % 50 == 0) { M_State = M_State with { Elapsed = M_Frames / 50 }; }
                         if (sent++ == 0 && !M_State.Paused) { Run?.Mark(Run.Options.Media ? "external.rtp" : "tone.rtp"); Set(M_State with { Status = "재생 중" }); }
                     }

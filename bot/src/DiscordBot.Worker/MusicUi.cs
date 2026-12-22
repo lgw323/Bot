@@ -178,11 +178,17 @@ internal static class MusicUi
     internal static string Progress(int _elapsed, int _total)
     {
         int elapsed = Math.Max(0, _elapsed);
-        if (_total <= 0) { return $"`{Time(elapsed)}` 경과 · 길이 미상"; }
+        if (_total <= 0)
+        {
+            int dot = 6 - Math.Abs(elapsed / 8 % 12 - 6);
+            return $"`{Time(elapsed)}  {new string('·', dot)}●{new string('·', 6 - dot)}` 경과 · 길이 미상";
+        }
         elapsed = Math.Min(elapsed, _total);
-        int width = _total >= 3600 ? 10 : 16;
-        int filled = (int)((long)elapsed * width / _total);
-        return $"`{Time(elapsed)}  {new string('━', filled)}●{new string('─', width - filled)}  {Time(_total)}`";
+        int width = _total >= 3600 ? 12 : 18;
+        int steps = (int)((long)elapsed * width * 2 / _total);
+        int filled = steps / 2;
+        string marker = steps % 2 == 0 ? "●" : "╸●";
+        return $"`{Time(elapsed)}  {new string('━', filled)}{marker}{new string('─', width - filled - steps % 2)}  {Time(_total)}`";
     }
 
     internal static string? Cover(string? _url, string? _id = null)
@@ -235,7 +241,7 @@ internal static class MusicUi
             rows.Add(_s.Voice.HasValue ? [loop, auto, volume, more] : [loop, auto, volume]);
         }
         if (_s.Auto) { status += " · 자동 추천 켜짐"; }
-        return new(title, body, rows.ToArray(), "서버 인기곡에서 추가", picks, Cover: Cover(t?.Thumbnail, t?.Id), Status: status, UpNext: next);
+        return new(title, body, rows.ToArray(), "서버 인기곡에서 추가", picks, Cover: t == null ? null : Cover(t.Thumbnail, t.Id) ?? MusicArt.C_Url, Status: status, UpNext: next);
     }
 
     internal static MusicView More(Playing _s) => new("더보기", _s.Queue.Length == 0 ? "대기 중인 곡이 없습니다." : $"대기 중인 곡 {_s.Queue.Length}곡",
@@ -260,14 +266,31 @@ internal static class MusicUi
 internal sealed class MusicCover
 {
     private static readonly HttpClient S_Web = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-    private string? M_Url;
-    private bool M_Visible;
+    private readonly Dictionary<string, (bool Visible, DateTimeOffset Until)> M_Checks = [];
+    internal async Task<string?> ResolveAsync(Track? _song, CancellationToken _ct, HttpClient? _client = null)
+    {
+        if (_song == null) { return null; }
+        var id = _song.Id;
+        if (id.Length != 11) { return MusicArt.C_Url; }
+        var image = MusicUi.Cover(_song.Thumbnail, id);
+        string root = $"https://i.ytimg.com/vi/{id}/";
+        // Prefer the provider's original/high-resolution selection over generic stills.
+        string?[] candidates = [image != null && !image.EndsWith("/hqdefault.jpg", StringComparison.Ordinal) ? image : null,
+            root + "maxresdefault.jpg", root + "hqdefault.jpg"];
+        foreach (var url in candidates.Distinct())
+        {
+            if (await CheckAsync(url, _ct, _client) is { } verified) { return verified; }
+        }
+        return MusicArt.C_Url;
+    }
+
     internal async Task<string?> CheckAsync(string? _url, CancellationToken _ct, HttpClient? _client = null)
     {
         string? url = MusicUi.Cover(_url);
-        if (url == null || url == M_Url) { return url != null && M_Visible ? url : null; }
+        if (url == null) { return null; }
+        if (M_Checks.TryGetValue(url, out var hit) && hit.Until > DateTimeOffset.UtcNow) { return hit.Visible ? url : null; }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_ct);
-        timeout.CancelAfter(1200);
+        timeout.CancelAfter(1800);
         bool ok;
         try
         {
@@ -278,8 +301,8 @@ internal sealed class MusicCover
         catch (OperationCanceledException) when (!_ct.IsCancellationRequested) { ok = false; }
         catch (HttpRequestException) { ok = false; }
         _ct.ThrowIfCancellationRequested();
-        M_Url = url;
-        M_Visible = ok;
+        if (M_Checks.Count >= 96) { M_Checks.Remove(M_Checks.MinBy(_x => _x.Value.Until).Key); }
+        M_Checks[url] = (ok, DateTimeOffset.UtcNow.AddSeconds(ok ? 21600 : 60));
         return ok ? url : null;
     }
 }

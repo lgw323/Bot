@@ -392,6 +392,21 @@ public sealed class MusicTests(ITestOutputHelper _out)
     }
 
     [Fact]
+    public async Task FirstPacketReleasesBufferedFrameTimeAsync()
+    {
+        using var f = new Fixture();
+        int frames = 0;
+        await using var player = new MusicPlayer(S_Empty, new(f.Db), f.Log, Find, async (_, _send, _ct) =>
+        {
+            for (int i = 0; i < 50; i++) { await _send(new byte[3840], _ct); }
+            await Task.Delay(Timeout.Infinite, _ct);
+        }, Write, _started: () => ++frames >= 7);
+        Assert.True(await AddAsync(player));
+        await UntilAsync(() => player.State.Elapsed == 1);
+        Assert.Equal("재생 중", player.State.Status);
+    }
+
+    [Fact]
     public async Task LostVoiceRewindsOnlyFractionAsync()
     {
         using var f = new Fixture();

@@ -59,6 +59,11 @@ internal sealed partial class MusicDesk(DiscordSocketClient _client, SocketGuild
     private long M_Revision = -1;
     private List<(Song Song, long Count)> M_Top = [];
     private DateTimeOffset M_Last;
+    private int M_Elapsed = -1;
+    private bool M_Attached;
+    internal static bool ProgressDue(Playing _state, int _last, TimeSpan _age) =>
+        _state.Status == "재생 중" && !_state.Paused && _state.Elapsed != _last &&
+        _age >= TimeSpan.FromSeconds(_state.Current?.Duration is > 0 and <= 60 ? 5 : 8);
     private string? M_Posting;
     private MusicIcons? M_Icons;
     private readonly MusicCover M_Cover = new();
@@ -198,6 +203,7 @@ internal sealed partial class MusicDesk(DiscordSocketClient _client, SocketGuild
             ChoosePanel([(message.Id, message.Components)], false, _expectedKey) != _id)
         { throw new InvalidDataException(); }
         M_Message = message;
+        M_Attached = message.Attachments.Any(_a => _a.Filename == MusicArt.C_Name);
     }
 
     internal async Task RefreshAsync(bool _force = false)
@@ -207,14 +213,18 @@ internal sealed partial class MusicDesk(DiscordSocketClient _client, SocketGuild
         {
             var state = _player.State;
             var now = DateTimeOffset.UtcNow;
-            if (!_force && M_Message != null && ((M_Revision == state.Revision && (state.Status != "재생 중" || now - M_Last < TimeSpan.FromSeconds(20))) ||
+            if (!_force && M_Message != null && ((M_Revision == state.Revision && !ProgressDue(state, M_Elapsed, now - M_Last)) ||
                 now - M_Last < TimeSpan.FromMilliseconds(1200))) { return; }
             Check(Music);
             string key = M_Revision == state.Revision ? M_Key : Id();
             var songs = _library.GetPlayCounts(state.Guild).Take(3).ToList();
             bool connecting = state.Voice.HasValue && (long?)_guild.CurrentUser.VoiceChannel?.Id != state.Voice;
             var view = MusicUi.Panel(state, songs, _access.IsTrial, connecting);
-            var cover = _access.IsTrial ? view.Cover : await M_Cover.CheckAsync(view.Cover, _ct);
+            var cover = _access.IsTrial ? view.Cover : await M_Cover.ResolveAsync(state.Current, _ct);
+            if (_player.State.Revision != state.Revision) { return; }
+            if (cover == MusicArt.C_Url && !_guild.CurrentUser.GetPermissions(Music).AttachFiles) { cover = null; }
+            bool attach = cover == MusicArt.C_Url;
+            using var image = attach && (!M_Attached || M_Message == null) ? new MemoryStream(MusicArt.S_Image, false) : null;
             Check(Music);
             var card = (view with { Cover = cover }).Build("m7:" + key + ":", _site.Run?.TextOnly == true ? null : M_Icons);
             if (M_Posting != null)
@@ -230,8 +240,11 @@ internal sealed partial class MusicDesk(DiscordSocketClient _client, SocketGuild
                 M_Posting = key;
                 try
                 {
-                    M_Message = await Music.SendMessageAsync(components: card, allowedMentions: AllowedMentions.None, options: Options(_ct),
-                        flags: MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification);
+                    const MessageFlags C_Flags = MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification;
+                    M_Message = image == null
+                        ? await Music.SendMessageAsync(components: card, allowedMentions: AllowedMentions.None, options: Options(_ct), flags: C_Flags)
+                        : await Music.SendFileAsync(image, MusicArt.C_Name, components: card, allowedMentions: AllowedMentions.None,
+                            options: Options(_ct), flags: C_Flags);
                     _site.Run?.Own(M_Message);
                 }
                 catch (Discord.Net.HttpException error) when ((int)error.HttpCode is >= 400 and < 500)
@@ -246,13 +259,24 @@ internal sealed partial class MusicDesk(DiscordSocketClient _client, SocketGuild
             else
             {
                 if (!Owned(M_Message, M_MusicId) || _site.Run?.Owns(M_Message) == false) { throw new InvalidDataException(); }
-                try { await M_Message.ModifyAsync(_m => { _m.Components = card; _m.AllowedMentions = AllowedMentions.None; }, Options(_ct)); }
+                try
+                {
+                    await M_Message.ModifyAsync(_m =>
+                    {
+                        _m.Components = card;
+                        _m.AllowedMentions = AllowedMentions.None;
+                        if (image != null) { _m.Attachments = new[] { new FileAttachment(image, MusicArt.C_Name) }; }
+                        else if (!attach && M_Attached) { _m.Attachments = Array.Empty<FileAttachment>(); }
+                    }, Options(_ct));
+                }
                 catch (Discord.Net.HttpException error) when ((int?)error.DiscordCode == 10008)
                 {
                     M_Message = null; M_Key = ""; M_Revision = -1; Remember(); return;
                 }
                 Edits++;
             }
+            M_Attached = attach;
+            M_Elapsed = state.Elapsed;
             M_Last = DateTimeOffset.UtcNow; M_Revision = state.Revision; M_Key = key; M_Top = songs;
         }
         finally { M_Edit.Release(); }
