@@ -6,7 +6,12 @@ namespace DiscordBot.Worker;
 internal static class Audio
 {
     // Native verbose output contains untrusted paths and protocol payloads. Only report managed outcomes.
-    internal static void SilenceNative() => Discord.LibDave.Dave.SetLogSink(static (_, _, _, _) => { });
+    private static readonly Lazy<bool> S_Silent = new(() =>
+    {
+        Discord.LibDave.Dave.SetLogSink(static (_, _, _, _) => { });
+        return true;
+    });
+    internal static void SilenceNative() => _ = S_Silent.Value;
 
     internal static bool CanJoin(bool _view, bool _connect, bool _speak) => _view && _connect && _speak;
 
