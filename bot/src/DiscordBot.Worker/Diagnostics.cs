@@ -7,6 +7,8 @@ using Microsoft.Data.Sqlite;
 
 namespace DiscordBot.Worker;
 
+internal sealed class BirthdayMentionDenied : UnauthorizedAccessException;
+
 internal enum Operation { Startup, Message, Command, Voice, Birthday, Shutdown, Gateway, Watch, Admin, Audio, Database, Codex }
 internal enum Recovery { Failed, Scheduled, Recovered, Uncertain, First, Retrying, Cancelled }
 internal sealed record Location(string File, int Line, string? Method, string? Class = null);
@@ -87,6 +89,7 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
             ToolFailure => "tool_exit",
             OperationCanceledException => "cancellation",
             TimeoutException => "deadline_exceeded",
+            BirthdayMentionDenied => "birthday_mention_denied",
             UnauthorizedAccessException => "authorization",
             InvalidDataException or SqliteException { SqliteErrorCode: 11 or 26 } => "data_integrity",
             SqliteException { SqliteErrorCode: 5 or 6 } => "database_busy",

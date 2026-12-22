@@ -187,6 +187,7 @@ internal static class Admin
             .AddComponent(new TextDisplayBuilder(Detail(_item)))).Build();
 
     internal static string Caption(Incident _item) =>
+        _item.Code == "birthday_mention_denied" ? "생일 전체 멘션 생략 · 채널 권한 부족" :
         (TrialRun.IsSimulated(_item) ? "[모의 장애] " : "") + Feature(_item.Event);
 
     internal static string Feature(Operation _operation) => _operation switch
@@ -209,6 +210,7 @@ internal static class Admin
 
     private static string Diagnosis(Incident _item) => _item.Code switch
     {
+        "birthday_mention_denied" => "생일 채널의 MENTION_EVERYONE 권한이 없어 전체 멘션을 생략했습니다. 축하 카드는 그대로 발송합니다.",
         "tool_text_403_unconfirmed" => "도구 출력 중 403 표기 · HTTP 거부 추정, 응답 미확인",
         "internal" or "transport" => "예외 확인 · 근본 원인 미확인",
         _ => $"관측된 오류 코드 {_item.Code} · 근본 원인 별도 확인"

@@ -304,9 +304,16 @@ internal sealed partial class DiscordAdapter(DiscordSocketClient _client, Commun
         {
             throw new InvalidOperationException("channel");
         }
+        bool MentionEveryone()
+        {
+            if (!_site.LiveSite || _settings.Servers?.Get(_guild) is not { Approved: true, Birthdays: true, BirthdayEveryone: true }) { return false; }
+            if (channel.Guild.CurrentUser.GetPermissions(channel).MentionEveryone) { return true; }
+            _diagnostics.Report(new BirthdayMentionDenied(), Operation.Birthday, Guid.NewGuid());
+            return false;
+        }
         await DiscordCommunity.CelebrateAsync(channel, _users,
             _site.Enabled ? TestServer.Lookup : _id => DiscordCommunity.Member(channel.Guild.GetUser((ulong)_id)),
-            channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles ? _cards : null, _site.Enabled, () => _gateway.Live && _site.Online(_client) && _settings.BirthdayChannel(_guild) == _channel, _token);
+            channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles ? _cards : null, _site.Enabled, () => _gateway.Live && _site.Online(_client) && _settings.BirthdayChannel(_guild) == _channel, _token, _everyone: MentionEveryone);
     }
 
     protected override async Task ExecuteAsync(CancellationToken _stoppingToken)

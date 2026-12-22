@@ -17,6 +17,8 @@ public sealed class MultiGuildTests
         Assert.Throws<UnauthorizedAccessException>(() => Update(11, 1100, "approve"));
         Assert.Throws<UnauthorizedAccessException>(() => Update(9, 900, "chat"));
         Assert.Equal(88, settings.Get(7).Announcement);
+        Assert.True(settings.Get(7).BirthdayEveryone);
+        Assert.False(settings.Get(9).BirthdayEveryone);
         foreach (long guild in new long[] { 9, 10 })
         {
             Assert.Equal(0, Update(guild, 42, "approve").Player);
@@ -55,11 +57,16 @@ public sealed class MultiGuildTests
             Assert.Equal(42, Assert.Single(service.GetRanking(guild)).User);
         }
         await voice.StopAsync(default);
+        Assert.True(Update(9, 900, "everyone").BirthdayEveryone);
+        Assert.False(Update(7, 42, "everyone").BirthdayEveryone);
         Update(9, 42, "revoke");
         Assert.False(await service.HandleMessageAsync(9, 42, 12, 42, "no", f.Clock.Now, false, default));
         var restored = new GuildSettings(f.Root, config);
         Assert.False(restored.Get(9).Approved);
         Assert.True(restored.Get(10).Approved);
+        Assert.True(restored.Get(9).BirthdayEveryone);
+        Assert.False(restored.Get(7).BirthdayEveryone);
+        Assert.False(restored.Get(10).BirthdayEveryone);
         Assert.Equal(91, Update(9, 42, "approve").Announcement);
         Assert.Equal(9, service.GetProfile(9, 42).Xp);
         foreach (var row in settings.Active)
@@ -154,6 +161,7 @@ public sealed class MultiGuildTests
             Assert.All(menu, _m => Assert.InRange(_m.CustomId.Length, 1, 100));
             Assert.Equal(owner, rows.SelectMany(_r => _r.Components).OfType<ButtonComponent>().Any(_b => _b.Label == "승인 해제"));
             Assert.Contains("권한 부족", view.Card.Fields[0].Value);
+            Assert.Contains(menu.SelectMany(_m => _m.Options ?? []), _o => _o.Value == "everyone" && _o.Label == "생일 전체 멘션 켜기");
         }
     }
 

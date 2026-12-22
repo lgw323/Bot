@@ -84,7 +84,7 @@ internal sealed class Commands(Community _service, Diagnostics _diagnostics, Com
         foreach (string mentions in GetChunks(_users.Select(_id => $"<@{_id}>"), 3000))
         {
             int count = mentions.Count(_c => _c == '\n') + 1;
-            var card = GetEmbed("오늘의 생일", $"@everyone 오늘은 {mentions.Replace("\n", ", ")} 님의 생일입니다!\n함께 축하해 주세요!").Build();
+            var card = GetEmbed("오늘의 생일", $"오늘은 {mentions.Replace("\n", ", ")} 님의 생일입니다!\n함께 축하해 주세요!").Build();
             yield return (card, _users.GetRange(offset, count));
             offset += count;
         }

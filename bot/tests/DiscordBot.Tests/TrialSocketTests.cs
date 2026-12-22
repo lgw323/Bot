@@ -38,6 +38,7 @@ public sealed partial class TrialTests
         internal bool Samples { get; init; }
         internal bool Codex { get; init; }
         internal JsonNode? Mentions { get; private set; }
+        internal string? Content { get; private set; }
         private ulong Destination => _site.LiveSite ? _site.PanelChannel : Codex ? _site.Codex : _site.AdminChannel;
         internal bool RateLimited { get; private set; }
         internal bool WrongOwner { get; init; }
@@ -58,7 +59,7 @@ public sealed partial class TrialTests
             Assert.True(Samples);
             var path = _endpoint.Split('?')[0];
             var data = JsonNode.Parse(_json)!.AsObject();
-            if (Codex) { Mentions = data["allowed_mentions"]?.DeepClone(); }
+            if (Codex) { Mentions = data["allowed_mentions"]?.DeepClone(); Content = data["content"]?.ToString(); }
             foreach (string key in data.Where(_p => _p.Value == null || _p.Key is "message_reference" or "allowed_mentions").Select(_p => _p.Key).ToArray())
             {
                 data.Remove(key);
@@ -240,6 +241,47 @@ public sealed partial class TrialTests
             site.Secret,
             Register = _register
         });
+    }
+
+    [Fact]
+    public async Task BirthdayWireAsync()
+    {
+        var site = TestServer.Parse(Config());
+        var wire = new Wire(site) { Samples = true, Codex = true };
+        using var client = new DiscordSocketClient(new DiscordSocketConfig
+        {
+            GatewayHost = "wss://local.invalid",
+            WebSocketProvider = () => wire,
+            RestClientProvider = _ => wire,
+            AlwaysDownloadDefaultStickers = false
+        });
+        await client.LoginAsync(TokenType.Bot, site.Secret, validateToken: false);
+        try
+        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.Ready += () => { ready.TrySetResult(); return Task.CompletedTask; };
+            await client.StartAsync();
+            await wire.Open.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await wire.FeedAsync(new { op = 10, d = new { heartbeat_interval = 40000 } });
+            await wire.FeedAsync(new { op = 0, s = 1, t = "READY", d = wire.Ready() });
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var channel = (IMessageChannel)client.GetChannel(site.Codex);
+            foreach (bool enabled in new[] { true, false })
+            {
+                await DiscordCommunity.CelebrateAsync(channel, [1, 2], _id => new(_id, "@here <@&3>"), null, false,
+                    () => true, default, _everyone: () => enabled);
+                Assert.Equal(enabled ? "@everyone" : "", wire.Content ?? "");
+                Assert.NotNull(wire.Mentions);
+                var parse = wire.Mentions["parse"]?.AsArray();
+                if (enabled) { Assert.Equal("everyone", Assert.Single(parse!)!.ToString()); }
+                else { Assert.True(parse?.Count is null or 0); }
+                Assert.True(wire.Mentions["users"]?.AsArray().Count is null or 0);
+                Assert.True(wire.Mentions["roles"]?.AsArray().Count is null or 0);
+            }
+            Assert.Equal(2, wire.Creates);
+            Assert.Equal(0, wire.Edits);
+        }
+        finally { await client.StopAsync(); await client.LogoutAsync(); }
     }
 
     [Fact]

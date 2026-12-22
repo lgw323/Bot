@@ -33,8 +33,10 @@ internal static class DiscordCommunity
     }
 
     internal static async Task CelebrateAsync(IMessageChannel _channel, List<long> _users, Func<long, Person?> _resolve,
-        CommunityCards? _cards, bool _trial, Func<bool> _permitted, CancellationToken _token, TrialRun? _run = null)
+        CommunityCards? _cards, bool _trial, Func<bool> _permitted, CancellationToken _token, TrialRun? _run = null,
+        Func<bool>? _everyone = null)
     {
+        bool first = true;
         foreach (var (card, users) in Commands.Announcements(_users))
         {
             var people = users.Select(_id => _resolve(_id) ?? new(_id, null)).ToArray();
@@ -42,17 +44,21 @@ internal static class DiscordCommunity
             var image = _cards == null ? null : await _cards.BirthdayAsync(people, _token);
             _token.ThrowIfCancellationRequested();
             if (!_permitted()) { throw new UnauthorizedAccessException(); }
+            bool mention = first && !_trial && _run == null && _everyone?.Invoke() == true;
+            first = false;
+            string? content = mention ? "@everyone" : null;
+            var allowed = mention ? new AllowedMentions(AllowedMentionTypes.Everyone) : AllowedMentions.None;
             var options = new RequestOptions { CancelToken = _token, RetryMode = RetryMode.AlwaysFail };
             if (image == null)
             {
-                var sent = await _channel.SendMessageAsync(embed: message, allowedMentions: AllowedMentions.None, options: options);
+                var sent = await _channel.SendMessageAsync(text: content, embed: message, allowedMentions: allowed, options: options);
                 _run?.Own(sent);
             }
             else
             {
                 using var file = image.Open();
-                var sent = await _channel.SendFileAsync(file, embed: message.ToEmbedBuilder().WithImageUrl("attachment://" + image.Name).Build(),
-                    allowedMentions: AllowedMentions.None, options: options);
+                var sent = await _channel.SendFileAsync(file, text: content, embed: message.ToEmbedBuilder().WithImageUrl("attachment://" + image.Name).Build(),
+                    allowedMentions: allowed, options: options);
                 _run?.Own(sent);
             }
         }

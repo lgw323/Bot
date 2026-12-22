@@ -158,6 +158,7 @@ public class CardTests
     public class Capture : DispatchProxy
     {
         internal List<string> Calls { get; } = [];
+        internal List<(string? Text, AllowedMentions Mentions)> Posts { get; } = [];
         internal string? Description { get; set; }
         internal bool Error { get; set; }
         internal string? Guild { get; set; }
@@ -167,6 +168,11 @@ public class CardTests
         {
             string name = _targetMethod!.Name;
             Calls.Add(name);
+            if (name is "SendFileAsync" or "SendMessageAsync")
+            {
+                Posts.Add((_args!.OfType<string>().SingleOrDefault(), _args!.OfType<AllowedMentions>().Single()));
+                Assert.Equal(RetryMode.AlwaysFail, _args!.OfType<RequestOptions>().Single().RetryMode);
+            }
             if (_args!.OfType<FileAttachment>().FirstOrDefault() is { FileName: not null } file)
             {
                 Assert.True(file.Stream.Length > 1000);
@@ -195,13 +201,23 @@ public class CardTests
         Assert.True(pages.Length > 1);
         Assert.Equal(users, pages.SelectMany(_x => _x.Users));
         var channel = DispatchProxy.Create<IMessageChannel, Capture>();
-        await DiscordCommunity.CelebrateAsync(channel, users, _id => new(_id, "친구"), null, false, () => true, default);
+        await DiscordCommunity.CelebrateAsync(channel, users, _id => new(_id, "@here <@&1>"), null, false, () => true, default, _everyone: () => true);
         var sent = (Capture)channel;
         Assert.Equal(pages.Length, sent.Calls.Count);
         Assert.All(sent.Calls, _c => Assert.Equal("SendMessageAsync", _c));
+        Assert.Equal("@everyone", sent.Posts[0].Text);
+        Assert.Equal(AllowedMentionTypes.Everyone, sent.Posts[0].Mentions.AllowedTypes);
+        Assert.All(pages, _p => Assert.DoesNotContain("@everyone", _p.Card.Description));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             DiscordCommunity.CelebrateAsync(channel, [1], _ => null, null, true, () => false, default));
         Assert.Equal(pages.Length, sent.Calls.Count);
+        await DiscordCommunity.CelebrateAsync(channel, [1], _ => null, null, true, () => true, default, _everyone: () => true);
+        await DiscordCommunity.CelebrateAsync(channel, [1], _ => null, null, false, () => true, default, _everyone: () => false);
+        Assert.All(sent.Posts.Skip(1), _p =>
+        {
+            Assert.True(string.IsNullOrEmpty(_p.Text));
+            Assert.Equal(AllowedMentions.None.AllowedTypes, _p.Mentions.AllowedTypes);
+        });
     }
 
     [Fact]
@@ -252,9 +268,11 @@ public class CardTests
         var channel = DispatchProxy.Create<IMessageChannel, Capture>();
         var sent = (Capture)channel;
         Task SendAsync(CommunityCards _service, CancellationToken _token) =>
-            DiscordCommunity.CelebrateAsync(channel, [1, 2], _id => User((int)_id), _service, false, () => true, _token);
+            DiscordCommunity.CelebrateAsync(channel, [1, 2], _id => User((int)_id), _service, false, () => true, _token, _everyone: () => true);
         await SendAsync(cards, default);
         Assert.Equal(["SendFileAsync"], sent.Calls);
+        Assert.Equal("@everyone", sent.Posts[0].Text);
+        Assert.Equal(AllowedMentionTypes.Everyone, sent.Posts[0].Mentions.AllowedTypes);
         Assert.Contains("여름, 선우", sent.Description);
         await SendAsync(broken, default);
         Assert.Equal("SendMessageAsync", sent.Calls.Last());

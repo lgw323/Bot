@@ -45,6 +45,7 @@ internal sealed partial class DiscordAdapter
             Add("채팅 XP", "chat", _row.ChatXp);
             Add("음성 XP", "voice", _row.VoiceXp);
             Add("생일", "birth", _row.Birthdays);
+            Add("생일 전체 멘션", "everyone", _row.BirthdayEveryone == true);
             Add("Watch", "watch", _row.Watch);
             Add("입퇴장 안내", "speech", _row.Speech);
             card.AddField("기능", string.Join(" · ", status));
@@ -202,7 +203,7 @@ internal sealed partial class DiscordAdapter
             }
             else if (action == "default") { action = "birthday"; }
             else if (action == "toggle" && click.Data.Values?.SingleOrDefault() is string toggle &&
-                toggle is "play" or "chat" or "voice" or "birth" or "watch" or "speech") { action = toggle; }
+                toggle is "play" or "chat" or "voice" or "birth" or "everyone" or "watch" or "speech") { action = toggle; }
             else if (action is not ("approve" or "revoke")) { return; }
             var previous = row;
             try

@@ -5,7 +5,7 @@ namespace DiscordBot.Worker;
 
 internal sealed record GuildOptions(long Guild, long Revision = 0, bool Approved = false, long Main = 0,
     long Music = 0, long Birthday = 0, bool ChatXp = false, bool VoiceXp = false, bool Birthdays = false,
-    bool Playback = false, bool Watch = false, bool Speech = false)
+    bool Playback = false, bool Watch = false, bool Speech = false, bool? BirthdayEveryone = null)
 {
     internal long Announcement => Birthdays ? Birthday == 0 ? Main : Birthday : 0;
     internal long Player => Playback ? Music : 0;
@@ -22,6 +22,7 @@ internal sealed record GuildOptions(long Guild, long Revision = 0, bool Approved
         "chat" => this with { ChatXp = !ChatXp },
         "voice" => this with { VoiceXp = !VoiceXp },
         "birth" => this with { Birthdays = !Birthdays },
+        "everyone" => this with { BirthdayEveryone = BirthdayEveryone != true },
         "play" => this with { Playback = !Playback },
         "watch" => this with { Watch = !Watch },
         "speech" => this with { Speech = !Speech },
@@ -53,12 +54,14 @@ internal sealed class GuildSettings
         if (_root.LinkTarget != null || file.LinkTarget != null || file.Exists && file.Length > 1048576)
         { throw new InvalidDataException(); }
         M_Rows = _settings.Birthdays.Where(_p => _p.Key != M_Management).ToDictionary(_p => _p.Key,
-            _p => new GuildOptions(_p.Key, 0, true, _p.Value, _settings.Music.GetValueOrDefault(_p.Key), 0, true, true, true, true, true, true));
+            _p => new GuildOptions(_p.Key, 0, true, _p.Value, _settings.Music.GetValueOrDefault(_p.Key), 0, true, true, true, true, true, true, BirthdayEveryone: true));
         if (!file.Exists) { return; }
         var saved = JsonSerializer.Deserialize<Saved>(File.ReadAllBytes(M_Path), S_Format);
         if (saved is not { Version: 1 } || saved.Management != M_Management || saved.Servers.Length > 1000)
         { throw new InvalidDataException(); }
-        var rows = saved.Servers.ToDictionary(_r => _r.Guild);
+        // Older settings omit the option. Only the original birthday guild inherits opt-in.
+        var rows = saved.Servers.ToDictionary(_r => _r.Guild,
+            _r => _r with { BirthdayEveryone = _r.BirthdayEveryone ?? M_Rows.ContainsKey(_r.Guild) });
         if (M_Rows.Keys.Except(rows.Keys).Any() || rows.Values.Any(_r => _r.Guild <= 0 || _r.Guild == M_Management ||
             _r.Revision < 0 || _r.Main < 0 || _r.Music < 0 || _r.Birthday < 0 ||
             _r.Music != 0 && (_r.Main == _r.Music || _r.Birthday == _r.Music)))
@@ -66,7 +69,7 @@ internal sealed class GuildSettings
         M_Rows = rows;
     }
 
-    internal GuildOptions Get(long _guild) => M_Rows.GetValueOrDefault(_guild) ?? new(_guild);
+    internal GuildOptions Get(long _guild) => M_Rows.GetValueOrDefault(_guild) ?? new(_guild, BirthdayEveryone: false);
     internal IEnumerable<GuildOptions> Active => M_Rows.Values.Where(_r => _r.Approved);
     internal bool CanEdit(long _guild, bool _owner, bool _admin) => _guild > 0 && _guild != M_Management &&
         (_owner || _admin && Get(_guild).Approved);
