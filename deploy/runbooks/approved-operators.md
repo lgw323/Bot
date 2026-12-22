@@ -45,6 +45,22 @@ The dedicated retry timer checks the private ticket every 30 seconds and only st
 
 Daily cutover requires the matching monitoring release. Bind the existing timer to the reviewed daily service and replace the old calendar override in one change. Check the effective 04:00 Asia/Seoul trigger, persistent catch-up and latest verified data age before committing. If the gap exceeds 25 hours, first verify a transition copy. Keep manual pre-deployment runs independent.
 
+## Worker approval and stopped-state recovery
+
+Use `python -IB deploy/tools/build_operator_assets.py --with-watch --with-worker` to check **19** operator assets. Use a new output directory to stage the set. The launcher and service override are separate from the five lifecycle modules. Staging does not enable a service. Compare the installed Watch bytes and its actual rollback archive with the trusted receipt. Never use a local comparison build as an installed identity. A Python fallback, missing archive, unverified live service, open room, pending invite or queued job blocks the switch.
+
+For the first Worker promotion, reproduce the ARM64 payload from the reviewed remote source. The root-owned review directory is `/opt/discordbot-approved-promotions/worker/<approved>/`. Provide the exact publish tree in `arm/` and a private `approved.json` under read-only access for the deployment account. Pin the following fields independently of the upload.
+
+- `source` is the full public Git commit from the approved bundle subject. `previous` and `approved` are the full private predecessor and candidate commits.
+- `payload` is the SHA-256 inventory fingerprint from `bot/worker_release.py`. `watch` and `fallback` are the distinct verified Watch installations from the active receipt.
+- `files` maps every modified protected contract path to its reviewed SHA-256. Only the three V2 storage adapters and two backup schedule files in the explicit allowlist qualify. Missing, extra or changed paths fail admission. Reviewing schedule files does not enable a timer.
+
+Verify the native tests, release manifest, credentials binding, service user and exclusive lock before enabling the launcher. Bind both the Python and Worker routes to their reviewed manifest digests in the private root-owned `/etc/discordbot/worker-routes.json`. A missing route must block start. Keep new guilds disabled and require owner approval for their settings. Rehearse rollback with the same adapter set. Do not start two clients using the same application token.
+
+Before switching, require a verified backup less than six hours old and independent remote restore. After stopping Bot and confirming process and lock release, the Worker checkpoint uses the three pinned V2 adapters with the predecessor runtime. It takes a committed online SQLite copy between matching Bot state inventories, verifies the restored private copy and preserves explicit favorite rowids. The staging lock marker is local to the temporary copy. Abort on missing or changed state. Watch may continue writing after this recovery point. Preserve the live database during code rollback and reconcile message receipts before admitting work. A database replacement requires a separate loss assessment and decision.
+
+Use `bot/project_status.py` with a fresh v2 collector observation on stdin and an existing private output directory. Missing evidence remains unknown. Check the service, backup publisher and collector together before changing the two daily triggers to one 04:00 trigger. Confirm the first scheduled remote restore before retiring the prior recovery paths.
+
 ## Approved code promotion and rollback
 
 1. Compare the active manifest and health of both services with the approved bundle ref, wheel lock, predecessor receipt and timer source. Check the backup service uses the independent rotation entry point. Prepare a new standalone bundle with `build_approved_bundle.py --previous <prior-bundle> --candidate <reviewed-public-commit> --output <new-bundle>`. An unchanged projection needs no promotion. Check the resulting private approved ref and digest independently.

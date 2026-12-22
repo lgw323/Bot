@@ -13,12 +13,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent if (HERE.parent / "deploy").is_dir() else HERE / ".artifacts/integration/DiscordBot"
 sys.path[:0] = [str(HERE), str(ROOT), str(ROOT / "src")]
 import worker_release as worker
-from deploy.tools import release_archive, watch_slot as watch
+from deploy.tools import prepare_approved_fix as prepare, release_archive, watch_slot as watch
 from discordbot.operations.adapters.build import Builder
 from discordbot.operations.adapters.filesystem import ReleaseStore, atomic_json
 
-BOT = "r-" + "a"*16 + "-" + "b"*16
-NEXT = BOT.replace("a", "c")
+BOT = prepare.identity("a"*40)
+NEXT = prepare.identity("c"*40)
 DB = """CREATE TABLE v2_migrations(state);
 CREATE TABLE v2_watch_owner(lease);
 CREATE TABLE watch_sessions(id);
@@ -123,7 +123,7 @@ def candidate(store, identity):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"synthetic")
         files[name] = worker.sha(path)
-    value = dict(release=identity, commit=identity[2]*40, python="3.12.0", dependency_hash="b"*64,
+    value = dict(release=identity, commit=identity[2]*40, python="3.12.0", dependency_hash=prepare.LOCK,
                  schema_min=5, schema_max=5, built_at="fixture", app_version="0.1.0",
                  entrypoints=["discord-bot", "watch-web", "operations"], config_version=1, files=files)
     atomic_json(folder / "candidate.json", value)
@@ -141,7 +141,24 @@ def bot(base, slots):
             def attach(pin):
                 worker.attach(store, slots, "c"*40, NEXT, source, pin)
             refused(lambda: attach("0"*64))
-            attach(worker.fingerprint(files))
+            review = base / "review"
+            payload = review / ("c"*40) / "arm"
+            payload.parent.mkdir(parents=True)
+            shutil.copytree(source, payload)
+            record = slots.state()
+            row = dict(payload=worker.fingerprint(files), files={}, watch=record["current"],
+                       fallback=record["previous"]["release"])
+            with patch.object(prepare, "WORKER_REVIEW", review), patch.object(prepare, "WATCH_HOME", slots.root), \
+                    patch.object(prepare, "WORKER_HOME", HERE):
+                shutil.copyfile(ROOT / "deploy/tools/watch_slot.py", slots.root / "watch_slot.py")
+                def attach_checked(data):
+                    prepare.attach_reviewed(store, "a"*40, "c"*40, data)
+                refused(lambda: attach_checked(row), (RuntimeError,))
+                # Non-root rehearsal substitutes only the root ownership proof.
+                with patch.object(prepare, "reviewed_file", side_effect=lambda path, _: path.read_bytes().replace(b"\r\n", b"\n")):
+                    refused(lambda: attach_checked(row | {"fallback": row["watch"]}), (RuntimeError,))
+                    refused(lambda: attach_checked(row | {"payload": "0"*64}))
+                    attach_checked(row)
             print("ARM64", len(files), worker.fingerprint(files), flush=True)
         builder.publish(identity)
         digest = worker.sha(store.path(identity) / "manifest.json")

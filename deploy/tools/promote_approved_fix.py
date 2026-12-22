@@ -26,7 +26,8 @@ from uuid import uuid4
 OLD = '22d53d291706d07e6e5f0d5b610b974123ee49cd'
 WHEEL = '87117c98238f8c1fb47144c40b83bdc0436bc703c17e934e1553bc4c2f03b4dd'
 PAIRED_WORKER = '02342284c0afa2448acd9eac9e1c5172970b364f7214da009de5c2b38638d0d5'
-WORKER_SHA256 = 'b28ca96844914a815bedda23409ed3ec561ee1e434a61ab0c782cdf6dea6dec4'
+PREVIOUS_SPLIT_WORKER = 'b28ca96844914a815bedda23409ed3ec561ee1e434a61ab0c782cdf6dea6dec4'
+WORKER_SHA256 = '01187f064ff1df3425caaceee467a2352a9c6cd3c4b330eca1ba907800799f19'
 WATCH = Path('/opt/watch-relay')
 INITIAL_PAIR = 'r-a7efc6f413b614b7-87117c98238f8c1f'
 # Pin the two operations entrypoints independently from the signed application release.
@@ -538,7 +539,8 @@ class Promotion:
         info = json.loads(self.receipt.read_bytes())
         worker = digest(self.staged_worker)
         # Previously settled paired receipts retain their original pinned worker.
-        need((worker == WORKER_SHA256 or (not self.watch and worker == PAIRED_WORKER)) and
+        need((worker == WORKER_SHA256 or (self.watch and worker == PREVIOUS_SPLIT_WORKER)
+              or (not self.watch and worker == PAIRED_WORKER)) and
              info == {'previous': self.old, 'commit': self.new, 'bundle': self.sha, 'worker': worker,
                       'old_bundle': digest(self.old_bundle)} and digest(self.new_bundle) == self.sha
              and ref(self.old_bundle) == self.old and ref(self.new_bundle) == self.new, 'prepared_receipt_changed')

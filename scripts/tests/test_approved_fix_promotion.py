@@ -297,3 +297,129 @@ def test_native_worker_report_rejects_unexpected_shapes():
     raw = json.dumps({'failed_tests': ['/private/data'], 'error_types': ['secret exception'],
         'missing_modules': ['../private'], 'pytest_counts': {'passed': True}, 'log': 'private'}).encode()
     assert promotion.test_details(raw) == {}
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_build_reconciles_inventory_before_optional_worker_attachment(tmp_path, monkeypatch, review):
+    from discordbot.operations.adapters.source import SourceBuilder
+
+    previous, commit, source = 'a'*40, 'b'*40, 'c'*40
+    monkeypatch.setattr(worker, 'ROOT', tmp_path)
+    monkeypatch.setattr(worker, 'WORKER_REVIEW', tmp_path / 'review')
+    name = 'src/example.py'
+    oid = hashlib.sha1(b'blob 1\0x').hexdigest()
+    listing = f'100644 blob {oid}\t{name}\0'
+    replies = {'bundle': f'{commit} {worker.REF}', 'rev-parse': commit, 'ls-tree': listing,
+               'show': 'Approved source ' + source}
+    monkeypatch.setattr(worker, 'run_git', lambda repo, verb, *args: replies.get(verb, ''))
+    def fake_build(self, ref):
+        item = tmp_path / 'releases' / worker.identity(ref) / 'app' / name
+        item.parent.mkdir(parents=True)
+        item.write_bytes(b'x')
+        return worker.identity(ref)
+    monkeypatch.setattr(SourceBuilder, 'build', fake_build)
+    meta = dict(source=source, previous=previous, approved=commit, payload='d'*64, files={},
+                watch='watch-' + 'e'*64, fallback='watch-' + 'f'*64)
+    attach = Mock()
+    monkeypatch.setattr(worker, 'attach_reviewed', attach)
+    if review:
+        (worker.WORKER_REVIEW / commit).mkdir(parents=True)
+        monkeypatch.setattr(worker, 'reviewed_file', lambda *args: json.dumps(meta).encode())
+    worker.build(commit, tmp_path / 'fixture.bundle', previous, bot_only=review)
+    if review:
+        attach.assert_called_once()
+        assert attach.call_args.args[1:] == (previous, commit, meta)
+    else:
+        attach.assert_not_called()
+
+
+def test_stopped_snapshot_captures_state_and_favorites_and_refuses_drift(tmp_path, monkeypatch):
+    from discordbot.storage.adapters import worker_state
+    import sqlite3
+    from contextlib import closing
+
+    source = tmp_path / 'data/bot_database.db'
+    source.parent.mkdir()
+    state = tmp_path / 'state'
+    state.mkdir()
+    item = state / 'music_state.json'
+    item.write_bytes(b'{"7":{}}')
+    with closing(sqlite3.connect(source)) as db:
+        db.execute('pragma journal_mode=wal')
+        db.execute('create table favorites(title text)')
+        db.execute("insert into favorites(rowid, title) values (33, 'fixture')")
+        db.commit()
+        dst = tmp_path / 'stopped'
+        dst.mkdir()
+        result = worker.stopped_snapshot(source, dst)
+        assert worker_state.capture(result) == {'music_state.json': b'{"7":{}}'}
+        with closing(sqlite3.connect(result)) as check:
+            assert check.execute('select rowid from favorites').fetchall() == [(33,)]
+        drift = tmp_path / 'drift'
+        drift.mkdir()
+        monkeypatch.setattr(worker, 'online_snapshot', lambda *args: item.write_bytes(b'{}'))
+        with pytest.raises(RuntimeError, match='stopped_state_changed'):
+            worker.stopped_snapshot(source, drift)
+
+
+def test_checkpoint_overlay_rejects_unreviewed_bytes(tmp_path):
+    import shutil
+    path = Path('src/discordbot/storage/adapters')
+    (tmp_path / path).mkdir(parents=True)
+    for name in ('worker_state.py', 'recovery.py', 'v2_order.py'):
+        shutil.copyfile(Path(__file__).resolve().parents[2] / path / name, tmp_path / path / name)
+    from subprocess import run
+    code = ("from pathlib import Path; from deploy.tools import prepare_approved_fix as w; "
+            "p=Path(__import__('sys').argv[1]); w.worker_adapters(p,p/'overlay'); "
+            "from discordbot.storage.adapters import recovery,worker_state,v2_order; "
+            "assert all(Path(m.__file__).parent==p/'overlay' for m in (recovery,worker_state,v2_order))")
+    cmd = [sys.executable, '-B', '-c', code, str(tmp_path)]
+    run(cmd, check=True)
+    cmd[3] = code.replace('overlay', 'second')
+    (tmp_path / path / 'worker_state.py').write_bytes(b'changed')
+    failure = run(cmd, capture_output=True)
+    assert failure.returncode != 0 and b'checkpoint_adapter_changed' in failure.stderr
+
+
+def test_private_checkpoint_restores_explicit_rowid_and_state(tmp_path):
+    import asyncio
+    from contextlib import closing
+    from cryptography.fernet import Fernet
+    import sqlite3
+    from discordbot.operations.adapters.deployment import Audit, backup_once
+    from discordbot.storage.adapters import worker_state
+    from discordbot.storage.adapters.execution import DatabaseConfig, SqliteDatabase
+    from discordbot.storage.adapters.recovery import DataRecovery, RecoveryCandidate
+    from discordbot.storage.ports.contracts import DatabaseRequest
+
+    async def exercise():
+        key = Fernet.generate_key()
+        source = tmp_path / 'data/bot_database.db'
+        for name in ('state', 'data', 'backup', 'audit', 'copy'):
+            (tmp_path / name).mkdir()
+        # The first cutover starts with a Python state file and no Worker lock.
+        (tmp_path / 'state/music_state.json').write_bytes(b'{"7":{}}')
+        database = SqliteDatabase(DatabaseConfig(source))
+        try:
+            await DataRecovery(database).bootstrap(DatabaseRequest.within(10))
+        finally:
+            await database.stop()
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("INSERT INTO favorites(rowid,user_id,url,title) VALUES(33,1,'fixture','test')")
+            db.commit()
+        copy = worker.stopped_snapshot(source, tmp_path / 'copy')
+        cfg = SimpleNamespace(database=copy, backups=tmp_path / 'backup', secrets=SimpleNamespace(db_key=key),
+                              key_id='fixture', backup_remote=None)
+        identity = await backup_once(cfg, Audit(tmp_path / 'audit'), worker.identity('a'*40))
+        target = tmp_path / 'pair'
+        isolated = SqliteDatabase(DatabaseConfig(tmp_path / 'unused.db'))
+        try:
+            await worker_state.restore_pair(DataRecovery(isolated), RecoveryCandidate(cfg.backups / (identity+'.enc'), key),
+                                            target, DatabaseRequest.within(10))
+        finally:
+            await isolated.stop()
+        assert worker_state.collect(target / 'state') == {'music_state.json': b'{"7":{}}'}
+        with closing(sqlite3.connect(target / 'bot_database.db')) as db:
+            assert db.execute('SELECT rowid FROM favorites').fetchall() == [(33,)]
+        assert not (tmp_path / 'state/csharp.lock').exists()
+    asyncio.run(exercise())

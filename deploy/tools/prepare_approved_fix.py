@@ -113,10 +113,65 @@ def run_git(repo: Path, *args: str) -> str:
                GIT_CONFIG_GLOBAL='/dev/null', GIT_ALLOW_PROTOCOL='file', GIT_TERMINAL_PROMPT='0')
     command = ['/usr/bin/git', '-c', 'core.hooksPath=/dev/null', *args]
     return subprocess.run(command, cwd=repo, env=env, check=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True, timeout=120).stdout.strip()
+                          stderr=subprocess.DEVNULL, text=True, timeout=120).stdout.rstrip('\n')
 
 
-def build(commit: str, bundle: Path, previous: str) -> None:
+WORKER_HOME = Path('/opt/pi-rollback/discordbot-watch')
+WATCH_HOME = Path('/opt/watch-relay')
+WORKER_REVIEW = Path('/opt/discordbot-approved-promotions/worker')
+WORKER_INPUTS = {
+    'src/discordbot/storage/adapters/recovery.py',
+    'src/discordbot/storage/adapters/v2_order.py',
+    'src/discordbot/storage/adapters/worker_state.py',
+    'deploy/systemd/discordbot-backup.timer',
+    'deploy/systemd/discordbot-backup-daily.service',
+}
+
+
+def reviewed_file(path: Path, limit: int) -> bytes:
+    meta = path.lstat()
+    need(path.is_absolute() and path.resolve(strict=True) == path and stat.S_ISREG(meta.st_mode)
+         and meta.st_nlink == 1 and 0 < meta.st_size <= limit, 'invalid_worker_input')
+    for item in (path, *path.parents):
+        info = item.lstat()
+        need(info.st_uid == 0 and not info.st_mode & 0o022, 'untrusted_worker_input')
+    return path.read_bytes()
+
+
+def validate_review(row: dict, previous: str, commit: str, subject: str, changed: set[str]) -> None:
+    need(set(row) == {'source', 'previous', 'approved', 'payload', 'files', 'watch', 'fallback'}
+         and row['previous'] == previous and row['approved'] == commit
+         and re.fullmatch('[a-f0-9]{40}', row['source']) and subject == 'Approved source ' + row['source']
+         and re.fullmatch('[a-f0-9]{64}', row['payload'])
+         and isinstance(row['files'], dict) and set(row['files']) == changed <= WORKER_INPUTS,
+         'invalid_worker_review')
+
+
+def attach_reviewed(store, previous: str, commit: str, row: dict) -> None:
+    import importlib.util
+
+    def helper(path, pin):
+        data = reviewed_file(path, 65536)
+        need(hashlib.sha256(data).hexdigest() == pin, 'worker_helper_changed')
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        module = importlib.util.module_from_spec(spec)
+        exec(compile(data, str(path), 'exec'), module.__dict__)
+        return module
+
+    relay = helper(WATCH_HOME / 'watch_slot.py', 'c442b52e7be2d979d18fb446ad7a13f517f2aedcf1ed5d5702c749d0452e51af')
+    worker = helper(WORKER_HOME / 'worker_release.py', '6a007781784ebd695fd5a4ba58b6bda30b90f35ba252e2983caa27f69d294926')
+    slots = relay.Slots(WATCH_HOME, None, identity(previous))
+    state = worker.independent(slots)
+    need(state['current'] == row['watch'] and state['previous']['release'] == row['fallback'],
+         'watch_review_changed')
+    for name, expected in row['files'].items():
+        source = store.path(identity(commit)) / 'app' / name
+        need(source.is_file() and not source.is_symlink()
+             and hashlib.sha256(source.read_bytes()).hexdigest() == expected, 'contract_pin_changed')
+    worker.attach(store, slots, commit, identity(commit), WORKER_REVIEW / commit / 'arm', row['payload'])
+
+
+def build(commit: str, bundle: Path, previous: str, *, bot_only: bool = False) -> None:
     from discordbot.operations.adapters.build import CommandRunner
     from discordbot.operations.adapters.filesystem import ReleaseStore
     from discordbot.operations.adapters.source import SourceBuilder
@@ -136,7 +191,18 @@ def build(commit: str, bundle: Path, previous: str) -> None:
         immutable = ('deploy', 'requirements.txt', 'requirements-dev.txt', 'pyproject.toml',
                      'src/discordbot/storage', 'src/discordbot/operations/adapters/recovery.py',
                      'src/discordbot/operations/adapters/deployment.py')
-        need(not run_git(repo, 'diff', '--name-only', previous, commit, '--', *immutable), 'deployment_contract_changed')
+        changes = set(filter(None, run_git(repo, 'diff', '--no-renames', '--name-only', '-z',
+                                          previous, commit, '--', *immutable).split('\0')))
+        review = WORKER_REVIEW / commit / 'approved.json'
+        approval = None
+        try:
+            review.parent.lstat()
+        except FileNotFoundError:
+            need(not changes, 'deployment_contract_changed')
+        else:
+            need(bot_only, 'worker_requires_independent_watch')
+            approval = json.loads(reviewed_file(review, 8192))
+            validate_review(approval, previous, commit, run_git(repo, 'show', '-s', '--format=%s', commit), changes)
         policy = Path(directory) / 'policy.json'
         policy.write_text(json.dumps({'repository': str(repo), 'ref': REF}))
         builder = SourceBuilder(store, CommandRunner(), policy, WHEELS)
@@ -160,6 +226,8 @@ def build(commit: str, bundle: Path, previous: str) -> None:
                 need(expected.get(name) == git_id, 'source_blob_mismatch')
                 checked.add(name)
         need(checked == set(expected), 'source_inventory_mismatch')
+        if approval is not None:
+            attach_reviewed(store, previous, commit, approval)
 
 
 def test(commit: str, bundle: Path) -> None:
@@ -218,7 +286,43 @@ def online_snapshot(database: Path, target: Path) -> None:
             need(snapshot.execute('PRAGMA integrity_check').fetchall() == [('ok',)], 'checkpoint_unverified')
 
 
-async def checkpoint(destination: Path, *, bot_only: bool = False) -> None:
+def worker_adapters(app: Path, overlay: Path) -> None:
+    """Use only the reviewed V2 modules with the predecessor's operations runtime."""
+    from discordbot.storage import adapters
+    pins = {
+        'recovery': '6fbc775136abd06d4d1dbf39162fbb0f789841ae2732cf35195ac544aed36444',
+        'v2_order': 'a50ef6007f11d80dfd095d5eec86a53a43b926adc2bd3e6e8de5c5553f874041',
+        'worker_state': '8a6679b9aa6cc86e19f2ec5c7c7c3f7a5821985c23be85561344161afa7e3935',
+    }
+    overlay.mkdir(mode=0o700)
+    for name, pin in pins.items():
+        source = app / 'src/discordbot/storage/adapters' / (name + '.py')
+        need(source.resolve(strict=True) == source and stat.S_ISREG(source.lstat().st_mode)
+             and source.stat().st_size < 131072 and f'{adapters.__name__}.{name}' not in sys.modules,
+             'unexpected_checkpoint_adapter')
+        data = source.read_bytes()
+        need(hashlib.sha256(data).hexdigest() == pin, 'checkpoint_adapter_changed')
+        with (overlay / source.name).open('xb') as target:
+            target.write(data)
+    adapters.__path__.insert(0, str(overlay))
+
+
+def stopped_snapshot(database: Path, destination: Path) -> Path:
+    """Take one committed Watch-aware copy between matching stopped Bot state inventories."""
+    from discordbot.storage.adapters import worker_state
+    root = database.parent.parent / 'state'
+    files = worker_state.collect(root)
+    target = destination / 'data' / database.name
+    target.parent.mkdir(mode=0o700)
+    online_snapshot(database, target)
+    need(worker_state.collect(root) == files, 'stopped_state_changed')
+    worker_state.restore_new(destination / 'state', files)
+    (destination / 'state/csharp.lock').touch(mode=0o600, exist_ok=False)
+    need(worker_state.capture(target) == files, 'stopped_state_missing')
+    return target
+
+
+async def checkpoint(destination: Path, *, bot_only: bool = False, paired_state: bool = False) -> None:
     from discordbot.operations.adapters.audit import Audit
     from discordbot.operations.adapters.deployment import backup_once
 
@@ -232,7 +336,10 @@ async def checkpoint(destination: Path, *, bot_only: bool = False) -> None:
     # Only the paired, fully stopped path may copy SQLite files directly.
     with tempfile.TemporaryDirectory(dir=destination) as tmp:
         copy = Path(tmp) / database.name
-        if bot_only:
+        if paired_state:
+            need(bot_only, 'worker_requires_independent_watch')
+            copy = stopped_snapshot(database, Path(tmp))
+        elif bot_only:
             online_snapshot(database, copy)
         else:
             for suffix in ('', '-wal', '-journal'):
@@ -275,7 +382,7 @@ def main() -> int:
     base = Path('/run/discordbot-promotion-base') if a.mode in ('build', 'test', 'publish') else ROOT / 'releases' / identity(a.previous)
     sys.path.insert(0, str(base / 'app/src'))
     if a.mode == 'build':
-        build(a.commit, Path(a.argument), a.previous)
+        build(a.commit, Path(a.argument), a.previous, bot_only=a.bot_only)
     elif a.mode == 'test':
         test(a.commit, Path(a.argument))
     elif a.mode == 'publish':
@@ -296,7 +403,16 @@ def main() -> int:
             CgroupQuiescence().verify(unit)
     else:
         if a.bot_only:
-            asyncio.run(checkpoint(Path(a.argument), bot_only=True))
+            candidate = ROOT / 'releases' / identity(a.commit) / 'app'
+            paired = os.path.lexists(candidate / 'worker')
+            if paired:
+                with tempfile.TemporaryDirectory(dir=a.argument) as tmp:
+                    worker_adapters(candidate, Path(tmp) / 'adapters')
+                    asyncio.run(checkpoint(Path(a.argument), bot_only=True, paired_state=True))
+            else:
+                need(not os.path.lexists(base / 'app/worker') and not os.path.lexists(WORKER_REVIEW / a.commit),
+                     'worker_checkpoint_required')
+                asyncio.run(checkpoint(Path(a.argument), bot_only=True))
         else:
             asyncio.run(checkpoint(Path(a.argument)))
     print('verified', a.mode, flush=True)

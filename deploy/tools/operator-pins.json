@@ -36,8 +36,8 @@
   },
   "lifecycle": {
     "manage.py": "4bf716f355d6ef765acb265a18914f5df5c14d0be0f4580bcc05f8392d409412",
-    "prepare_approved_fix.py": "b28ca96844914a815bedda23409ed3ec561ee1e434a61ab0c782cdf6dea6dec4",
-    "promote_approved_fix.py": "149363eb369c1f6bc34313e6059b71223b53b7c445b0d8d6a09f6b0e412b03c1",
+    "prepare_approved_fix.py": "01187f064ff1df3425caaceee467a2352a9c6cd3c4b330eca1ba907800799f19",
+    "promote_approved_fix.py": "0ac774d802e8272a43a0448bebb2f91cf2ef909c76e0695b8901b64569ac73a5",
     "release_archive.py": "240e9a66741fda4f1f5dfcfd0664dfd24c50bb142f6adf134e3bfec900c00467",
     "restore_previous.py": "3dc4ac841fe8915d1dbafa79452ccdabf72e3550ad1bbb46536bb1ff6272f496"
   },
@@ -48,5 +48,9 @@
     "tools/watch-transition.service": "b62673bd65ef1ffe0fd5a3c5fc69f6ea3f6f9493999c01168cce7ba362ad4c2b",
     "tools/watch_slot.py": "c442b52e7be2d979d18fb446ad7a13f517f2aedcf1ed5d5702c749d0452e51af"
   },
-  "watch_admission": "d1eae3b607c187bf0388d6299836315c8561786158c52d3ad58e9ae2b53f0eb9"
+  "watch_admission": "d1eae3b607c187bf0388d6299836315c8561786158c52d3ad58e9ae2b53f0eb9",
+  "worker": {
+    "99-worker.conf": "25ec608d2846f6fe08707deaaf20f2a33e4a532a0c1a4a728d04b038bece9380",
+    "worker_release.py": "6a007781784ebd695fd5a4ba58b6bda30b90f35ba252e2983caa27f69d294926"
+  }
 }

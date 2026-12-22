@@ -28,6 +28,12 @@ def test_operator_assets(tmp_path, monkeypatch):
     assert len(payload) == 12
     split = assets.artifacts(with_watch=True)
     assert len(split) == 17
+    with pytest.raises(ValueError, match='independent Watch'):
+        assets.artifacts(with_worker=True)
+    candidate = assets.artifacts(with_watch=True, with_worker=True)
+    assert len(candidate) == 19
+    assert b'worker_release.py' in candidate['discord-bot.service.d/99-worker.conf']
+    assert b'independent(slots)' in candidate['discordbot-watch/worker_release.py']
     assert b"ExecStopPost=" in split["systemd/watch-transition.service"]
     assert b"watch_slot.py launch" in split["watch-web.service.d/99-watch-relay.conf"]
     assert b"def fence_legacy" in split["watch-relay/watch_slot.py"]
@@ -85,3 +91,20 @@ if __name__ == '__main__':
     raise SystemExit(pytest.main(['-p', 'pytest_asyncio.plugin', '-p', 'no:cacheprovider',
                                  '--noconftest', '--tb=short', '-q', '--basetemp=cases',
                                  str(Path(__file__).with_name('rotation_cases.py'))]))
+
+
+def test_worker_contract_requires_explicit_source_and_only_reviewed_inputs():
+    from deploy.tools.prepare_approved_fix import validate_review
+
+    source, old, commit = 'a' * 40, 'b' * 40, 'c' * 40
+    key = 'src/discordbot/storage/adapters/worker_state.py'
+    row = dict(previous=old, approved=commit, source=source, payload='d' * 64,
+               watch='watch-' + 'e' * 64, fallback='watch-' + 'f' * 64, files={key: '1' * 64})
+    validate_review(row, old, commit, 'Approved source ' + source, {key})
+    for candidate in (row | {'source': old}, row | {'previous': commit}, row | {'approved': old},
+                      row | {'payload': ''}, row | {'files': {}}):
+        with pytest.raises(RuntimeError):
+            validate_review(candidate, old, commit, 'Approved source ' + source, {key})
+    with pytest.raises(RuntimeError):
+        validate_review(row | {'files': {'deploy/launch.py': '0' * 64}}, old, commit,
+                        'Approved source ' + source, {'deploy/launch.py'})
