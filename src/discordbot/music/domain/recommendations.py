@@ -72,6 +72,8 @@ def queries(seed: Track) -> tuple[str, ...]:
 
 def choose(seed: Track, candidates: tuple[Track, ...], recent: tuple[Track, ...],
            preferences: tuple[Track, ...]) -> Track | None:
+    # After a skip the seed may be an older request outside the recent window.
+    recent = (*recent, seed) if seed not in recent else recent
     videos = {_video_id(t.url) or t.url for t in recent}
     songs = {_song_key(t) for t in recent}
     genres, moods = _tags(seed.title, _GENRES), _tags(seed.title, _MOODS)
@@ -90,10 +92,12 @@ def choose(seed: Track, candidates: tuple[Track, ...], recent: tuple[Track, ...]
             continue
         artist = _artist(track).casefold()
         # Musical continuity outweighs channel preference, including on compilations.
-        points = 5 * genre_match + 4 * mood_match
+        points = 4 * genre_match + 7 * mood_match
         points += 2 * (artist in artists) + bool((genre | mood) & preferred)
-        if artist and len(recent) >= 2 and all(_artist(t).casefold() == artist for t in recent[-2:]):
+        if artist and recent and _artist(recent[-1]).casefold() == artist:
             points -= 3
+            if len(recent) >= 2 and _artist(recent[-2]).casefold() == artist:
+                points -= 2
         # Provider order breaks ties, retaining the seed mix's own relevance ranking.
         if best is None or points > best_score:
             best, best_score = track, points

@@ -14,6 +14,7 @@ async def open_volume(control, state):
     try:
         button = next(item for item in view.walk_children() if getattr(item, "custom_id", None) == "music:volume")
         request = interaction()
+        request.data = {"id": button.id}
         await button.callback(request)
         request.response.defer.assert_not_awaited()
         return request.response.send_modal.await_args.args[0]
@@ -35,7 +36,7 @@ async def test_volume_is_private_persisted_and_applies_on_next_start(rig, percen
         modal = await open_volume(control, first)
         assert isinstance(modal.children[0], discord.ui.Label)
         assert modal.children[0].component.default == "50"
-        assert "다음 음악 재생부터" in modal.children[0].description
+        assert "현재 곡과 다음 음악" in modal.children[0].description
         request = interaction()
         await submit(modal, request, percent)
         request.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
@@ -44,6 +45,7 @@ async def test_volume_is_private_persisted_and_applies_on_next_start(rig, percen
         assert rig[6].set_volume.await_args.args[:2] == (100, factor)
         current = actor.projection()
         assert current.volume == factor and current.attempt == first.attempt
+        rig[3].set_volume.assert_awaited_once_with(factor)
         rig[3].start.assert_awaited_once()
         rig[3].stop.assert_not_awaited()
         await actor.ask("skip", session_id=first.session_id)
@@ -72,6 +74,7 @@ async def test_volume_rejects_out_of_range_and_wrong_context(rig, value, kwargs)
 async def test_volume_modal_cannot_overwrite_a_new_setting_or_alarm_legacy_data(rig):
     control, actor = controller(rig)
     try:
+        await actor.ask("connect", channel_id=123)
         await actor.ask("volume", value=3.5)
         modal = await open_volume(control, actor.projection())
         assert modal.children[0].component.default == "200" and actor.projection().volume == 3.5

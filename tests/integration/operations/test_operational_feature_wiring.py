@@ -108,8 +108,11 @@ def assembled(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 async def test_production_wires_persistent_controls_and_safe_results_to_existing_state(assembled):
     module, feature, settings, calls, events = assembled
+    settings.music_channels = ((100, 55),)
     await feature.start()
     try:
+        assert calls['engagement'][0][2].music_channels == settings.music_channels
+        assert calls['music'][1]['channels'] == dict(settings.music_channels)
         args, kwargs = calls['logs']
         assert args[1] == settings.log_channel != settings.admin_channel
         assert kwargs == dict(state=settings.state, executor=feature.runtime.executor, release=feature.config.release)
@@ -130,8 +133,13 @@ async def test_production_wires_persistent_controls_and_safe_results_to_existing
         assert isinstance(kwargs['services'], module.ReadOnlyServiceStatus)
         assert kwargs['services'].executor is feature.runtime.executor
         assert kwargs['services'].endpoints['bot'] == (settings.discord_health_port, '/health/ready')
-        assert kwargs['services'].endpoints['watch'] == (settings.watch_health_port, '/health/ready')
+        assert set(kwargs['services'].endpoints) == {'bot'}
+        assert 'money_status' not in kwargs
+        assert 'services' in kwargs
         assert events[-2:] == [('start', 'logs'), ('start', 'panel')]
+        assert feature.logs.authorize_detail(settings.master)
+        assert not feature.logs.authorize_detail(True)
+        assert not feature.logs.authorize_detail(settings.master + 1)
         assert feature.logs.on_delivered.__self__ is feature.operations
         assert feature.logs.panel_link_provider.__self__ is feature.operations
         feature.logs.on_delivered(445)

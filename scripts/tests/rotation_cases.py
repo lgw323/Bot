@@ -238,8 +238,9 @@ async def test_end_to_end(backup,store,tmp_path):
     root = backup.root
     (root/'remote-work').mkdir()
     log = []
+    usage = {}
     def execute(token=None):
-        return r.rotate(root,git,i,marker,previous,token,policy=(2,3,1),log=log.append)
+        return r.rotate(root,git,i,marker,previous,token,policy=(2,3,1),log=log.append,usage=usage)
     lock = tmp_path/'operations.lock'
     with ExclusiveLock(lock).acquire():
         with pytest.raises(ConflictError),ExclusiveLock(lock).acquire():
@@ -261,6 +262,8 @@ async def test_end_to_end(backup,store,tmp_path):
                     execute()
                 marker['remote_restored']=True
                 plan,token = execute()
+                assert usage['remote'] == min(n+1, 4)
+                preview = usage.copy()
                 assert len(plan['local'])==int(n>=2)
                 assert len(plan['remote'])==int(n>=3)
                 with pytest.raises(r.Blocked,match='approval_stale'):
@@ -274,6 +277,7 @@ async def test_end_to_end(backup,store,tmp_path):
                     assert sum(c[0]=='push' for c in git.transport.calls)==pushes+1
                     assert log[-1].startswith('rotation remote_rotate ')
                     assert snapshot(root)==before
+                    assert usage == preview
                     git.transport.reject_push=False
                 if n == 4:
                     with patch.object(r, 'POLICY', (2,3,1)):
@@ -288,9 +292,122 @@ async def test_end_to_end(backup,store,tmp_path):
     with r.TemporaryDirectory(dir=git.workspace) as t:
         repo = Path(t)
         tip = git.fetch(repo)
-        assert len(git.tree(repo,tip))==6
+        paths = git.tree(repo,tip)
+        assert len(paths)==6
+        assert usage == dict(remote=3, remote_bytes=sum(
+            len(git.command(repo,'show',tip+':'+name)) for name in paths))
         assert git.command(repo,'show',tip+':legacy-evidence.txt')==b'retained legacy evidence'
     alternate = previous[1]
     isolated.root = tmp_path/'alt'
     git.download(alternate,isolated.root)
     assert await isolated.restore(tmp_path/'alt.db',RELEASE,candidates=(alternate,))==alternate
+
+
+def test_retry_bounds_and_reconciliation(tmp_path):
+    from retry import plan, run_due
+    lock = ExclusiveLock(tmp_path / "retry.lock")
+    assert plan(0, 0, "sqlite/busy", "snapshot").due == 300
+    assert plan(301, 1, "sqlite/locked", "snapshot").due == 1201
+    assert plan(1201, 2, "sqlite/busy", "snapshot") is None
+    for code in ("filesystem/permission", "filesystem/full", "sqlite/full", "DataIntegrityError", "unknown"):
+        assert plan(0, 0, code, "snapshot") is None
+    for state in ("unknown", "diverged", "mismatch"):
+        assert plan(0, 0, "network/timeout", "publish", identity="same", reconcile=lambda _: state) is None
+    absent = lambda _: "absent_unchanged_head"
+    item = plan(0, 0, "network/timeout", "publish", identity="same", reconcile=absent)
+    assert item.action == "publish"
+    opts = dict(clock=lambda: 300, lock=lock, still_current=lambda _: True,
+                reconcile=absent, execute=lambda *args: args, deadline=480)
+    assert run_due(item, **opts) == ("publish", "same", 480)
+    assert run_due(item, **(opts | dict(reconcile=lambda _: "identical"))) == ("verify", "same", 480)
+    for change in (dict(deadline=300), dict(clock=lambda: 299), dict(still_current=lambda _: False),
+                   dict(reconcile=lambda _: "unknown")):
+        assert run_due(item, **(opts | change)) is None
+    with lock.acquire(), pytest.raises(ConflictError):
+        run_due(item, **opts)
+
+
+@pytest.mark.asyncio
+async def test_backup_wait_and_error_codes(backup):
+    import errno
+    import sqlite3
+    import asyncio
+    import time
+    from contextlib import closing
+    from discordbot.storage.adapters.execution import connect, WorkControl
+    from discordbot.storage.ports.contracts import DatabaseRequest
+    from discordbot.platform.errors import DatabaseUnavailableError
+    path = backup.database.config.path
+    with closing(sqlite3.connect(path, isolation_level=None)) as writer:
+        assert writer.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+        with closing(connect(path, WorkControl(DatabaseRequest.within(0.2)), writable=False)) as reader:
+            assert 0 < reader.execute("PRAGMA busy_timeout").fetchone()[0] <= 200
+        writer.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(sqlite3.OperationalError) as old:
+            connect(path, WorkControl(DatabaseRequest.within(2)), writable=False, busy_seconds=0.1)
+        assert old.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+        asyncio.get_running_loop().call_later(0.35, writer.rollback)
+        assert await backup.create(RELEASE)
+        writer.execute("BEGIN EXCLUSIVE")
+        start = time.monotonic()
+        with pytest.raises(DatabaseUnavailableError) as busy:
+            await backup.create(RELEASE)
+        assert failure_code(busy.value) == "sqlite/busy"
+        assert 0.9 < time.monotonic() - start < 3
+        writer.rollback()
+    for number, tag in [(errno.EACCES, "permission"), (errno.ENOSPC, "full")]:
+        with patch("discordbot.storage.adapters.files.tempfile.mkstemp", side_effect=OSError(number, "private")):
+            with pytest.raises(DatabaseUnavailableError) as exc:
+                await backup.create(RELEASE)
+        assert failure_code(exc.value) == "filesystem/" + tag
+
+
+
+@pytest.mark.asyncio
+async def test_calendar_restart_and_pressure(backup,tmp_path):
+    root = backup.root
+    await seed(backup, 5)
+    before = snapshot(root)
+    ids = r.inventory(root)
+    pending = r.workspace(root)/'rotation.pending'
+    pending.mkdir()
+    files = {ids[-1]+s:r.sha(root/(ids[-1]+s)) for s in ('.enc','.json')}
+    r.write(pending/'plan',files)
+    n = next(iter(files))
+    (root/n).rename(pending/n)
+    r.settle(root)
+    assert before == snapshot(root)
+    pending.mkdir()
+    r.write(pending/'plan',files)
+    for n in files:
+        (root/n).rename(pending/n)
+    r.write(pending/'committed',True)
+    (pending/n).unlink()
+    r.settle(root)
+    assert r.inventory(root)==ids[:-1]
+    folder = r.private_dir(r.workspace(root)/'held')
+    stage = r.private_dir(folder/(ids[1]+'.moving'))
+    (root/(ids[1]+'.enc')).rename(stage/(ids[1]+'.enc'))
+    r.settle(root)
+    assert r.inventory(root)==[ids[0],ids[2],ids[3]]
+    assert (folder/ids[1]/(ids[1]+'.json')).exists()
+
+
+def test_kst_calendar_and_protection():
+    from retry import KST, slot, calendar_plan
+    from datetime import datetime, timezone
+    def ts(day):
+        return datetime.fromisoformat(day).replace(tzinfo=KST)
+    def identity(day):
+        return ts(day).astimezone(timezone.utc).strftime('%Y%m%dT%H%M%S%f-')+'a'*32
+    now = ts('2027-01-03T04:00').timestamp()
+    assert slot(now-1,True)==now-86400 and slot(now,True)==now
+    rows = list(map(identity,['2026-06-30','2026-07-01','2026-07-31T23:59',
+          '2026-08-31','2026-09-30','2026-10-31','2026-11-30','2026-12-04',
+          '2026-12-05','2026-12-27','2026-12-28','2026-12-31','2027-01-03']))
+    plan = calendar_plan(rows,rows,rows,{rows[0]},now)
+    assert len(plan['monthly'])==6 and rows[2] in plan['monthly']
+    assert plan['remote']==[rows[1],rows[7]]
+    assert rows[9] in plan['local'] and rows[10] not in plan['local']
+    assert rows[0] not in plan['local']
+    assert calendar_plan(rows,rows,[],set(),now)['remote']==[]

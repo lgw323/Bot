@@ -43,7 +43,7 @@ class DiscordFeatures:
     async def start(self):
         s, r = self.settings, self.runtime
         await validate_candidate(s.database)
-        engagement = EngagementResource(self.bot, self.database, EngagementConfig(s.master, s.main_channels), self.clock,
+        engagement = EngagementResource(self.bot, self.database, EngagementConfig(s.master, s.main_channels, music_channels=s.music_channels), self.clock,
             TaskSupervisor(capacity=2, history_capacity=8, clock=self.clock), Uuid4Generator().new_id())
         watch = DiscordWatchResource(self.bot, s.public_origin, f"http://127.0.0.1:{s.control_port}",
             s.secrets.control_key, s.admin_channel, s.master, self.clock, r.telemetry)
@@ -66,7 +66,8 @@ class DiscordFeatures:
                 state=s.state, inbox=inbox, status=status, clock=self.clock,
                 supervisor=r.supervisor, executor=r.executor,
                 services=ReadOnlyServiceStatus(r.executor, bot_port=s.discord_health_port,
-                    watch_port=s.watch_health_port, now=self.clock.now))
+                    now=self.clock.now), command_state=lambda: (self.deferred.started, self.deferred.failed))
+            self.logs.authorize_detail = lambda user: type(user) is int and user == s.master
             self.logs.on_delivered = self.operations.notice_delivered
             self.logs.panel_link_provider = self.operations.verified_link
         self.gateway = Gateway(self.bot, s.secrets.discord_token)

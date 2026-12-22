@@ -2,17 +2,24 @@
   "adapters": {
     "src/discordbot/operations/adapters/deployment.py": "8b42e7e11db648cb3e5a6bf8a8a5b1a6d93727dd4cb1fd9fa2baa8c180b448e5",
     "src/discordbot/operations/adapters/filesystem.py": "795337af6920653392d631c6acba6003024ba8b1846daaf007b95c36d2b18049",
-    "src/discordbot/operations/adapters/git_backup.py": "0633d6c261923788d3560aa9b2e84958a15f2cc1d75060fc0871f24dd6b4166f",
+    "src/discordbot/operations/adapters/git_backup.py": "4a2db45b2befb7d1e0c335f3f9bc8af291048540780f11c5b5c8c24b7ab6029c",
     "src/discordbot/operations/adapters/recovery.py": "ff2a33ac4c95e5a93554d1019125308fd7f45b27d44ca5e4b44af2a5b3f240d6",
     "src/discordbot/operations/adapters/retention.py": "995dcf499cfaf009395f52995f0ec5ce0df644f149aa9f25a5f1329ca8a056b0",
     "src/discordbot/operations/adapters/retention_policy.py": "5c4be53fd475f9d0ca628aca0dd39b63bebafb064e0c661e044183203cbd7ee7",
-    "src/discordbot/operations/application/deployment.py": "b350e77431e8db15a2370b52a84dfb4e6cf9417a68bfe702b35eb91babfe31c5"
+    "src/discordbot/operations/application/deployment.py": "b350e77431e8db15a2370b52a84dfb4e6cf9417a68bfe702b35eb91babfe31c5",
+    "src/discordbot/storage/adapters/execution.py": "2b53b0e67f1742b6526fe366a2d596290c70226d532c9782c2e25caa20e54c14",
+    "src/discordbot/storage/adapters/recovery.py": "6fbc775136abd06d4d1dbf39162fbb0f789841ae2732cf35195ac544aed36444",
+    "src/discordbot/storage/adapters/v2_order.py": "a50ef6007f11d80dfd095d5eec86a53a43b926adc2bd3e6e8de5c5553f874041",
+    "src/discordbot/storage/adapters/worker_state.py": "8a6679b9aa6cc86e19f2ec5c7c7c3f7a5821985c23be85561344161afa7e3935"
   },
   "backup": {
     "99-rotation-v1.conf": "b53a66d2175d69de0d7476423d892e4b7be8886b39674aa4dbe2e76d9d2954d2",
-    "backup.py": "5a4e004db3b0c6cac7c40c7769b0774c6bbf1e61b057e088d0e2b3628d8dafcd",
-    "preserve.patch": "d0bdb4abd606a23e0847177edbbde97a92e42dc2a09b75146d096a7b26af612b",
-    "rotation.py": "2b8e48a411ac912a75a11309f7139aaaec57beb49551b466e2af64d128b2e36f"
+    "backup.py": "99a309ea9c51d7935c7fd879c849f01d2d496ca0de4d43dbe0ad0d2b2370a96f",
+    "discordbot-backup-retry.service": "745abecdedf712244b3865d8fe4407d91d206276555c8d3987da8750840f02ce",
+    "discordbot-backup-retry.timer": "85d77308b397ee1cd888af0b28be9872e243e79f84518bc54ffc90a9b7a90fbf",
+    "preserve.patch": "1b3a51d9def780b6265466a4b50ff941654d4bb4b1f28bdf2baa6da987e760fd",
+    "retry.py": "373f13f497c5ef832f60b5fb417c5f34198e77edee303a72f2607deff8e81b91",
+    "rotation.py": "17ab0f81ae5b128db4b65719d5d6baf18c1eb2faeea27a1894a312a704a77ccb"
   },
   "base": {
     "src/discordbot/operations/adapters/deployment.py": "c6913cea7f0a4d919c0ad0849c2de36afc910bb948543497c7cbde4688bec561",
@@ -21,21 +28,29 @@
     "src/discordbot/operations/adapters/recovery.py": "6a34c1980c6c8eafa33a35915c655facf4b39497df6edb790eed2a1bf288032f",
     "src/discordbot/operations/adapters/retention.py": "e15cffdef242442dfe905ac23ae9ac1dc92185d7bd4681547f08dd8e8f27bcb3",
     "src/discordbot/operations/adapters/retention_policy.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "src/discordbot/operations/application/deployment.py": "75d27077b9effa7ca777676e060dcbe78a997d4af7a49808cad49a3056f78215"
+    "src/discordbot/operations/application/deployment.py": "75d27077b9effa7ca777676e060dcbe78a997d4af7a49808cad49a3056f78215",
+    "src/discordbot/storage/adapters/execution.py": "e326eda212f91724705fcfbd36218ab4e1b179ca758b9afa4d8f4b44ee739f1e",
+    "src/discordbot/storage/adapters/recovery.py": "6fbc775136abd06d4d1dbf39162fbb0f789841ae2732cf35195ac544aed36444",
+    "src/discordbot/storage/adapters/v2_order.py": "a50ef6007f11d80dfd095d5eec86a53a43b926adc2bd3e6e8de5c5553f874041",
+    "src/discordbot/storage/adapters/worker_state.py": "8a6679b9aa6cc86e19f2ec5c7c7c3f7a5821985c23be85561344161afa7e3935"
   },
   "lifecycle": {
     "manage.py": "4bf716f355d6ef765acb265a18914f5df5c14d0be0f4580bcc05f8392d409412",
-    "prepare_approved_fix.py": "b28ca96844914a815bedda23409ed3ec561ee1e434a61ab0c782cdf6dea6dec4",
-    "promote_approved_fix.py": "149363eb369c1f6bc34313e6059b71223b53b7c445b0d8d6a09f6b0e412b03c1",
+    "prepare_approved_fix.py": "01187f064ff1df3425caaceee467a2352a9c6cd3c4b330eca1ba907800799f19",
+    "promote_approved_fix.py": "0ac774d802e8272a43a0448bebb2f91cf2ef909c76e0695b8901b64569ac73a5",
     "release_archive.py": "240e9a66741fda4f1f5dfcfd0664dfd24c50bb142f6adf134e3bfec900c00467",
     "restore_previous.py": "3dc4ac841fe8915d1dbafa79452ccdabf72e3550ad1bbb46536bb1ff6272f496"
   },
   "pc": "35aabaf79ffcbec77890803b66b5d599ea780d91203bcd14b2061741bf3f8d59",
+  "runtime": "f60e366ea4864486fa79635b53ce927641dd0f264469110dd864cf3f403242ba",
   "watch": {
-    "tools/watch_slot.py": "c442b52e7be2d979d18fb446ad7a13f517f2aedcf1ed5d5702c749d0452e51af",
+    "systemd/99-watch-relay.conf": "05a6824f091c115ec0e0927734c8ca82a2df5df458e1b31795483cb1dbf0fd58",
     "tools/watch-transition.service": "b62673bd65ef1ffe0fd5a3c5fc69f6ea3f6f9493999c01168cce7ba362ad4c2b",
-    "systemd/99-watch-relay.conf": "05a6824f091c115ec0e0927734c8ca82a2df5df458e1b31795483cb1dbf0fd58"
+    "tools/watch_slot.py": "c442b52e7be2d979d18fb446ad7a13f517f2aedcf1ed5d5702c749d0452e51af"
   },
   "watch_admission": "d1eae3b607c187bf0388d6299836315c8561786158c52d3ad58e9ae2b53f0eb9",
-  "runtime": "f60e366ea4864486fa79635b53ce927641dd0f264469110dd864cf3f403242ba"
+  "worker": {
+    "99-worker.conf": "1356bb086c0e536a458d6c6cebdb290fb4eaf626004d5c7e8584055507602dea",
+    "worker_release.py": "6a007781784ebd695fd5a4ba58b6bda30b90f35ba252e2983caa27f69d294926"
+  }
 }

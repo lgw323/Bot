@@ -5,6 +5,9 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
+import math
+import os
+import time
 import json
 from pathlib import Path
 import re
@@ -140,10 +143,13 @@ class OperationsPanel:
 
     def __init__(self, bot: Any, *, master: int, channel: int | None, state: Path, inbox: RequestInbox,
                  status: OperationalStatus, clock: Any, supervisor: Any, executor: BoundedExecutor,
-                 services: Any | None = None, money_status: Any | None = None) -> None:
+                 services: Any | None = None, command_state: Callable[[], tuple[bool, bool]] | None = None) -> None:
         self.bot, self.channel, self.status = bot, channel, status
         self.services = services
-        self.money_status = money_status  # Default None: no file, DB or HTTP reader.
+        self.inbox = inbox
+        self.command_state = command_state
+        self._started_at = self._last_sample = time.monotonic()
+        self._cpu = time.process_time()
         self.selected_service = "bot"
         self.operations = ManualOperations(master, inbox)
         self.clock, self.supervisor, self.executor = clock, supervisor, executor
@@ -233,6 +239,41 @@ class OperationsPanel:
             self.bumped_revision = revision
             return
 
+    @staticmethod
+    def _rss() -> str:
+        try:
+            pages = int(Path('/proc/self/statm').read_text('ascii').split()[1])
+            return f'{pages * os.sysconf("SC_PAGE_SIZE") / 1048576:.1f} MiB'
+        except (OSError, AttributeError, IndexError, ValueError):
+            return "미확인"
+
+    async def _bot_metrics(self, snapshot):
+        now, cpu = time.monotonic(), time.process_time()
+        seconds = int(now - self._started_at)
+        usage = '측정 중'
+        if now - self._last_sample >= 1:
+            usage = f'{100 * (cpu - self._cpu) / (now - self._last_sample):.1f}%'
+            self._last_sample, self._cpu = now, cpu
+        try:
+            async with asyncio.timeout(1):
+                rss = await self.executor.run(self._rss)
+        except Exception:
+            rss = '미확인'
+        snapshot['process'] = f'가동 {seconds//3600}시간 {seconds//60%60}분 · CPU {usage} · 메모리 {rss}'
+        connection = delay = commands = '미확인'
+        try:
+            ready = self.bot.is_ready()
+            connection = '연결됨' if ready is True else '연결 대기' if ready is False else '미확인'
+            latency = self.bot.latency
+            if ready is True and type(latency) in (float, int) and math.isfinite(latency) and latency >= 0:
+                delay = f'{latency * 1000:.0f} ms'
+            if self.command_state:
+                synced, failed = self.command_state()
+                commands = '실패' if failed else '완료' if synced else '대기'
+        except Exception:
+            commands = '미확인'
+        snapshot['gateway'] = f'{connection} · 지연 {delay} · 명령 동기화 {commands}'
+
     async def _snapshot(self):
         if self.services is None:
             return await self.status.snapshot()
@@ -241,11 +282,24 @@ class OperationsPanel:
             async with asyncio.timeout(5):
                 rows = validate_observations(await self.services.snapshot())
             snapshot = {'observations': rows, 'provider_failed': False}
+            if self._primary_service() == 'manual':
+                try:
+                    async with asyncio.timeout(1):
+                        request = await self.inbox.snapshot()
+                    result = request['result']
+                    if result is None and request['operation'] is None:
+                        snapshot['inbox'] = '요청 기록 없음'
+                    elif type(result) is str and result in RESULTS:
+                        snapshot['inbox'] = RESULTS[result]
+                except Exception:
+                    snapshot['inbox'] = '미확인'  # Independent of the timer sample.
         except asyncio.CancelledError:
             raise
         except Exception:
             self.service_failures += 1
             snapshot = {'observations': unknown_observations(), 'provider_failed': True}
+        if self._primary_service() == 'bot':
+            await self._bot_metrics(snapshot)
         return snapshot
 
     def _primary_service(self) -> str:
@@ -257,7 +311,7 @@ class OperationsPanel:
     def _service_embed(self, snapshot):
         import discord
         from discordbot.operations.adapters.notice_cards import display_release
-        from discordbot.operations.adapters.service_status import TIMERS
+        from discordbot.operations.adapters.service_status import TIMERS, backup_status
         rows = {row.key: row for row in snapshot['observations']}
         selected = rows[self._primary_service()]
         try:
@@ -281,35 +335,41 @@ class OperationsPanel:
                     'failed': fresh and (row.state == '실패' or row.health == '미통과')}
 
         primary = display(selected)
-        description = f'선택한 서비스: {selected.label}\n프로세스: {primary["state"]}\n검사: {primary["health"]}'
+        description = f'**{selected.label}**\n프로세스: {primary["state"]}\n검사: {primary["health"]}'
+        if selected.key in TIMERS:
+            description = f'{selected.label}\n작업 상태 · {primary["state"]}'
         if snapshot['provider_failed']:
-            description = f'선택한 서비스: {selected.label}\n상태 수집 실패 · 현재 상태 미확인'
-        watch = rows['watch'] if selected.key == 'bot' else None
-        component = display(watch) if watch is not None else None
-        failed = primary['failed'] or component is not None and component['failed']
-        incomplete = (not primary['fresh'] or selected.state == '미확인' or selected.health == '미확인') or component is not None and (
-            not component['fresh'] or watch.state == '미확인' or watch.health == '미확인')
-        color = 0xFF0000 if failed else 0x95A5A6 if incomplete else 0x3498DB
-        embed = discord.Embed(title='🛠️ 서비스 상태 제어판', description=description, color=color)
+            description = f'**{selected.label}**\n상태 수집 실패 · 현재 상태 미확인'
+        incomplete = not primary['fresh'] or selected.state == '미확인' or (selected.key == 'bot' and selected.health == '미확인')
+        color = 0xFF0000 if primary['failed'] else 0x95A5A6 if incomplete else 0xF58232
+        embed = discord.Embed(title='Discord Bot · 운영 상태', description=description, color=color)
+        if selected.key == 'bot':
+            embed.add_field(name='Discord', value=snapshot.get('gateway', '미확인'), inline=False)
+            embed.add_field(name='Bot 프로세스 · CPU 1코어 기준', value=snapshot.get('process', '미확인'), inline=False)
         embed.add_field(name='검사 범위', value=selected.health_scope, inline=False)
         embed.add_field(name='관측 시각(UTC)', value=primary['stamp'], inline=False)
         embed.add_field(name='표시 시점의 관측 최신성', value=primary['freshness'], inline=False)
         version_label = '실행 버전 · 출처' if primary['fresh'] else '이전 관측 버전 · 출처'
         embed.add_field(name=version_label, value=primary['version'] + '\n' + selected.version_provenance, inline=False)
-        embed.add_field(name='최근 작업 기록', value=selected.recent_job, inline=False)
+        embed.add_field(name='최근 작업 기록', value=selected.recent_job if primary['fresh'] else '미확인', inline=False)
+        if selected.key == 'manual':
+            inbox = snapshot.get('inbox', '미확인') if primary['fresh'] else '미확인'
+            embed.add_field(name='수동 요청함', value=inbox, inline=True)
+            embed.add_field(name='보호 조건 차단 여부', value='미확인 · 종료 사유만으로 구별 불가', inline=True)
+        if selected.key == 'backup':
+            schedule, recovery, deployment = backup_status(selected, now if primary['fresh'] else None)
+            embed.add_field(name='예약 실행 지연', value=schedule, inline=False)
+            embed.add_field(name='복원 확인 사본 · RPO 25시간 이내', value=recovery, inline=False)
+            embed.add_field(name='배포 전 검증 사본 · 6시간 미만', value=deployment, inline=False)
         if selected.key in TIMERS:
             enabled = {True: '활성', False: '비활성', None: '미확인'}[selected.enabled] if primary['fresh'] else '미확인'
+            active = {True: '활성', False: '비활성', None: '미확인'}[selected.timer_active] if primary['fresh'] else '미확인'
+            embed.add_field(name='타이머 현재 상태', value=active, inline=True)
             embed.add_field(name='부팅 시 자동 시작', value=enabled, inline=True)
             for label, stamp in (('마지막 예약 실행', selected.last_trigger), ('다음 예약', selected.next_run)):
                 usable = primary['fresh'] and stamp is not None and (stamp >= now if label == '다음 예약' else stamp <= now)
                 when = f'<t:{int(stamp.timestamp())}:F> (<t:{int(stamp.timestamp())}:R>)' if usable else '미확인'
                 embed.add_field(name=label, value=when, inline=True)
-        if component is not None:
-            embed.add_field(name='Watch · Bot 구성 요소', value=(
-                f'프로세스: {component["state"]}\n검사: {component["health"]}\n'
-                f'검사 범위: {watch.health_scope}\n관측 시각(UTC): {component["stamp"]}\n'
-                f'표시 시점의 관측 최신성: {component["freshness"]}\n'
-                f'버전 · 출처: {component["version"]} · {watch.version_provenance}'), inline=False)
         embed.set_footer(text='읽기 전용 · 표시 시점의 관측 · Bot 중단 시 갱신 불가 · 선택은 공유 표시만 변경 · 실행 비활성화')
         return embed
 
@@ -368,7 +428,7 @@ class OperationsPanel:
             and all(getattr(child, 'type', None) == discord.ComponentType.button for child in children)
             and ids == {'ops:v1:refresh', 'ops:v1:update', 'ops:v1:restart'})
         unified = False
-        if self.services is not None and embeds[0].title == '🛠️ 서비스 상태 제어판' and len(children) == 5:
+        if self.services is not None and embeds[0].title in ('🛠️ 서비스 상태 제어판', 'Discord Bot · 운영 상태') and len(children) == 5:
             from discordbot.operations.adapters.service_status import PRIMARY_SERVICE_KEYS, LEGACY_MENUS
             selectors = [child for child in children if getattr(child, 'custom_id', None) == 'ops:v2:service']
             buttons = [child for child in children if getattr(child, 'custom_id', None) != 'ops:v2:service']
@@ -445,7 +505,7 @@ class OperationsPanel:
                     return self._link_cache[1]
                 self._invalidate_link()
                 message, _ = await self._fetched_panel(channel, row)
-                if self.services is not None and message.embeds[0].title != '🛠️ 서비스 상태 제어판':
+                if self.services is not None and message.embeds[0].title != 'Discord Bot · 운영 상태':
                     raise ValidationError('read-only panel migration not yet verified')
                 self._select_message(message.id, row['nonce'], channel.guild.id)
                 link = f'https://discord.com/channels/{channel.guild.id}/{self.channel}/{message.id}'
@@ -557,7 +617,7 @@ class OperationsPanel:
         if self.services is not None:
             from discordbot.operations.adapters.service_status import PRIMARY_CHOICES
             self._primary_service()
-            select = discord.ui.Select(custom_id='ops:v2:service', placeholder='서비스 선택',
+            select = discord.ui.Select(custom_id='ops:v2:service', placeholder='Bot 관리 항목 선택',
                 options=[discord.SelectOption(label=label, value=key, default=key == self.selected_service)
                          for key,label in PRIMARY_CHOICES], row=0)
             async def selected(interaction):

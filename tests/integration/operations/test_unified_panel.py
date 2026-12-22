@@ -23,7 +23,7 @@ def observations():
     rows=[]
     for row in unknown_observations():
         values=dict(state='실행 중',health='미확인',observed_at=NOW)
-        if row.key in {'bot','watch'}:
+        if row.key == 'bot':
             values.update(health='통과',version=RELEASE,version_provenance='실행 health 응답')
         if row.key in {'backup', 'update', 'manual'}:
             values.update(state='예약 대기',recent_job='최근 작업 정상 종료 · 2026-10-31T08:00:34+00:00',
@@ -55,7 +55,7 @@ def fields(h):return {field.name:field.value for field in h.messages[444].embeds
 @pytest.mark.asyncio
 async def test_service_select_and_unsupported_actions_are_disabled_in_memory_and_payload(unified):
     h=unified;assert h.panel.message_id==444
-    assert h.messages[444].embeds[0].title=='🛠️ 서비스 상태 제어판'
+    assert h.messages[444].embeds[0].title=='Discord Bot · 운영 상태'
     select=h.panel.view.children[0]
     assert tuple(option.value for option in select.options)==PRIMARY_SERVICE_KEYS
     expected={'ops:v2:refresh':False,'ops:v2:restart':True,'ops:v2:update':True,'ops:v2:backup':True}
@@ -132,11 +132,13 @@ async def test_provider_failure_uses_unknown_not_previous_healthy_snapshot(unifi
 async def test_primary_version_provenance_and_missing_job_are_not_overclaimed(unified):
     h=unified
     assert '실행 health 응답' in fields(h)['실행 버전 · 출처']
-    click=interaction();click.data={'values':['salary']}
+    h.services.snapshot.return_value = (replace(observations()[0],version=None,
+        version_provenance='실행 버전 미제공'), *observations()[1:])
+    click=interaction();click.data={'values':['bot']}
     await h.panel.view.children[0].callback(click)
     assert fields(h)['실행 버전 · 출처']=='미제공\n실행 버전 미제공'
     assert fields(h)['최근 작업 기록']=='최근 작업 미확인 · 검증된 기록 미제공'
-    assert 'systemd 프로세스 상태' in fields(h)['검사 범위']
+    assert '런타임 기본 준비 검사' in fields(h)['검사 범위']
     assert '다음 예약' not in fields(h)
     h.ticks[0]=61
     await h.panel._refresh_panel()
@@ -178,7 +180,7 @@ async def test_legacy_own_panel_migrates_in_place_without_repost(positioned):
     await new.ready()
     try:
         assert new.message_id==444 and h.channel.send.await_count==1
-        assert old.embeds[0].title=='🛠️ 서비스 상태 제어판'
+        assert old.embeds[0].title=='Discord Bot · 운영 상태'
         assert await new.verified_link()=='https://discord.com/channels/71/42/444'
         assert {item.custom_id for item in new.view.children}=={'ops:v2:service','ops:v2:refresh','ops:v2:restart','ops:v2:update','ops:v2:backup'}
         old.delete.assert_not_called()

@@ -34,7 +34,11 @@ def build_adapters(work: Path) -> None:
     delta = checked(BACKUP / 'preserve.patch', PINS['backup']['preserve.patch'])
     work.mkdir()
     for name, expected in PINS['base'].items():
-        if not name.startswith('src/discordbot/operations/') or '..' in name or '\\' in name:
+        if (not name.startswith('src/discordbot/operations/') and
+                name not in {'src/discordbot/storage/adapters/execution.py',
+                             'src/discordbot/storage/adapters/recovery.py',
+                             'src/discordbot/storage/adapters/v2_order.py',
+                             'src/discordbot/storage/adapters/worker_state.py'}) or '..' in name or '\\' in name:
             raise ValueError('Invalid adapter path')
         source = ROOT / name
         if not source.exists() and name.endswith('/retention_policy.py'):
@@ -54,7 +58,7 @@ def build_adapters(work: Path) -> None:
         checked(work / name, PINS['adapters'][name])
 
 
-def artifacts(*, with_watch: bool = False) -> dict[str, bytes]:
+def artifacts(*, with_watch: bool = False, with_worker: bool = False) -> dict[str, bytes]:
     pins = PINS['lifecycle']
     if set(LIFECYCLE) != pins.keys():
         raise ValueError('Lifecycle inventory changed')
@@ -69,6 +73,9 @@ def artifacts(*, with_watch: bool = False) -> dict[str, bytes]:
     for name in ('backup.py', 'rotation.py', UNIT):
         dest = 'discordbot-backup.service.d/' if name == UNIT else 'rotation-v1/'
         items[dest + name] = checked(BACKUP / name, PINS['backup'][name])
+    for name in ('retry.py', 'discordbot-backup-retry.timer', 'discordbot-backup-retry.service'):
+        dest = 'rotation-v1/' if name.endswith('.py') else 'systemd/'
+        items[dest + name] = checked(BACKUP / name, PINS['backup'][name])
     guard = checked(TOOLS / '99-watch-admission.conf', PINS['watch_admission'], python_source=True)
     if with_watch:
         for source, dest in (("tools/watch_slot.py", "watch-relay/watch_slot.py"),
@@ -77,6 +84,15 @@ def artifacts(*, with_watch: bool = False) -> dict[str, bytes]:
             items[dest] = checked(ROOT / "deploy" / source, PINS["watch"][source], python_source=True)
         for service in ('discordbot-update', 'discordbot-manual'):
             items[service + '.service.d/99-watch-admission.conf'] = guard
+    if with_worker:
+        if not with_watch:
+            raise ValueError('Worker requires independent Watch assets')
+        for name, dest in (('worker_release.py', 'discordbot-watch/'), ('99-worker.conf', 'discord-bot.service.d/')):
+            items[dest + name] = checked(ROOT / 'bot' / name, PINS['worker'][name], python_source=True)
+            if name.endswith('.py') and PINS['worker'][name].encode() not in code['prepare_approved_fix.py']:
+                raise ValueError('Worker launcher pin changed')
+        if PINS['watch']['tools/watch_slot.py'].encode() not in code['prepare_approved_fix.py']:
+            raise ValueError('Slot verifier pin changed')
     return items
 
 
@@ -85,10 +101,11 @@ def main() -> None:
     parser.add_argument('--output', type=Path, help='new empty review location, never a service path')
     parser.add_argument('--runtime', type=Path, help='optional existing ARM64 runtime archive for SHA-256 check')
     parser.add_argument('--with-watch', action='store_true', help='include Watch launcher, transition service and three drop-ins')
+    parser.add_argument('--with-worker', action='store_true', help='include the reviewed Worker launcher and service override')
     opts = parser.parse_args()
     if opts.runtime:
         checked(opts.runtime, PINS['runtime'])
-    items = artifacts(with_watch=opts.with_watch)
+    items = artifacts(with_watch=opts.with_watch, with_worker=opts.with_worker)
     with tempfile.TemporaryDirectory() as folder:
         build_adapters(Path(folder) / 'overlay')
     if opts.output:

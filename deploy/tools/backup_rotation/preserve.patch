@@ -49,31 +49,48 @@
 +++ b/src/discordbot/operations/adapters/git_backup.py
 @@ -20,0 +21 @@
 +from discordbot.operations.adapters.retention_policy import RetentionMode, checked
-@@ -135 +136,2 @@
+@@ -123 +124 @@
+-                                    cwd=root, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
++                                    cwd=root, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+@@ -125,2 +126,4 @@
+-        except (OSError, subprocess.TimeoutExpired):
+-            raise ExternalTemporaryError("backup Git transport unavailable or uncertain") from None
++        except subprocess.TimeoutExpired:
++            raise ExternalTemporaryError("transport timeout", context={"network":"timeout"}) from None
++        except OSError:
++            raise
+@@ -127,0 +131,6 @@
++            tail = result.stderr[-4096:].lower()
++            transient = (b"connection timed out", b"connection reset by peer", b"network is unreachable",
++                         b"temporary failure in name resolution", b"connection closed by remote host",
++                         b"broken pipe", b"operation timed out", b"connection refused")
++            if arguments[0] in ("push", "fetch") and any(signal in tail for signal in transient):
++                raise ExternalTemporaryError("network unavailable", context={"network":"temporary"})
+@@ -135 +144,2 @@
 -    def __init__(self, settings, executor) -> None:
 +    def __init__(self, settings, executor, *, retention_mode: RetentionMode = RetentionMode.STANDARD) -> None:
 +        self.retention_mode = checked(retention_mode)
-@@ -145 +147 @@
+@@ -145 +155 @@
 -            GitBackupStore(transport, self.settings.workspace, destination).publish(artifact, checksum, identity)
 +            GitBackupStore(transport, self.settings.workspace, destination, retention_mode=self.retention_mode).publish(artifact, checksum, identity)
-@@ -154 +156,3 @@
+@@ -154 +164,3 @@
 -                 destination: BackupDestination = PRODUCTION) -> None:
 +                 destination: BackupDestination = PRODUCTION, *,
 +                 retention_mode: RetentionMode = RetentionMode.STANDARD) -> None:
 +        self.retention_mode = checked(retention_mode)
-@@ -227,0 +232 @@
+@@ -227,0 +240 @@
 +            original_tree = dict(tree)
-@@ -236 +241,3 @@
+@@ -236 +249,3 @@
 -                keep = retained(ids | {identity})
 +                keep = ids | {identity} if self.retention_mode is RetentionMode.PRESERVE else retained(ids | {identity})
 +                if self.retention_mode is RetentionMode.PRESERVE and len(tree) + 2 > MAX_TREE:
 +                    raise ConflictError("preserved remote tree capacity reached")
-@@ -247,0 +255,4 @@
+@@ -247,0 +263,4 @@
 +                if self.retention_mode is RetentionMode.PRESERVE:
 +                    proposed = self.tree(root, new_tree)
 +                    if any(proposed.get(name) != oid for name, oid in tree.items()):
 +                        raise DataIntegrityError("remote preservation changed existing object")
-@@ -257,0 +269,2 @@
+@@ -257,0 +277,2 @@
 +            if self.retention_mode is RetentionMode.PRESERVE and any(tree.get(name) != oid for name, oid in original_tree.items()):
 +                raise DataIntegrityError("remote preservation readback differs")
 --- a/src/discordbot/operations/adapters/recovery.py
@@ -139,3 +156,15 @@
 +                if prepare_stop is not None:
 +                    stage = "stop_admission"
 +                    prepare_stop()
+--- a/src/discordbot/storage/adapters/execution.py
++++ b/src/discordbot/storage/adapters/execution.py
+@@ -46 +46 @@
+-def connect(path: Path, control: WorkControl, *, writable: bool, busy_seconds: float = 0.1,
++def connect(path: Path, control: WorkControl, *, writable: bool, busy_seconds: float = 1.0,
+@@ -185 +185 @@
+-            except OSError:
++            except OSError as exc:
+@@ -187 +187,2 @@
+-                raise DatabaseUnavailableError("database filesystem operation unavailable") from None
++                raise DatabaseUnavailableError("database filesystem operation unavailable",
++                                               context={"os_errno": exc.errno}) from None

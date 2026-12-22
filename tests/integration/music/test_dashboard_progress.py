@@ -99,7 +99,7 @@ async def test_concurrent_autoplay_clicks_toggle_in_actor_order(rig):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("action", ["pause", "skip", "favorite"])
+@pytest.mark.parametrize("action", ["pause", "skip", "favorite", "loop", "autoplay", "volume", "leave"])
 @pytest.mark.parametrize("id_in_data", [True, False])
 async def test_delayed_click_after_track_replacement_keeps_its_original_intent(rig, action, id_in_data):
     actor = rig[0]()

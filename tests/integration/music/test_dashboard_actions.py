@@ -11,9 +11,11 @@ from .test_discord import controller, interaction
 @pytest.mark.asyncio
 async def test_concurrent_autoplay_replies_reflect_each_click(rig):
     control, actor = controller(rig)
+    await actor.ask("connect", channel_id=123)
     view = build_dashboard(control, actor.projection())
     button = next(item for item in view.walk_children() if getattr(item, "custom_id", None) == "music:autoplay")
     first, second = interaction(), interaction(user=20)
+    first.data = second.data = {"id": button.id}
     try:
         await asyncio.gather(button.callback(first), button.callback(second))
         assert first.followup.send.await_args.kwargs["content"] == "추천 재생을 켰습니다."

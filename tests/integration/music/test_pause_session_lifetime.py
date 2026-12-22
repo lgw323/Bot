@@ -66,7 +66,8 @@ async def test_recovery_pause_lifetime(rig, paused, tts, fault, destination):
         await actor.ask("pause", session_id=original.session_id)
     if tts:
         await actor.ask("tts", text="synthetic announcement")
-        await settle(lambda: actor.projection().status == "tts")
+        await settle(lambda: audio.announce.await_count == 1)
+        assert actor.projection().attempt == original.attempt and actor.projection().paused is paused
     await disconnect()
     assert actor.projection().paused is paused and not effects.audible
     failures = 2 if destination == "same-session" else 3
@@ -121,10 +122,10 @@ async def test_recovery_pause_lifetime(rig, paused, tts, fault, destination):
 
     # A later TTS completion must preserve this session's own intent, not the old one.
     await actor.ask("tts", text="successor announcement")
-    await settle(lambda: actor.projection().status == "tts")
-    assert actor.projection().paused is expected_paused and effects.audible
-    await actor.ask("ended", attempt=actor.projection().attempt, failed=False)
-    await settle(lambda: actor.projection().status in {"playing", "paused"})
+    await settle(lambda: audio.announce.await_count == 1 + int(tts) and "tts" not in actor._jobs)
+    assert actor.projection().attempt == result.attempt
+    assert audio.announce.await_args.args[1] == result.attempt
+    assert repository.record_start.await_count == 2
     assert actor.projection().session_id == result.session_id
     assert (actor.projection().paused, effects.audible) == (expected_paused, not expected_paused)
     await actor.close()

@@ -28,15 +28,18 @@ from discordbot.operations.adapters.operation_notifications import (
 )
 from discordbot.operations.adapters.notice_cards import CardMetadata, notice_embed
 from discordbot.operations.adapters.panel_links import panel_link
+from discordbot.operations.adapters.playback_cards import (
+    PHASES, TERMINAL, PlaybackCard, PlaybackUpdate, frame_lines, playback_update,
+)
 
 logger = logging.getLogger(__name__)
 _delivering = ContextVar('discord_log_delivery', default=False)
 EVENTS = frozenset({'database.probe_failed', 'database.probe_contention', 'database.probe_recovered',
-    'music.command_failed', 'music.work_failed', 'music.ui_failed', 'music.decoder_failed',
+    'music.playback_progress', 'music.playback_ended', 'music.command_failed', 'music.work_failed', 'music.ui_failed', 'music.decoder_failed',
     'music.smoke_failed', 'task.failed', 'task.deadline_exceeded', 'runtime.failed',
     'process.failed', 'runtime.shutdown_failed',
-    'watch.invite', 'watch.maintenance', 'watch.shutdown', 'watch.metadata'})
-STAGES = frozenset('connect enqueue lookup started ended result tts leave close control prepare start retry '
+    'watch.invite', 'watch.close', 'watch.maintenance', 'watch.shutdown', 'watch.metadata'})
+STAGES = frozenset('playback_callback connect enqueue lookup started ended result tts leave close control prepare start retry '
     'prefetch autoplay reconnect disconnect speech restore action pcm_decode live_smoke probe shutdown empty join-tts '
     'request message_request message_delete dashboard selection'.split())
 STATES = frozenset('idle preparing starting playing paused retry disconnected tts tts_starting connecting'.split())
@@ -70,6 +73,9 @@ class Notice:
     receipt: str = ""  # Validated operational outcome key, never an interaction payload.
     card: CardMetadata = field(default_factory=CardMetadata)
     follow_panel: bool = True
+    playback: PlaybackUpdate | None = None
+    incident: str | None = None
+    recovery_only: bool = False
 
 
 def connection_interval(start: object, end: object) -> str:
@@ -131,7 +137,13 @@ def diagnostic_fields(fields: dict[str, Any]) -> dict[str, object]:
         safe['retry_delay_seconds'] = round(value, 2)
     if fields.get('reconnect_scheduled') is True:
         safe['reconnect_scheduled'] = True
-    for key in ('work_id', 'incident_id'):
+    number = fields.get('attempt_number')
+    if type(number) is int and 1 <= number <= 3:
+        safe['attempt_number'] = number
+    phase = fields.get('playback_phase')
+    if type(phase) is str and phase in PHASES and phase != 'failed':
+        safe['playback_phase'] = phase
+    for key in ('work_id', 'incident_id', 'cycle_id', 'audio_attempt'):
         value = fields.get(key)
         if type(value) is str and re.fullmatch(r'[a-f0-9]{32}', value):
             safe[key] = value
@@ -146,10 +158,12 @@ def _utf16_size(value: str) -> int:
 def _summary(error: str, safe: dict[str, object], recovered: bool) -> str:
     """Fixed explanatory templates, never interpolated exception text."""
     if recovered:
-        return 'DB 회복을 확인했습니다. 현재 작업 가능 상태를 확인하세요.'
+        return 'DB 읽기 회복을 확인했습니다. 쓰기 성공 여부는 별도 확인이 필요합니다.'
     if safe.get('probe_disposition') == 'bounded_busy':
         return 'DB가 일시적으로 사용 중입니다. 제한된 복구 확인을 기다리고 있습니다.'
     status = safe.get('http_status')
+    if status is None and safe.get('reason') == 'http_forbidden':
+        return '외부 도구의 403 문구 분류 · 실제 HTTP 응답 미확인'
     if status == 429:
         return '외부 서비스가 요청을 제한했습니다(HTTP 429). 재시도 대기 상태를 확인하세요.'
     if type(status) is int and status >= 500:
@@ -198,7 +212,9 @@ def notice(record: logging.LogRecord) -> Notice | None:
     feature_failure = (project and type(event) is str and type(result) is str
         and result in FAILURE_RESULTS.get(event, ()))
     structured_failure = project and (result in ('failed', 'deadline_exceeded') or feature_failure)
-    if record.levelno < logging.WARNING and not structured_failure and not recovered:
+    actor = name == 'discordbot.music.application.actor'
+    progress = actor and event == 'music.playback_progress'
+    if record.levelno < logging.WARNING and not structured_failure and not recovered and not progress:
         return None
     if record.levelno < logging.ERROR and not project:
         return None
@@ -251,7 +267,8 @@ def notice(record: logging.LogRecord) -> Notice | None:
         f'Module: {source}', f'Event: {event}', f'Code: {error}', f'Recovery: {recovery}',
         f'Correlation: {safe.get("correlation_id", "미제공") }']
     details = [f'{key}: {value}' for key, value in safe.items()
-        if key not in {'stack_frames', 'exception_chain', 'chain_relations', 'correlation_id'}]
+        if key not in {'stack_frames', 'stack_symbols', 'frame_causes', 'exception_chain',
+                       'chain_relations', 'correlation_id'}]
     if 'exception_chain' in safe:
         chain, links = safe['exception_chain'], safe.get('chain_relations', ())
         path = chain[0]
@@ -261,14 +278,32 @@ def notice(record: logging.LogRecord) -> Notice | None:
         details.append('exception_chain: ' + path)
     if 'stack_frames' in safe:
         details.append('Stack (공개 코드 위치, 소스·로컬값 제외):')
-        details.extend('  at ' + value for value in safe['stack_frames'])
+        for group, text in frame_lines(safe):
+            label = f'[{group} {safe["exception_chain"][group]}] ' if 'frame_causes' in safe else ''
+            details.append(f'  at {label}{text}')
     if safe.get('trace_limited'):
         details.append('Trace: 일부 위치·원인은 비공개/상한 때문에 생략됨. 전체 traceback이 아닙니다.')
+    if actor and event in {'music.work_failed', 'music.playback_ended', 'music.playback_progress'}:
+        phase = safe.get('playback_phase') if progress else 'failed'
+        if phase and all(key in safe for key in ('cycle_id', 'work_id', 'attempt_number')):
+            if 'correlation_id' in safe:
+                details.insert(0, f'Correlation: {safe["correlation_id"]}')
+            update = playback_update(safe, phase, stamp, record.lineno, error, details)
+            color = (0xFF0000 if phase == 'exhausted' else 0xF58232 if phase in {'started', 'ended'}
+                     else 0x95A5A6 if phase in TERMINAL else 0xF1C40F)
+            return Notice('음악 재생 상태', update.summary(update.evidence), color,
+                          card=CardMetadata(occurred_at=stamp), playback=update)
+        if progress:
+            return None
     stable = [source, event, error, recovery] + [f'{key}={value}' for key, value in sorted(safe.items())
         if key not in {'work_id', 'incident_id', 'correlation_id', 'retry_delay_seconds', 'read_admitted', 'write_admitted'}]
-    title = 'DB 회복 확인' if recovered else '시스템 오류 (System Error)' if is_error else '시스템 경고 (System Warning)'
+    title = 'DB 회복 확인' if recovered else 'Bot 장애' if is_error else 'Bot 주의'
+    if event in ('watch.invite', 'watch.close'):
+        title = '시청 초대 실패' if event == 'watch.invite' else '시청방 종료 확인 실패'
     return Notice(title, _bounded_block(lines, details),
         0x2ECC71 if recovered else 0xFF0000 if is_error else 0xF1C40F, dedup_key='|'.join(stable),
+        incident=safe.get('incident_id') if event.startswith('database.probe_') else None,
+        recovery_only=recovered,
         card=CardMetadata((('중요도', 'RECOVERED' if recovered else 'ERROR' if is_error else 'WARNING'),
                            ('구성 요소', feature), ('복구 상태', recovery)), occurred_at=stamp),
         follow_panel=not (project and event in {'task.failed', 'task.deadline_exceeded'}
@@ -280,9 +315,29 @@ class NotificationHandler(logging.Handler):
     def __init__(self, owner: DiscordLogging) -> None:
         super().__init__(logging.INFO)
         self.owner = owner
+        self.audio_attempts: OrderedDict[str, None] = OrderedDict()
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
+            # Retain Watch server diagnostics locally. Discord receives Bot integration failures.
+            fields = getattr(record, 'fields', None)
+            event = fields.get('event', record.msg) if isinstance(fields, dict) else record.msg
+            if (record.name == 'discordbot.watch.web' or
+                    isinstance(event, str) and event in ('watch.shutdown', 'watch.maintenance', 'watch.metadata') or
+                    isinstance(fields, dict) and fields.get('service') == 'watch-web'):
+                return
+            # An actor-owned decoder failure is reported again by start() or
+            # the validated end callback. Keep the local warning, avoid a second card.
+            if type(fields) is dict and type(record.msg) is str:
+                if record.name == 'discordbot.music.application.actor' and record.msg == 'music.work_started':
+                    attempt = fields.get('audio_attempt')
+                    if type(attempt) is str and re.fullmatch(r'[a-f0-9]{32}', attempt):
+                        self.audio_attempts[attempt] = None
+                        if len(self.audio_attempts) > 128:
+                            self.audio_attempts.popitem(last=False)
+                elif (record.name == 'discordbot.music.adapters.audio' and record.msg == 'music.decoder_failed'
+                      and type(fields.get('work_id')) is str and fields['work_id'] in self.audio_attempts):
+                    return
             item = notice(record)
             if item is not None:
                 self.owner.enqueue(item)
@@ -303,6 +358,10 @@ class DiscordLogging:
                  state: Path | None = None, executor: Any | None = None, release: str = 'unknown') -> None:
         self.bot, self.channel, self.clock, self.supervisor = bot, channel, clock, supervisor
         self.queue: deque[Notice] = deque()
+        self.incidents: OrderedDict[str, Any] = OrderedDict()
+        self.gateway_incident: str | None = None
+        self.playbacks: OrderedDict[str, PlaybackCard] = OrderedDict()
+        self.authorize_detail: Callable[[int], bool] = lambda user: False
         self.recent: OrderedDict[str, float] = OrderedDict()
         self.lock = threading.Lock()
         self.handler = NotificationHandler(self)
@@ -333,14 +392,54 @@ class DiscordLogging:
         self.panel_link_provider: Callable[[], Awaitable[str | None]] | None = None
         self.panel_link_failures = 0
 
+    def _playback_notice(self, item: Notice, event: PlaybackUpdate) -> Notice | None:
+        # Called under the existing queue lock. Successful cycles alone never alert.
+        card = self.playbacks.get(event.cycle)
+        if card is None:
+            if event.phase != 'failed':
+                return None
+            card = self.playbacks[event.cycle] = PlaybackCard(event, event)
+            if len(self.playbacks) > 128:
+                _, old = self.playbacks.popitem(last=False)
+                if old.view is not None:
+                    old.view.stop()
+        if not card.update(event):
+            return None
+        self.playbacks.move_to_end(event.cycle)
+        card.detail = _bounded_block([f'Cycle ID · {event.cycle}', f'현재 Work ID · {event.work}',
+                                      *card.history], list(card.failure.details))
+        return replace(item, description=event.summary(card.failure.evidence))
+
     def enqueue(self, item: Notice, *, priority: bool = False) -> bool:
         with self.lock:
             if self.closed:
                 return False
             item = replace(item, card=item.card.with_context(self.release, self._now()))
             now = self.clock.monotonic()
+            if item.playback is not None:
+                event = item.playback
+                item = self._playback_notice(item, event)
+                if item is None:
+                    return False
+                for index, pending in enumerate(self.queue):
+                    if pending.playback is not None and pending.playback.cycle == event.cycle:
+                        self.queue[index] = item
+                        return True
+                priority = event.phase in TERMINAL
+            if item.incident:
+                for index, pending in enumerate(self.queue):
+                    if pending.incident == item.incident:
+                        if pending.recovery_only and item.recovery_only:
+                            self.suppressed += 1
+                            return False
+                        if item.recovery_only and not pending.recovery_only:
+                            # Keep the cause in a single summary if recovery won the delivery race.
+                            item = replace(item, recovery_only=False, description=pending.description,
+                                card=replace(item.card, fields=(*item.card.fields, ('최종 판정', 'DB 읽기 회복 확인 · 쓰기 미확인'))))
+                        self.queue[index] = item
+                        return True
             key = item.dedup_key or item.title + item.description
-            if key in self.recent and now - self.recent[key] < 60:
+            if item.playback is None and item.incident not in self.incidents and key in self.recent and now - self.recent[key] < 60:
                 self.suppressed += 1
                 return False
             if len(self.queue) >= 32:
@@ -350,10 +449,11 @@ class DiscordLogging:
                 displaced = self.queue.pop()
                 if self.operations is not None and displaced.receipt == self.operations.queued:
                     self.operations.queued = None
-            self.recent[key] = now
-            self.recent.move_to_end(key)
-            if len(self.recent) > 128:
-                self.recent.popitem(last=False)
+            if item.playback is None:
+                self.recent[key] = now
+                self.recent.move_to_end(key)
+                if len(self.recent) > 128:
+                    self.recent.popitem(last=False)
             if priority:
                 self.queue.appendleft(item)
             else:
@@ -429,7 +529,7 @@ class DiscordLogging:
                 return
             row = self.operations.current if self.operations is not None else None
             text, card = startup_content(self.release, row, self._now())
-            self.enqueue(Notice('🚀 봇 Discord 연결 확인',
+            self.enqueue(Notice('Bot · Discord 연결 확인',
                 text, 0x3498DB, card=card, dedup_key='lifecycle:first-connection'), priority=True)
             return
         if self.disconnect_observed or self.disconnected_at is not None:
@@ -456,9 +556,9 @@ class DiscordLogging:
                             self.queue.remove(item)
                             break
             if not routine:
-                enqueued = self.enqueue(Notice('🟢 Discord 연결 회복',
-                    'Discord 연결이 회복되었습니다. 전체 서비스 준비 상태는 별도 확인이 필요합니다.',
-                    0x2ECC71, dedup_key='lifecycle:reconnected',
+                enqueued = self.enqueue(Notice('Discord 연결 회복',
+                    'Discord 연결이 회복되었습니다. Bot 준비 상태는 별도 확인이 필요합니다.',
+                    0x2ECC71, dedup_key='lifecycle:reconnected', incident=self.gateway_incident,
                     card=CardMetadata((('관측된 연결 이벤트 간격', elapsed), ('중단 원인', '확인되지 않음'),
                         ('측정 범위', 'SDK의 중단·복구 이벤트 사이 관측값이며, 실제 통신 장애 전체 시간이 아닙니다.')))), priority=True)
             self._observe_connection('recovered', end=end, callback=recovery_event, enqueued=enqueued,
@@ -496,6 +596,7 @@ class DiscordLogging:
             self.gateway_failure = signal
             self.disconnect_callbacks = 1
             self.delay_reported = False
+            self.gateway_incident = uuid4().hex
             self.disconnected_at = self._connection_tick()
             self.disconnect_observed = True
             self._observe_connection('disconnect', close_code=code)
@@ -506,9 +607,9 @@ class DiscordLogging:
         now = self._connection_tick()
         if now is not None and now - self.disconnected_at >= 60:
             self.delay_reported = True
-            self.enqueue(Notice('🟠 Discord 연결 복구 대기',
+            self.enqueue(Notice('Discord 연결 복구 대기',
                 '연결 중단 이벤트 이후 60초 동안 Discord 세션 복구 이벤트가 관측되지 않았습니다.',
-                0xE67E22, dedup_key='lifecycle:recovery-pending', follow_panel=False), priority=True)
+                0xE67E22, dedup_key='lifecycle:recovery-pending', incident=self.gateway_incident, follow_panel=False), priority=True)
             logger.warning('discord.gateway_recovery_pending', extra={'fields': {
                 'event': 'discord.gateway_recovery_pending',
                 'connection_sequence': self.connection_observations.disconnects,
@@ -555,6 +656,12 @@ class DiscordLogging:
 
     def _detach_listeners(self) -> None:
         self.closed = True
+        with self.lock:
+            for card in self.playbacks.values():
+                if card.view is not None:
+                    card.view.stop()
+            self.playbacks.clear()
+            self.incidents.clear()
         self.gateway_sdk.remove()
         logging.getLogger().removeHandler(self.handler)
         self.bot.remove_listener(self.ready, 'on_ready')
@@ -575,6 +682,17 @@ class DiscordLogging:
             if not self.queue:
                 return
             item = self.queue.popleft()
+            existing = self.incidents.get(item.incident)
+            if existing is None and (item.recovery_only or item.incident in self.incidents):
+                # An unpaired recovery or uncertain send must not create another alert.
+                self.suppressed += 1
+                return
+            card = None
+            if item.playback is not None:
+                card = self.playbacks.get(item.playback.cycle)
+                if card is None or card.claimed and card.message is None:
+                    self.dropped += 1
+                    return
         import discord
         self.next_send = self.clock.monotonic() + 5
         navigation = None
@@ -618,9 +736,29 @@ class DiscordLogging:
         sent = False
         try:
             async with asyncio.timeout(5):
+                if existing is not None:
+                    await existing.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                    self.delivered += 1
+                    return
+                if card is not None and card.message is not None:
+                    await card.message.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                    self.delivered += 1
+                    return
                 channel = self.bot.get_channel(self.channel) or await self.bot.fetch_channel(self.channel)
+                options = {}
+                if card is not None:
+                    options['view'] = card.button(self.channel, self.authorize_detail, self.clock.monotonic)
+                    card.claimed = True
+                if item.incident:
+                    self.incidents[item.incident] = None
+                    if len(self.incidents) > 128:
+                        self.incidents.popitem(last=False)
                 message = await channel.send(embed=embed,
-                    allowed_mentions=discord.AllowedMentions.none(), nonce=item.nonce)
+                    allowed_mentions=discord.AllowedMentions.none(), nonce=item.nonce, **options)
+                if item.incident:
+                    self.incidents[item.incident] = message
+                if card is not None:
+                    card.message = message
             sent = True
             self.delivered += 1
             if self.on_delivered is not None and item.follow_panel:
@@ -650,9 +788,16 @@ class DiscordLogging:
             retry = isinstance(exc, discord.RateLimited) or isinstance(exc, discord.HTTPException) and exc.status == 429
             delay = getattr(exc, 'retry_after', 5)
             scheduled = False
+            if retry and item.incident and existing is None:
+                self.incidents.pop(item.incident, None)
+            if retry and card is not None and card.message is None:
+                # Explicit rejection is the only safe way to release a send claim.
+                card.claimed = False
+                if card.view is not None:
+                    card.view.stop()
             if retry and item.attempts == 0 and type(delay) in (int, float) and math.isfinite(delay) and 0 <= delay <= 30:
                 with self.lock:
-                    if len(self.queue) < 32:
+                    if len(self.queue) < 32 and (card is None or card.latest is item.playback):
                         self.queue.appendleft(replace(item, attempts=1))
                         self.next_send = self.clock.monotonic() + max(5, delay)
                         scheduled = True
@@ -670,6 +815,8 @@ class DiscordLogging:
             logger.warning('discord.log_delivery_failed', extra={'fields': {'result': 'failed',
                 'error_code': 'discord_unavailable', 'retry_scheduled': scheduled}})
         finally:
+            if card is not None and card.claimed and card.message is None and card.view is not None:
+                card.view.stop()
             _delivering.reset(context)
 
     def gauges(self) -> dict[str, float]:

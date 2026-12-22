@@ -35,7 +35,7 @@ both readiness responses, `activation.json`, `rollback.json`, and safe audit rec
 | [First staging install](first-staging-install.md) | Host, users, offline wheels, initial candidate |
 | [Normal deploy](normal-deploy.md) | Immutable update and cleanup |
 | [Failed deploy rollback](failed-deploy-rollback.md) | Single compatibility-gated recovery |
-| [Backup verification](backup-verification.md) | Snapshot evidence and six-hour RPO |
+| [Backup verification](backup-verification.md) | Snapshot evidence and 25-hour RPO |
 | [Restore rehearsal](restore-rehearsal.md) | Isolated validation and fallback |
 | [Real restore](real-restore.md) | Explicit stopped-service promotion |
 | [Health troubleshooting](health-troubleshooting.md) | Local readiness, metrics and safe audit |
@@ -54,5 +54,5 @@ Reference checks: [systemd 255 execution configuration](https://raw.githubuserco
 [systemd 255 timers](https://raw.githubusercontent.com/systemd/systemd/v255/man/systemd.timer.xml),
 [pip hash-checked installs](https://pip.pypa.io/en/stable/topics/secure-installs/).
 
-Timers specify cadence, not a guaranteed RPO during outage. Alert locally on backup age >6h or missing
+Timers specify cadence, not a guaranteed RPO during outage. Alert locally on backup age >=25h or missing
 evidence; restore rehearsal and measured Pi durations establish the actual recovery capability.

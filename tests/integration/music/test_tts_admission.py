@@ -90,6 +90,16 @@ async def test_enqueue_and_repeated_connect_preserve_announcement_in_each_phase(
         await entered.wait()
     await actor.ask('enqueue', tracks=(song(), song(2)))
     await actor.ask('connect', channel_id=123)
+    if phase == 'generating':
+        await settle(lambda: actor.projection().status == 'playing')
+        first = actor.projection().attempt
+        release.set()
+        await settle(lambda: audio.announce.await_count == 1)
+        assert audio.announce.await_args.args[1] == first
+        assert audio.start.await_count == repository.record_start.await_count == 1
+        assert actor.projection().current.item_id == '1'
+        assert [item.item_id for item in actor.projection().queue] == ['2']
+        return
     assert library.acquire.await_count == 0
     release.set()
     await settle(lambda: actor.projection().status == 'tts')
@@ -117,10 +127,11 @@ async def test_idle_announcement_generation_failure_unblocks_queued_music(rig):
     await actor.ask('tts', text='안내')
     await entered.wait()
     await actor.ask('enqueue', tracks=(song(),))
-    assert library.acquire.await_count == 0
-    release.set()
     await settle(lambda: actor.projection().status == 'playing')
-    assert actor.projection().error == 'music_tts_failed'
+    assert library.acquire.await_count == 1
+    release.set()
+    await settle(lambda: 'tts' not in actor._jobs)
+    assert actor.projection().status == 'playing' and actor.projection().error is None
     assert repository.record_start.await_count == 1
 
 
@@ -151,13 +162,11 @@ async def test_consecutive_announcements_preserve_paused_music_intent(rig):
     rig[1].value += 17
     await actor.ask('pause', session_id=original.session_id)
     await actor.ask('tts', text='첫 번째 안내')
-    await settle(lambda: actor.projection().status == 'tts')
-    first = actor.projection().attempt
     await actor.ask('tts', text='두 번째 안내')
-    await actor.ask('ended', attempt=first, failed=False)
-    await settle(lambda: rig[4].speech.await_count == 2 and actor.projection().status == 'tts')
-    await actor.ask('ended', attempt=actor.projection().attempt, failed=False)
-    await settle(lambda: actor.projection().status in {'playing', 'paused'})
+    await settle(lambda: rig[3].announce.await_count == 2)
+    assert [call.args[0] for call in rig[4].speech.await_args_list] == ['첫 번째 안내', '두 번째 안내']
+    assert all(call.args[1] == original.attempt for call in rig[3].announce.await_args_list)
+    assert rig[6].record_start.await_count == 1
     assert actor.projection().status == 'paused'
     assert actor.projection().session_id == original.session_id
     assert actor.projection().elapsed == 17

@@ -134,6 +134,7 @@ async def test_private_menu_ack_precedes_slow_lookup_and_empty_state_has_no_cont
 
 async def test_private_queue_update_refreshes_and_rejects_stale_destructive_buttons(rig):
     control, actor = controller(rig)
+    await actor.ask("connect", channel_id=123)
     await actor.ask("enqueue", tracks=(song(), song(2), song(3)))
     opened = interaction()
     await control.action(opened, "queue", actor.projection())
@@ -193,6 +194,7 @@ async def test_search_modal_owner_and_long_untrusted_metadata(rig):
 
 async def test_dashboard_inventory_and_stale_skip(rig):
     control, actor = controller(rig)
+    await actor.ask("connect", channel_id=123)
     await actor.ask("enqueue", tracks=(song(), song(2)))
     state = actor.projection()
     top = tuple(SimpleNamespace(url=f"https://example.invalid/top/{i}", title="Top", count=i) for i in range(3))
@@ -347,7 +349,7 @@ async def test_favorite_batch_keeps_partial_success_in_original_order(rig):
         return (song(1 if query.endswith("/1") else 3),)
     rig[5].lookup.side_effect = lookup
     try:
-        assert await control.add_favorites(actor, (song(), song(2), song(3)), 10, "batch") == 2
+        assert await control.add_favorites(actor, (song(), song(2), song(3)), interaction().user, "batch") == 2
         assert actor.projection().current.item_id == "1"
         assert [song.item_id for song in actor.projection().queue] == ["3"]
     finally: control.close()

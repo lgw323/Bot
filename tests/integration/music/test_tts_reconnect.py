@@ -64,9 +64,17 @@ async def test_tts_disconnect_preserves_music_intent_and_rejects_old_callbacks(r
     async def start(media, attempt, seek, volume, notify):
         nonlocal audible
         callbacks.append((attempt, notify))
-        if phase == "starting" and media.key == "first":
-            await blocked()
         audible = True
+
+    finished = asyncio.Event()
+    async def announce(media, attempt):
+        if media.key == "first":
+            if phase == "starting":
+                await blocked()
+            if phase in {"playing", "completed", "failed"}:
+                await finished.wait()
+            if phase == "failed":
+                raise RuntimeError("synthetic announcement failure")
 
     async def silence():
         nonlocal audible
@@ -78,6 +86,7 @@ async def test_tts_disconnect_preserves_music_intent_and_rejects_old_callbacks(r
 
     library.speech.side_effect = speech
     audio.start.side_effect = start
+    audio.announce.side_effect = announce
     audio.stop.side_effect = audio.pause.side_effect = audio.disconnect.side_effect = silence
     audio.resume.side_effect = resume
     actor = make()
@@ -94,15 +103,18 @@ async def test_tts_disconnect_preserves_music_intent_and_rejects_old_callbacks(r
         if phase in {"generating", "starting"}:
             await asyncio.wait_for(entered.wait(), 1)
         else:
-            await settle(lambda: actor.projection().status == "tts")
+            await settle(lambda: audio.announce.await_count == 1)
+            assert audio.announce.await_args.args[1] == original.attempt
             if phase == "between-announcements":
                 await actor.ask("tts", text="second")
             if phase in {"completed", "failed", "between-announcements"}:
-                await actor.ask("ended", attempt=actor.projection().attempt, failed=phase == "failed")
+                finished.set()
                 if phase == "between-announcements":
                     await asyncio.wait_for(entered.wait(), 1)
                 else:
-                    await settle(lambda: actor.projection().status in {"playing", "paused"})
+                    await settle(lambda: "tts" not in actor._jobs)
+        assert actor.projection().attempt == original.attempt
+        assert audible is not paused and repository.record_start.await_count == 1
         before_disconnect = actor.projection()
         old_callbacks = list(callbacks)
         for _ in range(2):
@@ -138,12 +150,12 @@ async def test_tts_disconnect_preserves_music_intent_and_rejects_old_callbacks(r
 
         # The real reconnect Cog schedules another announcement after 1.5s.
         await settle(lambda: any(seconds == 1.5 for seconds, _ in sleeper.pending))
+        previous = audio.announce.await_count
         sleeper.wake(1.5)
-        await settle(lambda: actor.projection().status == "tts")
-        announcement = actor.projection().attempt
-        assert actor.projection().paused is paused and audible
-        await actor.ask("ended", attempt=announcement, failed=False)
-        await settle(lambda: actor.projection().status in {"playing", "paused"})
+        await settle(lambda: audio.announce.await_count == previous + 1 and "tts" not in actor._jobs)
+        assert audio.announce.await_args.args[1] == result.attempt
+        assert actor.projection().attempt == result.attempt
+        assert repository.record_start.await_count == 2
         assert (actor.projection().paused, audible) == (paused, not paused)
         clock.value += 3
         assert actor.projection().elapsed == (17 if paused else 20)
@@ -168,7 +180,8 @@ async def test_second_disconnect_during_music_recovery_retains_intent(rig, pause
     if paused:
         await actor.ask("pause", session_id=original.session_id)
     await actor.ask("tts", text="synthetic")
-    await settle(lambda: actor.projection().status == "tts")
+    await settle(lambda: rig[3].announce.await_count == 1)
+    assert actor.projection().attempt == original.attempt
     disconnect, reconnect = voice_events(actor)
     entered, release, cancelled = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
@@ -210,7 +223,8 @@ async def test_disconnected_tts_pause_intent_does_not_leak_after_session_termina
     original = await playing(actor)
     await actor.ask("pause", session_id=original.session_id)
     await actor.ask("tts", text="synthetic")
-    await settle(lambda: actor.projection().status == "tts")
+    await settle(lambda: rig[3].announce.await_count == 1)
+    assert actor.projection().attempt == original.attempt
     await actor.ask("disconnected")
     assert actor.projection().paused
     if termination == "expiry":

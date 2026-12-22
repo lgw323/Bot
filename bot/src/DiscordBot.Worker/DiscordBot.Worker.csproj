@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifiers>linux-arm64;win-x64</RuntimeIdentifiers>
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
+    <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=/bot</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Discord.Net.WebSocket" Version="3.20.2" />
+    <PackageReference Include="Discord.Net.Dave" Version="3.20.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
+    <PackageReference Include="SkiaSharp" Version="4.153.1" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.153.1" />
+    <Content Include="CardFonts/*" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Schema5.txt" />
+    <EmbeddedResource Condition="'$(TrialPage)' != ''" Include="$(TrialPage)" LogicalName="Trial.html" />
+    <InternalsVisibleTo Include="DiscordBot.Tests" />
+  </ItemGroup>
+</Project>

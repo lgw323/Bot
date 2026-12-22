@@ -48,7 +48,7 @@ async def test_recovery_is_connection_only_and_resumed_ready_do_not_duplicate():
     await owner.resumed(); await owner.ready(); await owner.deliver_one()
     body = payload(channel)
     assert channel.send.await_count == 2
-    assert '전체 서비스 준비 상태는 별도 확인' in body['description']
+    assert 'Bot 준비 상태는 별도 확인' in body['description']
     assert {f['name']:f['value'] for f in body['fields']}['중단 원인'] == '확인되지 않음'
     assert body['fields'][0]['value'] == '약 11초'
     assert '시각(UTC)' in body['footer']['text']

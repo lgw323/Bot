@@ -21,10 +21,13 @@ async def test_full_signed_loopback_command_signature_binding_and_master_cleanup
         raw.response.send_message.assert_not_awaited()
         raw.edit_original_response.assert_awaited_once()
         kwargs = raw.edit_original_response.call_args.kwargs
-        assert kwargs["embed"].title == "🎬 Watch Together 방이 개설되었습니다!"
+        assert kwargs["embed"].title == "함께 시청 · 첫 입장은 35초 안에"
+        assert kwargs["embed"].fields[1].name == "개설자"
+        assert "링크를 가진 누구나" in kwargs["embed"].fields[0].value
         token = kwargs["view"].children[0].url.split("session=")[1]
         actor = h.service.resolve(token)
         assert actor.published
+        assert f"<t:{int(actor.intent.created + 35)}:T>" in kwargs["embed"].description
         with pytest.raises(AuthorizationError):
             await h.controller.master_close(43, actor.intent.session_id)
         assert not actor.closed

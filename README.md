@@ -13,6 +13,17 @@
 - 링크로 입장하는 Watch Together 동시 시청방 · [독립 서버 로컬 검증 및 복귀 절차](watch-server/README.md)
 - 로컬 로그와 관리자 Discord 채널 오류 알림
 
+## C# 전환 후보
+
+현재 운영 경로는 Python입니다. [Worker](bot/src/DiscordBot.Worker/)와 [회귀 시험](bot/tests/DiscordBot.Tests/)은 별도 검증 후 전환합니다. Windows에서는 저장소 루트의 개발용 가상 환경, FFmpeg, 검증된 Opus와 DAVE를 준비한 뒤 bot 폴더에서 [Verify.ps1](bot/Verify.ps1)에 ReferenceRoot로 상위 폴더, Python·Opus·Dave에 각 로컬 경로를 지정합니다. 자격증명과 운영 DB는 사용하지 않습니다.
+
+- 신규 서버는 승인을 기다립니다. 봇 소유자가 개인 관리 채널의 /설정에서 서버를 선택해 승인합니다. 해당 서버 소유자와 관리자 권한 보유자는 자기 서버의 /설정에서 공지·음악·생일 채널을 지정하고 필요한 기능만 켭니다. 관리는 개인 응답으로 진행됩니다.
+- 채팅·음성 경험치와 랭킹, 생일, 음악 재생 정보와 시청방은 서버별로 분리합니다. 보관함은 사용자 본인만 볼 수 있습니다. 개인 관리 서버에서는 경험치를 적립하지 않습니다. 승인 해제 시 데이터와 설정을 보존합니다.
+- V2 복구 시 [worker_state.restore_pair](src/discordbot/storage/adapters/worker_state.py)로 새 비공개 폴더에 DB와 상태를 함께 복원해 검증합니다. 코드 복귀 전에는 Python 호환판의 서버 접근 범위와 통지 이력을 확인합니다. [배포 검증기](bot/verify_worker_release.py)는 Linux의 임시 경로에서 Bot·Watch 복귀 절차를 시험합니다. 운영 배포는 별도 승인 절차를 따릅니다.
+
+- `bot/Verify.ps1`은 SDK와 패키지를 잠금 파일로 복원하고 온라인 감사, Release 빌드, 형식 검사, 합성 시험, Linux ARM64 게시를 수행합니다. 검토용 개인 Discord 화면과 시험 자격은 배포에 포함하지 않습니다.
+- Watch는 `watch-server`에서 잠금 복원과 Release 빌드 후 루트에서 `.venv\Scripts\python.exe -B tests/browser/watch_lab.py`와 같은 명령에 `--recovery`를 추가한 검사를 실행합니다.
+
 ## 로컬 개발 시작
 
 Python 3.12 환경에서 개발 의존성을 준비한 뒤 테스트를 실행합니다.

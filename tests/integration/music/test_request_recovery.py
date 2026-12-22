@@ -152,7 +152,7 @@ async def test_only_standalone_music_requests_are_cleaned_up(rig, case):
     try:
         await control.message(request)
         request.delete.assert_not_awaited()
-        if case in {"caption", "pinned", "file"}:
+        if case == "pinned":
             rig[5].lookup.assert_awaited_once()
         else:
             rig[5].lookup.assert_not_awaited()
@@ -298,7 +298,11 @@ async def test_partial_favorite_delete_failure_stays_consumed(rig):
     view.selected={'1','2'}; view.deleting=True
     rig[6].remove_favorite.side_effect=[True,TimeoutError('ambiguous delete')]
     try:
-        await view.perform(interaction(),'delete')
+        request = interaction()
+        await view.perform(request,'delete')
+        rig[6].remove_favorite.assert_not_awaited()
+        confirm = request.response.send_message.await_args.kwargs['view']
+        await next(i for i in confirm.walk_children() if getattr(i, 'label', '') == '선택 곡 삭제').callback(interaction())
         assert view.consumed and not view.adding
         await view.perform(interaction(),'delete')
         assert rig[6].remove_favorite.await_count==2

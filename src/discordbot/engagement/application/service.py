@@ -123,11 +123,13 @@ class EngagementService:
                 self.config.voice_capacity, self.request())
 
     async def message(self, guild_id: int | None, user_id: int, event_id: str, content: str,
-                      created: datetime, *, bot: bool = False) -> bool:
+                      created: datetime, *, bot: bool = False, channel_id: int | None = None) -> bool:
         self._admit()
         if bot or guild_id is None:
             return False
-        return await self.events.apply_text(guild_id, user_id, event_id, text_xp(content),
+        # Preserve event receipts without awarding XP or advancing any reward state.
+        points = 0 if (guild_id, channel_id) in self.config.music_channels else text_xp(content)
+        return await self.events.apply_text(guild_id, user_id, event_id, points,
             created.timestamp(), self.clock.now().timestamp(), self.config, self.request())
 
     async def voice(self, guild_id: int, user_id: int, stream: str, sequence: int,

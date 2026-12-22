@@ -1,0 +1,60 @@
+using System.Text.Json;
+using Discord;
+using Discord.WebSocket;
+
+namespace DiscordBot.Tests;
+
+public sealed partial class TrialTests
+{
+    [Fact]
+    public async Task CodexWireAsync()
+    {
+        var site = TestServer.Parse(Config());
+        var wire = new Wire(site) { Samples = true, Codex = true };
+        using var client = new DiscordSocketClient(new DiscordSocketConfig
+        {
+            GatewayHost = "wss://local.invalid",
+            WebSocketProvider = () => wire,
+            RestClientProvider = _ => wire,
+            AlwaysDownloadDefaultStickers = false
+        });
+        await client.LoginAsync(TokenType.Bot, site.Secret, validateToken: false);
+        try
+        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.Ready += () => { ready.TrySetResult(); return Task.CompletedTask; };
+            await client.StartAsync();
+            await wire.Open.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await wire.FeedAsync(new { op = 10, d = new { heartbeat_interval = 40000 } });
+            await wire.FeedAsync(new { op = 0, s = 1, t = "READY", d = wire.Ready() });
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var f = new Fixture();
+            var binding = new DiscordBinding(f.Config with { Master = (long)site.Master }, (long)site.AdminChannel, (long)site.ProductionLog);
+            var route = new CodexRoute(binding, site.Guild, site.Codex, f.Root);
+            var channel = new CodexDiscord(client, route);
+            await channel.ValidateAsync(default);
+            var item = new CodexCase { Current = new("sample", CodexKind.Boost, f.Clock.Now, "2x", null), Keys = ["sample"] };
+            var job = new CodexDelivery(CodexAction.Notify, "0123456789abcdef");
+            var msg = CodexMessage.Build(item, job, site.Master, f.Clock.Now);
+            ulong id = await channel.PublishAsync(msg, null, default);
+            Assert.Equal(site.Master.ToString(), Assert.Single(wire.Mentions!["users"]!.AsArray())!.ToString());
+            Assert.True(wire.Mentions["parse"]?.AsArray().Count is null or 0);
+            Assert.True(wire.Mentions["roles"]?.AsArray().Count is null or 0);
+            Assert.Equal(id, await channel.FindAsync(job.Receipt, default));
+            var edit = CodexMessage.Build(item, job with { Action = CodexAction.Edit }, site.Master, f.Clock.Now);
+            await channel.PublishAsync(edit, id, default);
+            Assert.NotNull(wire.Mentions);
+            Assert.True(wire.Mentions["parse"]?.AsArray().Count is null or 0);
+            Assert.True(wire.Mentions["users"]?.AsArray().Count is null or 0);
+            Assert.Equal(1, wire.Creates);
+            Assert.Equal(1, wire.Edits);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                new CodexDiscord(client, route with { Channel = site.VoiceChannel }).ValidateAsync(default));
+            var exposed = JsonSerializer.SerializeToNode(wire.Channel(site.Codex, true))!;
+            exposed["permission_overwrites"]!.AsArray().Add(new { id = site.Tester, type = 1, allow = "1024", deny = "0" });
+            await wire.FeedAsync(new { op = 0, s = 2, t = "CHANNEL_UPDATE", d = exposed });
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => channel.ValidateAsync(default));
+        }
+        finally { await client.StopAsync(); await client.LogoutAsync(); }
+    }
+}

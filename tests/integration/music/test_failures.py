@@ -86,7 +86,9 @@ async def test_join_tts_disabled_delay_and_failure_preserve_playback(rig):
     await settle(lambda: any(n == 1.5 for n, _ in rig[2].pending))
     rig[4].speech.side_effect = TimeoutError("synthetic")
     rig[2].wake(1.5)
-    await settle(lambda: actor.projection().error == "music_tts_failed")
+    await settle(lambda: rig[4].speech.await_count == 1 and "tts" not in actor._jobs)
+    assert actor.projection().error == first.error
+    assert actor.projection().attempt == first.attempt
     assert actor.projection().session_id == first.session_id and actor.projection().status == "playing"
 
 
@@ -189,7 +191,8 @@ async def test_checkpoint_during_tts_keeps_paused_session_intent(rig, tmp_path):
     first = await playing(actor)
     await actor.ask("pause", session_id=first.session_id)
     await actor.ask("tts", text="입장")
-    await settle(lambda: actor.projection().status == "tts")
+    await settle(lambda: rig[3].announce.await_count == 1)
+    assert actor.projection().status == "paused" and actor.projection().attempt == first.attempt
     executor = BoundedExecutor(workers=1, queue_capacity=4, name="paused-checkpoint")
     store = SnapshotStore(tmp_path/"synthetic-paused.json", executor)
     try:
