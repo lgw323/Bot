@@ -12,14 +12,12 @@ sudo systemctl list-timers discordbot-backup.timer
 curl --fail --max-time 3 http://127.0.0.1:9010/metrics
 ```
 
-Use a new rehearsal path each time. The timer proposes every four hours UTC, persistent catch-up,
-one-second accuracy, leaving headroom under initial RPO six hours. Failures/outages can still exceed
-RPO: `backup_rpo_exceeded` becomes 1 when latest is missing, its observation is unavailable, or it is
-older than six hours. `backup_age_seconds=-1` means unknown, including after the terminal DB probe
-latch or sampler termination; it must not be read as proof of a known backup age. While sampling is
-active, age advances from the last observed local `latest.json` mtime; replacement/removal appears
-at the next sample. Publishing a backup does not clear the DB latch or unknown state. Investigate local
-audit and bounded journal diagnostics; no hosted monitoring was added.
+Use a new rehearsal path each time. The target is 04:00 Asia/Seoul with persistent catch-up and a 25-hour RPO.
+The existing Pi schedule stays in place until its monitoring is aligned. Failures/outages can still exceed
+Production sampling reads the verified data timestamp in the backup health summary. At 25 hours
+or with missing evidence, backup_rpo_exceeded is 1. Unknown age is -1, including after a terminal
+DB latch or sampler termination. Only alternate paths use the local pointer modification time.
+A deployment still requires a verified point less than six hours old and the Watch safeguards.
 
 Backups are Phase 3 consistent snapshots, validated by decrypt/restore/reconciliation before publish.
 Archive `.enc` plus checksum/key-ID metadata is immutable; `latest.json` advances after success audit
@@ -47,11 +45,15 @@ still requires the final gate; see [PHASE 10 cutover](../../docs/rebuild/phases/
 The Git adapter uploads only the whole-file encrypted envelope and allowlisted metadata, using a
 normal fast-forward commit. Independent remote fetch/read-back must succeed before `latest.json`
 advances. Failed or uncertain publication retains the previous latest and local artifacts, returns
-failure and requires operator reconciliation; there is no retry loop. A single transport has a 90s
+failure and leaves evidence for reconciliation. The pinned Pi worker releases the operation lock and
+uses a persistent ticket for transient BUSY or network errors at +5 minutes and then +15 minutes.
+Check the remote HEAD and both files before another push. An identical pair proceeds directly to
+isolated verification. Conflicts and unknown errors require operator reconciliation. A single transport has a 90s
 deadline and its executor drains before the operation lock is released.
 
-Remote active tree retention selects the latest eight plus the newest per each of seven UTC dates
-(at most fourteen distinct points). Legacy files and Git ancestors remain intact. This does not
+The approved Pi rotation keeps 24 local and 90 remote pairs plus the latest on each of 30 UTC
+backup dates. The separate calendar simulation keeps seven local and thirty remote KST dates,
+the last verified copy of each of six completed months, and protected copies. It cannot prune. Legacy files and Git ancestors remain intact. This does not
 erase historical ciphertext or cap repository storage; inspect growth separately. Remote deletion
 logic is verified on disposable synthetic repositories, not by pruning existing V1 history.
 

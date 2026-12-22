@@ -7,7 +7,7 @@ checklist and command review, not authorization to run production operations.
 - Verify ARM64 native dependencies, ffmpeg, Gateway/voice, Watch browser/tunnel/TLS and actual
   systemd/polkit/secret permissions. Compare both process release identities.
 - Approve exact release/config versions, production secret handling, private backup destination,
-  remote restore proof, six-hour RPO, approximate one-hour RTO, minimum seven-day rollback and disk budget.
+  remote restore proof, 25-hour RPO, approximate one-hour RTO, minimum seven-day rollback and disk budget.
 - Rehearse interruption at every activation boundary, including host reboot and filesystem durability.
 - Preserve verified pre-migration encrypted data, old release+venv, V1 reader and Music checkpoint.
 - Plan one Gateway token owner: stop V1 before starting V2 with the production token. Never dual-connect.

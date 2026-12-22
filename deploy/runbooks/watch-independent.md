@@ -27,7 +27,7 @@
 ## 승인 전 확인
 
 1. 정식 원본의 [서버 빌드](../../watch-server/README.md)와 잠금 복원을 확인한다. 고정 SDK에서 `dotnet publish -c Release -r linux-arm64 --self-contained true -p:UseAppHost=true -o <새 폴더>`로 게시하고 `python -IB deploy/tools/watch_slot.py pack <새 폴더> <새 tar.gz>`로 묶는다. 전체 소스·HTML·잠금 지문, 설치 ID와 전송 파일 SHA-256을 보관한다. 승인 지문은 전송 경로와 독립적으로 대조한다. 전송 압축본은 설치본 외부의 임시 작업용으로만 사용한다.
-2. `python -IB deploy/tools/build_operator_assets.py --with-watch --output <새 검토 폴더>`로 14개 파일을 검증한다. 수동·예약 경로, PC 진입점, 기존 설치 도구의 실제 바이트와 승인된 이전 번들, 이전판 복귀 지문을 대조한다. 이미 운영 중인 백업 도구는 검증만 한다. 스키마 5와 기존 암호화 백업 형식·보존 정책을 유지한다. 생성 후 6시간 미만인 검증된 latest.json, 원격 확인과 별도 복원 성공이 필요하다. 표시 파일만으로 복원을 입증할 수 없다.
+2. `python -IB deploy/tools/build_operator_assets.py --with-watch --output <새 검토 폴더>`로 17개 파일을 검증한다. 수동·예약 경로, PC 진입점, 기존 설치 도구의 실제 바이트와 승인된 이전 번들, 이전판 복귀 지문을 대조한다. 이미 운영 중인 백업 도구는 검증만 한다. 스키마 5와 기존 암호화 백업 형식·보존 정책을 유지한다. 생성 후 6시간 미만인 검증된 latest.json, 원격 확인과 별도 복원 성공이 필요하다. 표시 파일만으로 복원을 입증할 수 없다.
 3. `watch-web.service`와 `discord-bot.service`의 ID, PID, 활성 상태와 재시작 횟수, 제어기 작업 이력, Watch 방·초대 정리 상태를 확인한다. 5분당 시작 3회의 제한에서 후보 기동과 정상판 복귀 여유를 확보한다. 시간대가 겹치면 미룬다. 같은 시간에 수동 재시작, 공동 배포나 다른 차단 작업을 시작하지 않는다. 미완료 요청·백업·승격이 있으면 먼저 원인을 확인한다. 잠금 파일을 지우지 않는다.
 
 ## 설치가 승인된 경우
