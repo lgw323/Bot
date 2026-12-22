@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>Codex 개인 알림 · DiscordBot 09.5</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111318;color:#f0f2f7;font:15px/1.54 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:1040px;margin:auto;padding:36px 28px}header,nav,.row,.bar,.brand,.controls{display:flex;align-items:center;gap:10px}
+header,.bar{justify-content:space-between}header{border-bottom:1px solid #31353f;padding-bottom:20px}
+.logo{display:grid;place-items:center;width:35px;height:35px;background:#6573ed;border-radius:11px;color:white;flex:none}
+svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.brand{font-weight:700;letter-spacing:.2px}.brand small{font:600 12px monospace;color:#9fa9ff;letter-spacing:1px}.muted,small{color:#a6adbf;font-size:13px}
+h1{font-size:clamp(25px,4vw,36px);margin:30px 0 5px;letter-spacing:-1.2px}p{margin:0}button{cursor:pointer;background:none;border:0;color:#adb5c7;font:inherit;border-radius:7px;padding:9px 13px}
+button:hover{background:#282d39;color:white}button[aria-pressed=true]{color:white;background:#363e61}button:focus-visible,summary:focus-visible{outline:2px solid #aab7ff;outline-offset:2px}
+.bar{margin:26px 0 16px;flex-wrap:wrap}nav{gap:3px}nav button{font-weight:650}.controls{gap:2px;font-size:13px;border-radius:10px;background:#1d2029;padding:3px}.controls button{padding:6px 11px}
+.layout{display:grid;grid-template-columns:242px 1fr;gap:16px}aside,section{border:1px solid #303440;background:#191c24;border-radius:16px;min-width:0}
+aside{padding:18px 12px}aside>small{display:block;padding:1px 12px 10px;font-weight:600}
+#steps button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:15px 11px;margin:3px 0}
+#steps button[aria-pressed=true]{background:#2b3040}#steps i{width:8px;height:8px;border-radius:50%;flex:none}
+#steps small,#steps b{flex:none;white-space:nowrap}#steps button{gap:8px;padding-inline:8px;font-size:14px}#steps small{margin-left:auto;font:12px monospace}#steps b{font:12px monospace;color:#969eb3}
+section{overflow:hidden}.channel{padding:12px 18px;background:#24262b;color:#e1e3ea;border-bottom:1px solid #15171c}
+.channel span{font-size:21px;color:#989dad}.channel small{margin-left:auto}
+#stage{background:#15171c;display:flex;justify-content:center}
+article{background:#303136;width:100%;padding:24px 22px;min-height:386px;transition:max-width .2s;max-width:100%}
+.mobile article{max-width:360px;padding:18px 12px}.avatar{border-radius:50%;width:38px;height:38px}.app{font:bold 10px system-ui;background:#5865f2;padding:1px 5px;border-radius:4px}.meta{gap:6px;flex-wrap:wrap}.meta small{font-size:12px}
+.message{margin:-5px 0 0 48px;max-width:480px}.mobile .message{margin:10px 0 0}
+#ping{color:#ced2ff;background:#45496a;padding:1px 4px;border-radius:3px;font-weight:600}
+.embed{border-radius:5px;border-left:4px solid;background:#242529;padding:16px;margin:9px 0;font-size:14px;color:#dbdee5}
+h2{font-size:17px;color:white;margin:0 0 7px}.embed p{white-space:pre-line}#fields{display:flex;flex-wrap:wrap;gap:13px 22px;margin:16px 0}.full{width:100%}
+#fields strong{display:block;color:#f0f1f5;margin-bottom:1px;font-size:13px}.embed small{font-size:11px;color:#b3b9c7}
+#links{display:flex;gap:6px;flex-wrap:wrap}#links span{background:#4b4e56;color:white;font-size:13px;border-radius:5px;padding:7px 10px}
+#links span:after{content:" ↗";color:#d4d8e5}#info{padding:17px 20px;display:flex;align-items:center;gap:12px;font-size:14px;color:#c9cedb}#info b{flex:none;color:#b2bcff}
+details{margin-top:20px;border-bottom:1px solid #303440;padding-bottom:16px;color:#b7bfce;font-size:14px}summary{cursor:pointer;font-weight:600;color:#e1e4ee}li{margin:9px 0}footer{margin-top:18px;color:#989fb1;font-size:13px}a{color:#b4bdff}
+@media(max-width:750px){main{padding:18px 12px}.layout{display:block}aside{padding:6px;margin-bottom:10px}aside>small,#steps small,#steps b{display:none}#steps{display:flex;flex-wrap:wrap;gap:3px}#steps button{margin:0;flex:none;width:auto;padding:8px 7px;font-size:13px;gap:5px}header{padding-bottom:14px}.brand small{display:none}h1{margin-top:20px}.bar{margin:16px 0 10px;gap:8px}nav button{font-size:14px;padding:8px 11px}.message{margin:10px 0 0}article{padding:15px 12px}.embed{padding:13px}#info{padding:12px;align-items:flex-start;flex-direction:column;gap:4px}.channel{padding:9px 13px}.controls{display:none}.meta{gap:5px}.row{gap:7px}#fields{gap:11px 16px}.avatar{width:32px;height:32px}#links span{font-size:12px;padding:6px 8px}}
+</style></head><body><main>
+<header><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span>DiscordBot <small>PHASE 09.5</small></div><small>오프라인 검토 · 합성 예시</small></header>
+<h1>Codex 개인 알림</h1><p class="muted">시점을 선택해 알림 문구와 멘션 여부를 확인하세요. 예시 버튼은 외부 페이지를 열지 않습니다.</p>
+<div class="bar"><nav aria-label="알림 종류" id="tabs"></nav><div class="controls"><button aria-pressed="true" id="desktop">데스크톱</button><button id="phone" aria-pressed="false">모바일 360</button></div></div>
+<div class="layout"><aside><small id="count"></small><div id="steps"></div></aside>
+<section aria-live="polite"><div class="channel row"><span>#</span><b>codex-알림</b><small>개인 채널 예시</small></div>
+<div id="stage"><article><div class="row"><span class="avatar logo"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span><div class="row meta"><b>DiscordBot</b><span class="app">앱</span><small id="time"></small></div></div>
+<div class="message"><span id="ping">@나</span><div class="embed" id="card"><h2 id="title"></h2><p id="text"></p><div id="fields"></div><small id="footer"></small></div><div id="links"></div></div></article></div>
+<div id="info"><b id="action"></b><p id="note"></p></div></section></div>
+<details><summary>알림을 보내지 않는 경우</summary><ul>
+<li>최초 조회 때 과거 기록은 저장만 합니다. 미래 기한이 있는 활성 예고는 한 번 알립니다.</li>
+<li>확률, 암시, 제품 소식, 장애는 제외합니다. 오래된 응답이나 해석할 수 없는 JSON에서는 예약을 실행하지 않습니다.</li>
+<li>수신자와 채널을 검증하지 못하면 다른 채널로 보내지 않습니다. 응답 유실 시 최근 메시지에서 발송 기록을 찾고 같은 멘션을 반복하지 않습니다.</li>
+</ul></details>
+<footer>Discord.Net Embed · 시각은 KST 기준입니다. 상대 시각과 줄바꿈은 실제 앱에서 달라질 수 있습니다. <a href="https://codex-reset.com/" rel="noreferrer">Data: codex-reset.com</a></footer></main>
+<script>
+const data=/*DATA*/, el=id=>document.getElementById(id);
+const make=(tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;return n};
+function pick(root,item){for(const e of root.children)e.setAttribute('aria-pressed',String(e===item))}
+function show(r,b){
+ pick(el('steps'),b);el('count').textContent=r.group+'  /  '+el('steps').children.length+'건';
+ for(const k of ['title','text','note','footer'])el(k).textContent=r[k];
+ el('time').textContent=r.time+' KST'+(r.ping?'':' (수정됨)');el('ping').hidden=!r.ping;
+ el('action').textContent=r.ping?'개인 멘션':'기존 메시지 편집';el('card').style.borderColor=r.color;
+ el('fields').replaceChildren(...r.fields.map(f=>{let d=make('div','');if(!f.inline)d.className='full';
+ d.append(make('strong',f.label),make('span',f.text.replace(/<t:(\d+):R>/g,(_,epoch)=>{const m=Math.ceil((epoch-r.now)/60);return m>=60?Math.round(m/60)+'시간 후':m+'분 후'})));return d}));
+ el('links').replaceChildren(...r.buttons.map(a=>{const n=make('span',a.label);n.title=a.url;return n}));
+}
+for(const name of new Set(data.map(d=>d.group))){
+ const tab=make('button',name);el('tabs').append(tab);
+ tab.onclick=()=>{pick(el('tabs'),tab);el('steps').replaceChildren(...data.filter(r=>r.group===name).map((r,i)=>{
+ const b=make('button',''), dot=make('i','');dot.style.background=r.color;
+ b.append(make('b',String(i+1).padStart(2,'0')),dot,make('span',r.name),make('small',r.time.slice(-5)));
+ b.onclick=()=>show(r,b);return b}));
+ el('steps').firstChild.click()}
+}
+el('tabs').firstChild.click();
+for(const id of ['desktop','phone'])el(id).onclick=()=>{pick(el(id).parentNode,el(id));el('stage').classList.toggle('mobile',id==='phone')};
+</script></body></html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';media-src 'self' file:">
+<title>DiscordBot · 음악 화면 검토</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#efeff1;background:#18191c;font:15px/1.56 "Segoe UI","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;color-scheme:dark}
+main{max-width:1090px;padding:35px 36px 56px;margin:auto}header,.line,.sender,footer,.bar{display:flex;align-items:center;gap:10px}header{justify-content:space-between;padding-bottom:24px}
+.logo{color:#ff9a56;display:flex;gap:4px;align-items:center;font-size:21px;letter-spacing:-.5px;font-weight:750}
+.logo i{width:4px;height:17px;background:currentColor;border-radius:2px}.logo i:nth-child(2){height:29px}.logo i:nth-child(3){height:12px;margin-right:9px}
+h1{font-size:clamp(25px,3.2vw,36px);letter-spacing:-.055em;line-height:1.3;margin:0 0 9px}
+p,small,footer{color:#b7bac4;margin:0}small,footer{font-size:13px}
+.grid{display:grid;grid-template-columns:224px minmax(0,1fr);gap:24px;margin-top:28px}
+nav{max-height:660px;overflow:auto;padding-right:7px;scrollbar-width:thin;scrollbar-color:#505159 transparent}
+nav button{width:100%;background:none;text-align:left;color:#c3c6d0;margin-bottom:2px;font-weight:500}nav button[aria-current=true]{background:#38393e;color:white;box-shadow:inset 3px 0 #ff9138}
+h2{font-size:12px;font-weight:700;letter-spacing:.06em;color:#ffad71;margin:17px 0 7px 10px}h2:first-child{margin-top:0}
+button,input,select{font:inherit;font-size:14px;font-weight:600;color:#fff;background:#42444c;border:0;border-radius:6px;min-height:36px;padding:7px 12px;cursor:pointer}
+button:hover:enabled{filter:brightness(1.2);background-color:#54565f}button:disabled{opacity:.43;cursor:default}
+:focus-visible{outline:3px solid #ffb580;outline-offset:2px}select,input{background:#18191d;width:100%;border:1px solid #42434a;min-width:0;padding:10px 12px}
+article{background:#2b2d31;border-radius:10px;overflow:hidden}.bar{background:#242529;padding:13px 20px;justify-content:space-between;font-size:15px}.bar b{color:#dddfe5}
+.scene{padding:25px 26px 32px;min-height:396px}.sender{margin-bottom:9px}.avatar{display:grid;place-items:center;border-radius:50%;background:#ff994f;color:#1f2125;width:35px;height:35px;font:bold 23px Georgia}
+em{background:#5865f2;font:700 11px/1.45 "Segoe UI";border-radius:4px;color:white;padding:1px 5px}
+.box{border-left:4px solid #f58232;border-radius:6px;background:#202125;padding:16px 17px;margin-left:45px;max-width:570px}h3{margin:0 0 7px;font-size:18px;letter-spacing:-.025em}
+.copy{white-space:pre-line;font-size:14px;color:#d9dce3}.copy b{color:white}
+.line{flex-wrap:wrap;gap:7px;margin-top:10px}select{margin-top:12px}.Primary,.Primary:hover:enabled{background:#5865f2}.Danger,.Danger:hover:enabled{background:#b83440}.Success,.Success:hover:enabled{background:#237e4e}
+footer{justify-content:space-between;padding:16px 0}footer button{background:transparent;font-size:14px;color:#d2d3dd}
+.sound{border-top:1px solid #41434a;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:21px 0}
+.sound b{display:block;margin-bottom:3px}audio{width:min(310px,100%);height:38px}#jump{display:none}.form{max-width:410px;background:#38393f;margin:20px auto;padding:23px;border-radius:10px}.form input{margin:10px 0}.form .line{justify-content:end}#feedback{min-height:1.6em;margin:12px 0 0 45px;color:#c5c9d3;font-size:13px}
+@media(max-width:800px){main{padding:24px 15px}.grid{display:block;margin-top:10px}nav{display:none}#jump{display:block;margin-bottom:14px}.sound{display:block}audio{margin-top:13px}.scene{padding:18px 12px;min-height:330px}.box,#feedback{margin-left:0}.box{padding:14px 12px}.bar{padding:11px 13px}header{padding-bottom:17px}.line button{padding:7px 10px}.logo{font-size:17px}header small{font-size:12px}}
+</style>
+<main><header><div class="logo"><i></i><i></i><i></i>DiscordBot</div><small>7차 음악 기능　/　오프라인 검토</small></header>
+<h1>음악 패널과 개인 응답</h1><p>합성 데이터로 재현한 화면입니다. 버튼으로 다른 상태를 살펴보세요. Discord에 연결하거나 저장하지 않습니다.</p>
+<div class="grid"><nav aria-label="화면 목록"></nav><section>
+<select id="jump" aria-label="화면 선택"></select>
+<article><div class="bar"><b id="name"></b><small id="scope"></small></div>
+<div class="scene"><div class="sender"><span class="avatar">♫</span><b>시험 음악봇</b><em>앱</em><small>미리보기</small></div>
+<div id="message" aria-live="polite"></div><p id="feedback" role="status"></p></div></article>
+<footer><button id="prev">← 이전</button><span id="count"></span><button id="next">다음 →</button></footer>
+<div class="sound"><div><b>입장 안내 더킹 비교</b><small>처음 2초 원음 혼합 · 0.4초 쉼 · 마지막 2초 더킹</small></div>
+<audio controls preload="metadata" src="discordbot-phase7.wav"></audio></div>
+<small>Discord.Net이 생성하는 구성과 진단 정보를 사용했습니다. 실제 클라이언트의 글꼴, 줄바꿈, 메뉴 위치는 달라질 수 있습니다.</small>
+</section></div></main>
+<script>
+const data=__MODELS__,by=id=>document.getElementById(id),nav=document.querySelector('nav'),jump=by('jump'),msg=by('message')
+let current=0
+function el(parent,tag,text,cls){const node=document.createElement(tag);node.textContent=text||'';if(cls)node.className=cls;parent.append(node);return node}
+function action(id){
+ const routes={pause:current===1?'play':'pause',loop:current===2?'auto':'loop',auto:current===3?'play':'auto',volume:'formvolume',search:'formsearch',favorites:'shelf',skip:'prepare',no:'play',yes:'idle',mode:current===9?'shelf':'mode'}
+ let at=data.findIndex(x=>x.id===(routes[id]||id))
+ if(at<0){by('feedback').textContent='검토용 예시입니다. 실제 변경 사항은 없습니다.';return}
+ show(at)
+}
+function btn(row,label,fn,cls,off){const b=el(row,'button',label,cls);b.disabled=!!off;b.onclick=fn;return b}
+const groups={play:'재생 제어',search:'신청과 목록',delete:'확인 절차',prepare:'준비와 실패',denied:'접근 제한',cardFirst:'관리자 진단',formsearch:'입력 창'}
+const tabs=data.map((d,i)=>{if(groups[d.id])el(nav,'h2',groups[d.id]);jump.add(new Option(d.name,i));return btn(nav,d.name,()=>show(i))})
+function show(i){
+ current=(i+data.length)%data.length
+ const d=data[current],v=d.view
+ by('name').textContent=d.name;by('scope').textContent=d.scope;by('count').textContent=(current+1)+' / '+data.length
+ tabs.forEach((b,j)=>b.setAttribute('aria-current',String(current===j)));jump.value=current;by('feedback').textContent='';msg.replaceChildren()
+ const box=el(msg,'div','',v?'box':'form')
+ if(!v){
+  const vol=d.id==='formvolume';el(box,'h3',d.form);const label=el(box,'label',vol?'음량 (%) · 0~200':'제목 또는 YouTube 링크')
+  const input=el(label,'input');input.value=vol?'60':'파도'
+  const row=el(box,'div','','line');btn(row,'취소',()=>action('play'));btn(row,'제출',()=>action(vol?(input.value==='0'?'mute':'play'):'search'),'Primary');return
+ }
+ el(box,'h3',v.heading);const copy=el(box,'div','','copy')
+ v.body.split('**').forEach((s,k)=>el(copy,k%2?'b':'span',s))
+ v.rows.forEach(r=>{const row=el(box,'div','','line');r.forEach(b=>btn(row,b.label,()=>action(b.id),b.style,b.off))})
+ if(v.choices?.length){const select=el(box,'select');select.setAttribute('aria-label',v.placeholder);select.add(new Option(v.placeholder,''));v.choices.forEach(o=>select.add(new Option((o.selected?'✓ ':'')+o.label,o.value)));select.onchange=()=>{if(select.value!==''){if(d.id==='search'||d.id==='play')action('prepare');else by('feedback').textContent='선택 예시 · '+select.selectedOptions[0].text}}}
+}
+by('prev').onclick=()=>show(current-1);by('next').onclick=()=>show(current+1);jump.onchange=()=>show(+jump.value);show(0)
+</script></html>

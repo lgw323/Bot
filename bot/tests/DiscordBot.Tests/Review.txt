@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>DiscordBot · 6차 메시지 검토</title>
+<style>
+*{box-sizing:border-box}body{color:#e8e9ed;background:#17181c;margin:0;font:15px/1.55 "Segoe UI","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}main{max-width:1120px;margin:auto;padding:40px 32px 72px}h1{font-size:clamp(25px,4vw,36px);margin:6px 0;letter-spacing:-.04em}p{margin:0 0 18px;color:#b9bbc5}header small{letter-spacing:.15em;font-weight:700;color:#ff9d60}nav{display:flex;gap:6px;flex-wrap:wrap;padding:8px 0 16px;border-bottom:1px solid #41434b}button,select{font:inherit;font-size:14px;color:#fff;background:#383a43;border:0;border-radius:6px;min-height:36px;cursor:pointer;padding:7px 13px;font-weight:600}nav button{background:transparent;color:#c9cbd4}button:hover:not(:disabled),nav [aria-pressed=true]{background:#454751;color:white}nav [aria-pressed=true]{box-shadow:inset 0 -2px #f58232}button:focus-visible,select:focus-visible{outline:3px solid #ffb986;outline-offset:2px}h2{font-size:18px;margin:29px 0 12px}h2 span{font-size:13px;color:#aeb3c0;font-weight:400;margin-left:12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}article{background:#292b31;border-radius:10px;padding:19px;min-width:0}article:target{outline:2px solid #ff994b}article>header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:14px}article>header b{color:#fff}em{background:#5865f2;font:700 10px/1.4 "Segoe UI";border-radius:4px;padding:1px 5px;font-style:normal;color:white}small,footer{color:#c4c6cf;font-size:12px}article small{margin-left:auto}.embed{background:#202126;border-radius:5px;border-left:4px solid #f58232;padding:13px 16px;white-space:pre-line;font-size:14px}h3{font-size:16px;margin:0 0 6px;color:#fff}dl{margin:0;display:flex;flex-wrap:wrap;gap:0 16px}dl div{flex:1 0 100%;margin-top:12px}dl .inline{flex:1 1 120px}dt{color:white;font-weight:650}dd{margin:1px 0}footer{margin-top:12px}.controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}select{width:100%;background:#1c1d21}.Primary{background:#505ad6}.Danger{background:#bc3640}button:disabled{opacity:.64;cursor:default}.note{color:#ffb582;margin-top:9px;font-size:13px}code{background:#15161a;padding:2px 5px;border-radius:3px}strong{color:#fff}article{scroll-margin-top:20px}#status{margin-top:14px;font-size:13px;color:#d2d3da}
+@media(max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}main{padding:24px 16px}article{padding:14px}nav button{padding:6px 9px}}@media(max-width:400px){main{padding:20px 10px}.embed{padding:12px}.controls button{font-size:13px;padding:6px 8px}}
+</style>
+<main><header><small>DISCORDBOT　/　06</small><h1>메시지 검토</h1><p>실제 코드가 만든 메시지를 합성 데이터로 재현했습니다. Discord 클라이언트와 글꼴·줄바꿈이 다를 수 있습니다.</p></header>
+<nav aria-label="검토 범위"></nav><div id="status" role="status"></div><div id="list"></div></main>
+<script>
+const data=__MESSAGES__;
+const nav=document.querySelector("nav"),list=document.querySelector("#list"),statusLine=document.querySelector("#status");
+function put(parent,tag,text,cls){let e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
+function rich(el,str){
+ let safe=(str||"").replaceAll("<@2>","@윤슬").replace(/<t:[0-9]+:T>/g,"09:00:35").replace(/<t:[0-9]+:R>/g,"35초 후");
+ for(let part of safe.split(/(\*\*.+?\*\*|`[^`]+`)/g)){
+ if(part.startsWith("**"))put(el,"strong",part.slice(2,-2));else if(part.startsWith("`"))put(el,"code",part.slice(1,-1));else el.append(document.createTextNode(part))}
+}
+function jump(id){show("전체");location.hash=encodeURIComponent(id);document.getElementById(id).scrollIntoView({block:"center"})}
+function message(root,m){
+ const a=put(root,"article");a.id=m.id;
+ let head=put(a,"header");put(head,"b","DiscordBot");put(head,"em","APP");put(head,"small",m.scope);
+ let box=put(a,"div",null,m.title||m.id==="상세"?"embed":"");if(m.title)put(box,"h3",m.title);
+ rich(box,m.body);let dl=put(box,"dl");
+ for(let f of m.fields||[]){let d=put(dl,"div",null,f.inline?"inline":"");put(d,"dt",f.name);rich(put(d,"dd"),f.value)}
+ if(m.footer)put(box,"footer",m.footer);
+ if(!m.controls.length)return;
+ let row=put(a,"div",null,"controls");
+ function note(t){(a.querySelector(".note")||put(a,"div",null,"note")).textContent=t}
+ for(let c of m.controls){
+ if(c.menu){let sel=put(row,"select");sel.setAttribute("aria-label","Bot 관리 항목 선택");for(let o of c.menu)sel.add(new Option(o.label,o.value,o.selected,o.selected));sel.onchange=()=>jump(sel.value);continue}
+ let b=put(row,"button",c.label,c.style);b.disabled=c.disabled;
+ b.onclick=()=>{if(c.label==="상세 보기"){data.find(x=>x.id==="상세").body=m.detail;jump("상세")}else if(c.label==="최신 제어판")jump("bot");else if(c.label==="시청방 강제 종료"){b.disabled=true;note("합성 종료 · 공개 초대와 관리 메시지를 정리합니다.")}else note("오프라인 검토 · 외부 요청을 보내지 않았습니다.")}
+ }}
+const groups=[...new Set(data.map(m=>m.group))];
+function show(which){
+ list.replaceChildren();for(const b of nav.children)b.setAttribute("aria-pressed",String(b.textContent===which));
+ let total=0;for(const g of groups){if(which!=="전체"&&which!==g)continue;
+ let items=data.filter(m=>m.group===g);total+=items.length;let title=put(list,"h2",g);put(title,"span",g==="오류와 복구"?"동일 사건의 단계와 분기별 예시":items.length+"개");
+ let grid=put(list,"div",null,"grid");for(const m of items)message(grid,m)}
+ statusLine.textContent=total+"개 메시지　·　오프라인 검토 전용　·　서버 전송 없음"}
+for(let g of ["전체",...groups])put(nav,"button",g).onclick=()=>show(g);show("전체");
+</script></html>

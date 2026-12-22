@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/DiscordBot.Worker/DiscordBot.Worker.csproj" />
+  <Project Path="tests/DiscordBot.Tests/DiscordBot.Tests.csproj" />
+</Solution>

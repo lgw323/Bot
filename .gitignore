@@ -80,3 +80,11 @@ scratch/
 # Watch local diagnostic reports and editor metadata
 /tests/browser/diagnostics/
 /.serena/
+
+# Reviewed music controls only. Keep trial settings and other generated assets private.
+!/bot/assets/
+/bot/assets/*
+!/bot/assets/music/
+/bot/assets/music/*
+!/bot/assets/music/mp_*.svg
+!/bot/assets/music/mp_*.png
