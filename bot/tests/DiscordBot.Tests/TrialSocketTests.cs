@@ -50,6 +50,37 @@ public sealed partial class TrialTests
         private string GuildPath => Global ? $"applications/{_site.App}/commands" : $"applications/{_site.App}/guilds/{_site.Guild}/commands";
         private string PostPath => $"channels/{Destination}/messages";
 
+        internal void SeedPythonPanel(DirectoryInfo _root)
+        {
+            const ulong C_Id = 1400000000000000999;
+            var store = new PanelStore(_root, Destination);
+            var entry = store.Claim();
+            store.Published(entry.Nonce, C_Id);
+            var menu = new
+            {
+                type = 3,
+                custom_id = "ops:v2:service",
+                options = new[] { "bot", "watch", "salary", "status", "study", "cloudflared", "backup", "update", "manual" }
+                    .Select(_key => new { label = _key, value = _key })
+            };
+            var buttons = new[] { "refresh", "restart", "update", "backup" }.Select(_action =>
+                new { type = 2, style = 2, label = _action, custom_id = "ops:v2:" + _action, disabled = _action != "refresh" });
+            M_Rows[PostPath + "/" + C_Id] = JsonSerializer.SerializeToNode(new
+            {
+                id = C_Id.ToString(),
+                channel_id = Destination.ToString(),
+                author = User(_site.App),
+                timestamp = DateTimeOffset.UtcNow,
+                type = 0,
+                content = "",
+                attachments = Array.Empty<object>(),
+                mentions = Array.Empty<object>(),
+                mention_roles = Array.Empty<string>(),
+                embeds = new[] { new { title = "🛠️ 서비스 상태 제어판", type = "rich", footer = new { text = "읽기 전용 · 패널: " + entry.Nonce } } },
+                components = new object[] { new { type = 1, components = new[] { menu } }, new { type = 1, components = buttons } }
+            })!.AsObject();
+        }
+
         private static Task<RestResponse> ReplyAsync(object _data) =>
             Task.FromResult(new RestResponse(HttpStatusCode.OK, [], new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(_data))));
 

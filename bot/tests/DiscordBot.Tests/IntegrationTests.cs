@@ -132,14 +132,17 @@ public sealed partial class TrialTests
         Assert.All(Registration.CommandsFor(true, true), _c => Assert.StartsWith("시험-", _c.Name.Value));
     }
 
-    [Fact]
-    public async Task CombinedHostOpensBothPanelsAndStopsAsync()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CombinedHostOpensBothPanelsAndStopsAsync(bool _restore)
     {
         using var f = new Fixture();
         var site = TestServer.Parse(Config().Replace(".demo." + new string('a', 24), ".aaaaaa." + new string('a', 38)).Replace("{", "{\"Register\":true,"));
         site.Combined = true;
         site.State = f.Root;
         var wire = new Wire(site) { Samples = true };
+        if (_restore) { wire.SeedPythonPanel(f.Root); }
         using var host = Program.CreateHost(f.Db, site.Settings, site, _trialTransport: _config =>
         {
             _config.GatewayHost = "wss://local.invalid/?v=10&encoding=json";
@@ -169,6 +172,15 @@ public sealed partial class TrialTests
             for (int i = 0; i < 170 && !site.MusicReady && errors.Count == 0; i++) { await Task.Delay(100, timeout.Token); }
             Assert.True(site.MusicReady && site.Started && gateway.Live, $"music={site.MusicReady} started={site.Started} live={gateway.Live} connected={client.ConnectionState} stream={gateway.Stream != null} roles={site.ProductionRoles != null} {string.Join(",", errors)}");
             Assert.True(wire.RateLimited);
+            if (_restore)
+            {
+                var saved = new PanelStore(f.Root, site.PanelChannel).Read()!;
+                Assert.Equal(1400000000000000999UL, saved.Message);
+                var channel = (IMessageChannel)client.GetChannel(site.PanelChannel);
+                var panel = (IUserMessage)(await channel.GetMessageAsync(saved.Message.GetValueOrDefault()))!;
+                Assert.Equal("Discord Bot · 운영 상태", panel.Embeds.Single().Title);
+                Assert.Equal(saved.Nonce, PanelStore.Generation(panel.Embeds.Single().Footer?.Text));
+            }
             Assert.Equal(8, (await client.Rest.GetGuildApplicationCommands(site.Guild)).Count);
             Assert.Empty(await client.Rest.GetGlobalApplicationCommands());
             Assert.True(site.MusicCommand > 0);

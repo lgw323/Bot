@@ -287,6 +287,18 @@ public sealed class Phase6Tests
         Assert.True(Panel.IsPanel(1, 1, card.Embed.Title, ids));
         Assert.False(Panel.IsPanel(2, 1, card.Embed.Title, ids));
         Assert.False(Panel.IsPanel(1, 1, card.Embed.Title, ids.Skip(1)));
+        Assert.False(Panel.IsPreviousPanel(1, 1, "🛠️ 서비스 상태 제어판", card.Components.Components));
+        var oldMenu = new SelectMenuBuilder().WithCustomId("ops:v2:service");
+        foreach (var key in new[] { "bot", "watch", "salary", "status", "study", "cloudflared", "backup", "update", "manual" })
+        { oldMenu.AddOption(key, key); }
+        MessageComponent Build(bool _locked) => new ComponentBuilder().WithSelectMenu(oldMenu)
+            .WithButton("refresh", "ops:v2:refresh", row: 1).WithButton("restart", "ops:v2:restart", row: 1, disabled: _locked)
+            .WithButton("update", "ops:v2:update", row: 1, disabled: true).WithButton("backup", "ops:v2:backup", row: 1, disabled: true).Build();
+        const string C_Title = "🛠️ 서비스 상태 제어판";
+        Assert.True(Panel.IsPreviousPanel(1, 1, C_Title, Build(true).Components));
+        Assert.False(Panel.IsPreviousPanel(2, 1, C_Title, Build(true).Components));
+        Assert.False(Panel.IsPreviousPanel(1, 1, "다른 패널", Build(true).Components));
+        Assert.False(Panel.IsPreviousPanel(1, 1, C_Title, Build(false).Components));
     }
 
     [Fact]

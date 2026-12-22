@@ -109,6 +109,21 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         _author == _bot && _title == "Discord Bot · 운영 상태" &&
         _ids.Order().SequenceEqual(new[] { "ops:v2:backup", "ops:v2:refresh", "ops:v2:restart", "ops:v2:service", "ops:v2:update" });
 
+    // The installed Python predecessor has a nine-service menu. Never discover one by title alone.
+    internal static bool IsPreviousPanel(ulong _author, ulong _bot, string? _title, IReadOnlyCollection<IMessageComponent> _rows)
+    {
+        if (_author != _bot || _title != "🛠️ 서비스 상태 제어판" || _rows.Count != 2 ||
+            _rows.Any(_row => _row is not ActionRowComponent)) { return false; }
+        var controls = _rows.Cast<ActionRowComponent>().SelectMany(_row => _row.Components).ToArray();
+        if (controls.Length != 5 || controls[0] is not SelectMenuComponent { CustomId: "ops:v2:service" } menu ||
+            menu.Options is not { Count: 9 }) { return false; }
+        string[] keys = ["bot", "watch", "salary", "status", "study", "cloudflared", "backup", "update", "manual"];
+        return menu.Options.Select(_option => _option.Value).SequenceEqual(keys) &&
+            controls.Skip(1).All(_item => _item is ButtonComponent button && (button.IsDisabled || button.CustomId == "ops:v2:refresh")) &&
+            controls.OfType<ButtonComponent>().Select(_button => _button.CustomId)
+                .SequenceEqual(["ops:v2:refresh", "ops:v2:restart", "ops:v2:update", "ops:v2:backup"]);
+    }
+
     private async Task RestoreAsync(SocketTextChannel _channel, CancellationToken _token)
     {
         var entry = M_Store.Read();
@@ -132,7 +147,9 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                 M_Panel = null;
                 M_Nonce = null;
             }
-            else if (!Owns(found) || Nonce(found) != entry.Nonce)
+            else if (found.Id != stored || found.Channel.Id != _site.PanelChannel || Nonce(found) != entry.Nonce ||
+                !Owns(found) && !(found.Embeds.Count == 1 && IsPreviousPanel(found.Author.Id, _site.App,
+                    found.Embeds.Single().Title, found.Components)))
             {
                 throw new InvalidDataException("panel ownership");
             }
