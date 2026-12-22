@@ -10,6 +10,7 @@ internal sealed class GatewaySocket : IWebSocketClient
 {
     private readonly IWebSocketClient M_Socket;
     private bool M_Main;
+    private readonly VoiceTrial? M_Audio;
     public event Func<string, Task>? TextMessage;
     public event Func<byte[], int, int, Task>? BinaryMessage;
     public event Func<Exception, Task>? Closed;
@@ -20,6 +21,7 @@ internal sealed class GatewaySocket : IWebSocketClient
     internal GatewaySocket(IWebSocketClient _inner, Func<string, Task> _receive, VoiceTrial? _audio)
     {
         M_Socket = _inner;
+        M_Audio = _audio;
         _inner.TextMessage += async _text =>
         {
             if (M_Main)
@@ -33,7 +35,11 @@ internal sealed class GatewaySocket : IWebSocketClient
             await (TextMessage?.Invoke(_text) ?? Task.CompletedTask);
         };
         _inner.BinaryMessage += (_bytes, _start, _size) => BinaryMessage?.Invoke(_bytes, _start, _size) ?? Task.CompletedTask;
-        _inner.Closed += _error => Closed?.Invoke(_error) ?? Task.CompletedTask;
+        _inner.Closed += _error =>
+        {
+            if (!M_Main) { _audio?.Closed(_error); }
+            return Closed?.Invoke(_error) ?? Task.CompletedTask;
+        };
     }
 
     public Task ConnectAsync(string _host)
@@ -54,7 +60,20 @@ internal sealed class GatewaySocket : IWebSocketClient
     }
 
     public Task DisconnectAsync(int _closeCode = 1000) => M_Socket.DisconnectAsync(_closeCode);
-    public Task SendAsync(byte[] _data, int _index, int _count, bool _isText) => M_Socket.SendAsync(_data, _index, _count, _isText);
+    public Task SendAsync(byte[] _data, int _index, int _count, bool _isText)
+    {
+        if (!M_Main && _isText && M_Audio != null)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(_data.AsMemory(_index, _count));
+                if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("op", out var op) &&
+                    op.ValueKind == JsonValueKind.Number && op.TryGetInt32(out int n) && n == 31) { M_Audio.InvalidWelcome(); }
+            }
+            catch (JsonException) { /* An unrecognised diagnostic frame must still reach the SDK transport. */ }
+        }
+        return M_Socket.SendAsync(_data, _index, _count, _isText);
+    }
     public void SetHeader(string _key, string _value) => M_Socket.SetHeader(_key, _value);
     public void SetCancelToken(CancellationToken _token) => M_Socket.SetCancelToken(_token);
     public void Dispose() => M_Socket.Dispose();

@@ -170,6 +170,19 @@ async def test_failed_backup_publish_keeps_last_good(database, tmp_path, monkeyp
     assert not list(tmp_path.glob(".discordbot-candidate-*"))
 
 
+def test_voice_retry_keeps_paused_queue_and_incident_together(tmp_path):
+    from discordbot.storage.adapters import worker_state
+
+    files = {
+        "guild-7/music_state.json": b'{"7":{"queue":[{"title":"tone"}],"_v2":{"paused":true}}}',
+        "admin-incidents.json": b'{"Version":1,"Rows":[{"Item":{"Code":"voice_limit","State":0},"Message":42}]}',
+    }
+    payload = worker_state.include(worker_state.PREFIX + b"COMMIT;\n", files)
+    restored = tmp_path / "voice"
+    worker_state.restore_new(restored, worker_state.extract(payload))
+    assert worker_state.collect(restored) == files
+
+
 def test_codex_panel_and_delivery_survive_worker_backup(tmp_path):
     from discordbot.storage.adapters import worker_state
 

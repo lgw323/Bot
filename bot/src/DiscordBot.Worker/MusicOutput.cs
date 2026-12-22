@@ -24,11 +24,15 @@ internal sealed class VoiceCapacity
     internal void Release() => M_Slots.Release();
 }
 
-// One writer per guild. Keep the negotiated voice connection across tracks but never a stale PCM stream.
-internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSource _source, Func<bool> _safe, TrialRun? _run = null, Gateway? _gateway = null) : IAsyncDisposable
+// One writer and one SDK packet clock per negotiated connection, including idle speech.
+internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSource _source, Func<bool> _safe, TrialRun? _run = null, Gateway? _gateway = null, VoiceRecovery? _recovery = null) : IAsyncDisposable
 {
     private static readonly VoiceCapacity S_Connections = new();
+    private readonly VoiceRecovery M_Recovery = _recovery ?? new(TimeProvider.System);
     private bool M_HoldsSlot;
+    private long M_FrameTime;
+    private int M_MaxWrite;
+    private int M_Transitions;
     internal event Action? Waiting;
     private IAudioClient? M_Audio;
     private AudioOutStream? M_Stream;
@@ -38,8 +42,28 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
     private long M_Before;
     internal bool Started => _meter.Packets > M_Before;
     internal event Action<string>? Joined;
-    private bool Here() => _safe() && M_Channel != null && _guild.CurrentUser.VoiceChannel?.Id == M_Channel.Id &&
-        M_Audio?.ConnectionState == ConnectionState.Connected && _meter.Version > 0;
+    private bool Allowed(SocketVoiceChannel _channel) => _safe() && !_guild.CurrentUser.IsMuted &&
+        _guild.CurrentUser.GetPermissions(_channel) is { ViewChannel: true, Connect: true, Speak: true };
+    private bool Here() => M_Channel is { } channel && Allowed(channel) && _guild.CurrentUser.VoiceChannel?.Id == channel.Id &&
+        M_Audio?.ConnectionState == ConnectionState.Connected && _meter.Version > 0 && _meter.Close == 0;
+
+    private VoiceFault Fault(string _code, Exception? _error = null)
+    {
+        var state = M_Audio?.ConnectionState.ToString() ?? "None";
+        int close = _meter.Close;
+        if (M_Channel is { } channel)
+        {
+            var actual = _guild.CurrentUser.VoiceChannel;
+            if (close == 4014 || actual != null && actual.Id != channel.Id ||
+                actual == null && M_Audio != null && close == 0) { _code = "voice_removed"; }
+            else if (!Allowed(channel)) { _code = "voice_permission"; }
+        }
+        long frame = M_FrameTime == 0 ? 0 : 1 + Environment.TickCount64 - M_FrameTime;
+        string facts = $"gw_{state}_{(close < 0 ? "unknown" : close)}_{_meter.Version}_{_meter.Changes - M_Transitions}_{M_Recovery.Count}_{frame}_{M_MaxWrite}";
+        return new(_code, facts, _meter.Summary(), _error);
+    }
+
+    private AudioOutStream Stream() => M_Stream ??= M_Audio!.CreatePCMStream(AudioApplication.Music, bitrate: 96000, bufferMillis: 120);
 
     private async Task DropAsync()
     {
@@ -48,7 +72,11 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
         _meter.Permit = null;
         try
         {
-            if (channel != null) { await channel.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(6)); }
+            var stream = M_Stream;
+            M_Stream = null;
+            stream?.Dispose();
+            if (channel != null && (_guild.CurrentUser.VoiceChannel is not { } current || current.Id == channel.Id))
+            { await channel.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(6)); }
         }
         finally
         {
@@ -80,20 +108,24 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
         await M_Owner.WaitAsync(_ct);
         try
         {
-            if (!_safe() || _state.Voice is not long id || _guild.GetVoiceChannel((ulong)id) is not { } channel) { throw new UnauthorizedAccessException(); }
-            if (M_Channel != null && M_Channel.Id != channel.Id) { throw new MediaFailure("other_voice_channel"); }
+            M_FrameTime = M_MaxWrite = M_Buffered = 0;
+            M_Transitions = _meter.Changes;
+            if (!_safe() || _state.Voice is not long id || _guild.GetVoiceChannel((ulong)id) is not { } channel) { throw Fault("voice_permission"); }
+            if (M_Channel != null && !Here()) { throw Fault("voice_lost"); }
+            if (M_Channel != null && M_Channel.Id != channel.Id) { throw Fault("voice_removed"); }
             if (!Here() || S_Connections.HasWaiters)
             {
                 await DropAsync();
                 _ct.ThrowIfCancellationRequested();
-                if (!_safe() || _guild.CurrentUser.GetPermissions(channel) is not { ViewChannel: true, Connect: true, Speak: true } ||
-                    _guild.CurrentUser.VoiceChannel is { } other && other.Id != channel.Id) { throw new UnauthorizedAccessException(); }
+                if (!Allowed(channel)) { throw Fault("voice_permission"); }
+                if (_guild.CurrentUser.VoiceChannel is { } other && other.Id != channel.Id) { throw Fault("voice_removed"); }
                 if (S_Connections.Full) { Waiting?.Invoke(); }
                 await S_Connections.EnterAsync(_ct);
                 M_HoldsSlot = true;
                 _ct.ThrowIfCancellationRequested();
-                if (!_safe() || _guild.CurrentUser.GetPermissions(channel) is not { ViewChannel: true, Connect: true, Speak: true })
-                { throw new UnauthorizedAccessException(); }
+                if (!Allowed(channel)) { throw Fault("voice_permission"); }
+                if (_guild.CurrentUser.VoiceChannel is { } moved && moved.Id != channel.Id) { throw Fault("voice_removed"); }
+                if (!M_Recovery.Admit()) { throw Fault("voice_limit"); }
                 Audio.SilenceNative();
                 _meter.ResetVersion();
                 M_Channel = channel;
@@ -108,28 +140,35 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
                     M_Audio = _gateway == null ? await JoinAsync().WaitAsync(TimeSpan.FromSeconds(20), _ct)
                         : await _gateway.ConnectAsync(_meter, JoinAsync, _ct);
                 }
-                catch (Exception error) when (!_ct.IsCancellationRequested) { throw new MediaFailure("voice_connect", error); }
-                if (!Here()) { throw new MediaFailure("voice_negotiation"); }
+                catch (Exception error) when (!_ct.IsCancellationRequested) { throw Fault("voice_connect", error); }
+                if (!Here()) { throw Fault("voice_negotiation"); }
                 _meter.Permit = Here;
                 Console.WriteLine($"음성 연결 · DAVE v{_meter.Version}");
                 _run?.Mark("voice.join");
                 Joined?.Invoke(_state.Session!);
             }
-            M_Buffered = 0;
             M_Before = _meter.Packets;
             _run?.BeginStream(_meter);
-            using var output = M_Audio!.CreatePCMStream(AudioApplication.Music, bitrate: 96000, bufferMillis: 120);
-            M_Stream = output;
-            try
-            {
-                await _source.PlayAsync(_state, _send, _ct);
-                await output.FlushAsync(_ct).WaitAsync(TimeSpan.FromSeconds(4), _ct);
-            }
-            finally { M_Stream = null; }
+            await _source.PlayAsync(_state, _send, _ct);
+            await FlushAsync(_ct);
         }
-        catch (Exception) when (!_ct.IsCancellationRequested || !Here())
+        catch (Exception error)
         {
-            await DropAsync(); throw;
+            if (error is not VoiceFault && Here())
+            {
+                if (M_Stream != null) { await M_Stream.ClearAsync(CancellationToken.None); }
+                throw;
+            }
+            var fault = error as VoiceFault ?? Fault("voice_lost", error);
+            if (!_ct.IsCancellationRequested && !fault.Halt) { M_Recovery.Lost(); }
+            try { await DropAsync(); }
+            catch (Exception cleanup)
+            {
+                // Preserve the send origin and report cleanup separately without exception text.
+                Console.WriteLine($"voice_cleanup_failed timeout={cleanup is TimeoutException}");
+            }
+            if (_ct.IsCancellationRequested || ReferenceEquals(error, fault)) { throw; }
+            throw fault;
         }
         finally { M_Owner.Release(); }
     }
@@ -139,30 +178,64 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
         try
         {
             if (!Here() || !_idle()) { return; }
-            using var output = M_Audio!.CreatePCMStream(AudioApplication.Music, bitrate: 96000, bufferMillis: 120);
             var chunk = new byte[MusicMix.C_Frame];
             for (int i = 0; i < _speech.Length; i += chunk.Length)
             {
-                if (!_idle() || !Here()) { return; }
+                if (!_idle() || !Here())
+                {
+                    if (M_Stream != null) { await M_Stream.ClearAsync(CancellationToken.None); }
+                    return;
+                }
                 Array.Clear(chunk);
                 Buffer.BlockCopy(_speech, i, chunk, 0, Math.Min(chunk.Length, _speech.Length - i));
-                await output.WriteAsync(chunk, 0, chunk.Length, _token).WaitAsync(TimeSpan.FromSeconds(4), _token);
+                await WriteAsync(chunk, _token);
             }
-            await output.FlushAsync(_token).WaitAsync(TimeSpan.FromSeconds(4), _token);
+            await FlushAsync(_token);
+        }
+        catch (VoiceFault)
+        {
+            M_Recovery.Lost();
+            await DropAsync();
+            throw;
         }
         finally { M_Owner.Release(); }
     }
 
+    private async Task FlushAsync(CancellationToken _ct)
+    {
+        if (M_Stream == null) { return; }
+        try { await M_Stream.FlushAsync(_ct).WaitAsync(TimeSpan.FromSeconds(4), _ct); }
+        catch (Exception error) when (!_ct.IsCancellationRequested) { throw Fault("voice_flush", error); }
+    }
+
+    private async Task WriteAsync(byte[] _data, CancellationToken _ct)
+    {
+        if (!Here()) { throw Fault("voice_lost"); }
+        long before = Environment.TickCount64;
+        try { await Stream().WriteAsync(_data, 0, _data.Length, _ct).WaitAsync(TimeSpan.FromSeconds(4)); }
+        catch (Exception error) when (!_ct.IsCancellationRequested)
+        {
+            throw Fault(error switch
+            {
+                OperationCanceledException => "voice_sdk_cancel",
+                TimeoutException => "voice_write_timeout",
+                _ => "voice_write"
+            }, error);
+        }
+        M_FrameTime = Environment.TickCount64;
+        M_MaxWrite = Math.Max(M_MaxWrite, (int)(M_FrameTime - before));
+    }
+
     internal async Task SendAsync(byte[] _data, CancellationToken _ct)
     {
-        if (!Here() || M_Stream == null) { throw new MediaFailure("voice_lost"); }
-        await M_Stream.WriteAsync(_data, 0, _data.Length, _ct).WaitAsync(TimeSpan.FromSeconds(4), _ct);
+        if (M_Buffered == 0) { M_Before = _meter.Packets; }
+        await WriteAsync(_data, _ct);
         _run?.Frame(_meter.Packets - M_Before);
         // Allow the SDK's 120 ms buffer to fill before requiring RTP evidence.
         if (++M_Buffered >= 7 && !Started)
         {
             for (int i = 0; i < 100 && Here() && !Started; i++) { await Task.Delay(10, _ct); }
-            if (!Here() || !Started) { throw new MediaFailure("voice_no_rtp"); }
+            if (!Here() || !Started) { throw Fault("voice_no_rtp"); }
         }
     }
 

@@ -75,11 +75,17 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
                 type.Assembly == typeof(InvalidDataException).Assembly ? type.Name : "Exception";
             causes.Add(new(kind, FindOrigin(new StackTrace(current, true))));
         }
+        if (_error is VoiceFault voice)
+        {
+            causes = [causes.Count > 1 ? causes[1] with { Origin = causes[0].Origin ?? causes[1].Origin }
+                : new("VoiceFault", causes[0].Origin), new(voice.Gateway + "_" + voice.Decoder, null), new(voice.Rtp, null)];
+        }
         string code = (_error is AggregateException { InnerException: { } inner } ? inner : _error) switch
         {
             Discord.Net.HttpException response => $"http_{(int)response.HttpCode}",
             HttpRequestException { StatusCode: { } status } => $"http_{(int)status}",
             HttpRequestException => "transport",
+            VoiceFault voiceError => voiceError.Code,
             MediaFailure media when media.Code is "output_limit" or "unavailable_reported" or "empty_media" or
                 "no_pcm" or "cache_item_limit" or "cache_full" or "other_voice_channel" or "voice_connect" or
                 "voice_negotiation" or "voice_lost" or "voice_no_rtp" or "trial_only" or "join_saved_channel_first" => media.Code,

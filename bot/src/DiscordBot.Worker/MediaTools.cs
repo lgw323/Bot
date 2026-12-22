@@ -105,6 +105,11 @@ internal sealed class MediaTools(string _python)
                 if (_consume == null && bytes.Length == 0) { throw new MediaFailure("empty_media"); }
                 return bytes;
             }
+            catch (VoiceFault error)
+            {
+                error.Decoder = child.HasExited ? $"exit{unchecked((uint)child.ExitCode)}" : "running";
+                throw;
+            }
             finally
             {
                 Kill();
@@ -243,7 +248,7 @@ internal sealed class MediaCache : IDisposable
         finally { download.Release(); }
         bool invalid = false;
         try { await _use(path, _ct); }
-        catch (Exception) when (!_ct.IsCancellationRequested) { invalid = true; throw; }
+        catch (Exception error) when (!_ct.IsCancellationRequested && error is not VoiceFault) { invalid = true; throw; }
         finally
         {
             await M_Gate.WaitAsync();

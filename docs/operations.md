@@ -23,6 +23,12 @@ curl -fsS http://127.0.0.1:9011/health/ready
 
 두 서비스의 /health/live와 /health/ready에 표시된 service·release를 승인본과 비교하고 Watch 외부 /health/ready도 확인한다. process_ready, 현재 방·접속자·미처리 초대, 음악과 음성 연결, 백업 지연 및 진행 작업을 함께 본다. 자료가 오래됐거나 비어 있으면 미확인으로 표시한다.
 
+## 음성 장애 확인
+
+동일 Correlation ID의 상태 변경 수와 실제 실패 시도를 구분한다. Work ID별 최초 실패와 최종 실패를 세고, 제어 명령으로 취소된 작업은 재접속에 포함하지 않는다. 상세 카드의 종료 코드 미관측은 정상 종료를 의미하지 않는다. DAVE v는 op 4 협상 값, 전환은 op 22 수신 수, 거절은 op 31 송신 요청 수다. RTP 간격은 로컬 UDP 쓰기 완료 시점 기준 최근 256개이며 일시정지·곡 사이 무음과 공백이 포함될 수 있다. 송출 직전 FFmpeg 상태와 마지막 쓰기 시각은 오류 발생 시점 기준이다. 원문 이벤트·음원·음성 데이터는 수집하지 않는다.
+
+[Discord.Net 3.20.2](https://github.com/discord-net/Discord.Net/tree/be2c8de62d27e38c4e886c209eb1fd9fe4fca1f4)에서 [참여자 목록과 C 문자열](https://github.com/discord-net/Discord.Net/pull/3288), [전환 번호](https://github.com/discord-net/Discord.Net/pull/3306) 및 동일 연결의 큐 반환·무음·짧은 스트림 처리를 보정한다. 상위 버전 교체 전 패치별 반영 여부와 스킵·재협상·RTP 연속성을 다시 확인한다. 기존 버전에서 관측한 취소의 실제 Voice 종료 코드와 청취 이상 기여도는 미확인이다.
+
 ## 배포와 독립 복귀
 
 1. [승인 도구 절차](../deploy/runbooks/approved-operators.md)의 버전별 조건을 확인한다. 원격 main의 검토한 SHA와 직전 비공개 승인 번들에서 새 번들을 작성한다. 공개 소스, 비공개 승인 커밋, ARM64 파일 목록 해시, manifest 해시는 서로 다르다. 기존 Git 이력과 직전 압축본을 보존한다.

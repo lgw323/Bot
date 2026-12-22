@@ -212,9 +212,37 @@ internal static class Admin
     {
         "birthday_mention_denied" => "생일 채널의 MENTION_EVERYONE 권한이 없어 전체 멘션을 생략했습니다. 축하 카드는 그대로 발송합니다.",
         "tool_text_403_unconfirmed" => "도구 출력 중 403 표기 · HTTP 거부 추정, 응답 미확인",
+        var code when code.StartsWith("voice_sdk_cancel", StringComparison.Ordinal) => "재생·디코더 토큰 정상 · SDK 쓰기 취소 후 봇 연결 정리 · 최초 단절 원인 미확인",
+        "voice_limit" => "5분간 재접속 2회 소진 · 추가 접속 차단 · 대기열 보존",
+        "voice_removed" => "채널 변경 또는 음성 상태 해제 · 이동 주체 미확인 · 자동 재입장 중지",
+        "voice_permission" => "송출 권한 또는 서버 사용 조건 미충족 · 자동 재입장 중지",
         "internal" or "transport" => "예외 확인 · 근본 원인 미확인",
         _ => $"관측된 오류 코드 {_item.Code} · 근본 원인 별도 확인"
     };
+
+    private static string AudioStage(Incident _item)
+    {
+        if (_item.Event != Operation.Audio) { return Stage(_item.State); }
+        if (_item.State == Recovery.Retrying && _item.Code.EndsWith("_resumed", StringComparison.Ordinal)) { return "송출 재개 · 안정성 확인 중"; }
+        if (_item.State == Recovery.Recovered && _item.Code.EndsWith("_ended", StringComparison.Ordinal)) { return "재개 후 곡 종료"; }
+        if (_item.State == Recovery.Recovered && _item.Code.EndsWith("_stable", StringComparison.Ordinal)) { return "30초 지속 재생"; }
+        if (_item.State == Recovery.Failed && _item.Causes.Any(_c => _c.Type.StartsWith("gw_", StringComparison.Ordinal))) { return "음성 복구 중단 · 일시정지"; }
+        return Stage(_item.State);
+    }
+
+    private static string Evidence(Cause _cause)
+    {
+        static string Age(string _value) => long.TryParse(_value, out long n) && n > 0 ? $"{n - 1}ms 전" : "미확인";
+        return _cause.Type.Split('_') switch
+        {
+            ["gw", var state, var close, var version, var changes, var joins, var frame, var write, var decoder] =>
+                $"Voice {state} · 종료 {(close == "0" ? "미관측" : close)} · DAVE v{version} · 전환 {changes} · 재접속 {joins}/2 (5분)\n" +
+                $"마지막 쓰기 {Age(frame)} · 최대 {write}ms · FFmpeg {decoder}",
+            ["rtp", var ago, var count, var mean, var p95, var p99, var max, var gaps, var invalid] =>
+                $"로컬 RTP {Age(ago)} · 간격 {count}개 평균/p95/p99/최대 {mean}/{p95}/{p99}/{max}ms · 불연속 {gaps} · DAVE 거절 송신 {invalid}",
+            _ => ""
+        };
+    }
 
     private static string Schedule(Incident _item) =>
         _item.State is Recovery.Scheduled or Recovery.First ?
@@ -224,11 +252,12 @@ internal static class Admin
     {
         static string Where(Location? _site) => _site == null ? "미확인" :
             $"{_site.Class}.{_site.Method} ({_site.File} L{_site.Line})";
-        string chain = string.Join("\n↳ 원인 ", _item.Causes.Select(_cause => $"{_cause.Type} · {Where(_cause.Origin)}"));
+        string chain = string.Join("\n", _item.Causes.Select(_cause => Evidence(_cause) is { Length: > 0 } facts
+            ? facts : $"{_cause.Type} · {Where(_cause.Origin)}"));
         string notice = TrialRun.IsSimulated(_item) ? "[모의 장애] 알림 시험용입니다. 실제 재생과 무관합니다.\n" : "";
         string text = notice + $"**{Feature(_item.Event)} · {_item.Event} · {_item.Code}**\n{Diagnosis(_item)}\n발생 {chain}\n처리 {Where(_item.Handler)}\n" +
             $"Correlation ID {_item.CorrelationId:N}\nWork ID {_item.WorkId?.ToString("N") ?? "미확인"}\n재생 주기 {_item.CycleId?.ToString("N") ?? "해당 없음"}\n" +
-            $"{Attempt(_item)} · {Stage(_item.State)}{Schedule(_item)} · {_item.KoreanTime:yyyy-MM-dd HH:mm:ss} KST";
+            $"{Attempt(_item)} · {AudioStage(_item)}{Schedule(_item)} · {_item.KoreanTime:yyyy-MM-dd HH:mm:ss} KST";
         return text.Length <= 2000 ? text : text[..1980] + "\n이하 생략";
     }
 
@@ -248,7 +277,7 @@ internal static class Admin
 
     internal static Card Error(Incident _item, string? _panel = null)
     {
-        var embed = new EmbedBuilder().WithColor(0xf58232).WithTitle($"{Caption(_item)} · {Stage(_item.State)}")
+        var embed = new EmbedBuilder().WithColor(0xf58232).WithTitle($"{Caption(_item)} · {AudioStage(_item)}")
             .WithDescription($"**{_item.Code}** · {Attempt(_item)}{Schedule(_item)}\n{_item.KoreanTime:MM.dd HH:mm:ss} KST")
             .WithFooter($"Correlation ID {_item.CorrelationId:N}");
         if (_item.Event == Operation.Gateway && _item.Started is { } start && _item.State == Recovery.Recovered)
