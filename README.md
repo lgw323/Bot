@@ -30,6 +30,12 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
+Discord.Net 3.20.2의 WebSocket과 Dave는 [음성 호환 수정](bot/voice_sdk.py)을 적용한 고정 소스에서 빌드한다. 처음 한 번 아래와 같이 원본을 준비한다. 이미 내려받은 원본이 있으면 Verify.ps1의 -VoiceSource에 해당 저장소 경로를 넘겨도 된다. 개별 dotnet 명령을 사용할 때는 먼저 `python -IB bot/voice_sdk.py`를 실행한다. 생성된 SDK 소스는 .artifacts 아래에 두며 커밋하지 않는다.
+
+```powershell
+git clone --branch 3.20.2 --depth 1 https://github.com/discord-net/Discord.Net.git bot/.artifacts/Discord.Net
+```
+
 루트에서 실행한다. $Dave는 검토된 Windows x64 libdave v1.3.0 DLL의 절대 경로다. [검증기](bot/Verify.ps1)가 Opus와 DAVE 지문을 확인한다. 비밀이나 운영 DB 없이 실행하는 로컬 진입점은 --self-test다. 공개 원본에는 운영 자격과 시험 앱의 개인 식별값을 넣지 않는다. 별도 시험 앱의 결합 모드를 다시 빌드할 때만 보존한 비공개 Trial.html 원본을 MSBuild의 TrialPage 속성으로 지정한다. 일반 빌드·운영 게시에는 포함하지 않는다.
 
 ```powershell

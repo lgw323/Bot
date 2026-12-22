@@ -8,8 +8,7 @@
     <PathMap>$(MSBuildProjectDirectory)=/bot</PathMap>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Discord.Net.WebSocket" Version="3.20.2" />
-    <PackageReference Include="Discord.Net.Dave" Version="3.20.2" />
+    <ProjectReference Include="../../voice/WebSocket/Discord.Net.WebSocket.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
     <PackageReference Include="SkiaSharp" Version="4.153.1" />

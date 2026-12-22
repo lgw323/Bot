@@ -2,23 +2,6 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "Discord.Net.Dave": {
-        "type": "Direct",
-        "requested": "[3.20.2, )",
-        "resolved": "3.20.2",
-        "contentHash": "5ifJrHweUq5Gib4lwnBIqE2x9+c0nAlcDGIa7TVzZQGzVaMJbQGqI+97cLTUvK4Z3Hk51f9d8t4wy1CyweVwPw=="
-      },
-      "Discord.Net.WebSocket": {
-        "type": "Direct",
-        "requested": "[3.20.2, )",
-        "resolved": "3.20.2",
-        "contentHash": "d6BdoWq8XVl8o/kREMUNc+ctmtwo0POCFIGI0ZTWRDrFbhZ8g3BRZDKnV1VNiw1UtDCq3DwSEWl2Yin7G6XSCg==",
-        "dependencies": {
-          "Discord.Net.Core": "3.20.2",
-          "Discord.Net.Dave": "3.20.2",
-          "Discord.Net.Rest": "3.20.2"
-        }
-      },
       "Microsoft.Data.Sqlite": {
         "type": "Direct",
         "requested": "[10.0.16, )",
@@ -404,6 +387,16 @@
         "type": "Transitive",
         "resolved": "10.0.16",
         "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
+      },
+      "discord.net.dave": {
+        "type": "Project"
+      },
+      "discord.net.websocket": {
+        "type": "Project",
+        "dependencies": {
+          "Discord.Net.Dave": "[3.20.2, )",
+          "Discord.Net.Rest": "[3.20.2, )"
+        }
       }
     },
     "net10.0/linux-arm64": {
