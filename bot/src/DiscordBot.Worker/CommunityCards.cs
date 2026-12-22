@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Discord;
@@ -30,6 +31,47 @@ internal readonly record struct Progress(decimal Earned, decimal Needed)
         Earned / Needed >= 0.9995m ? ">99.9%" : FormattableString.Invariant($"{Earned / Needed * 100:F1}%");
 }
 
+// The caller holds the single render slot, so at most one job is in flight.
+internal sealed class CardRenderer : IDisposable
+{
+    private readonly BlockingCollection<Action> M_Jobs = new(1);
+    private readonly Thread M_Worker;
+
+    internal CardRenderer()
+    {
+        M_Worker = new Thread(() =>
+        {
+            foreach (var job in M_Jobs.GetConsumingEnumerable()) { job(); }
+        })
+        { IsBackground = true, Name = "Discord card renderer" };
+        M_Worker.Start();
+    }
+
+    internal Task<CardFile> DrawAsync(Func<CardFile> _draw)
+    {
+        var result = new TaskCompletionSource<CardFile>(TaskCreationOptions.RunContinuationsAsynchronously);
+        M_Jobs.Add(() =>
+        {
+            try
+            {
+                if (OperatingSystem.IsLinux() && Thread.CurrentThread.Priority != ThreadPriority.BelowNormal)
+                { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; }
+                result.SetResult(_draw());
+            }
+            catch (OperationCanceledException error) { result.SetCanceled(error.CancellationToken); }
+            catch (Exception error) { result.SetException(error); }
+        });
+        return result.Task;
+    }
+
+    public void Dispose()
+    {
+        M_Jobs.CompleteAdding();
+        M_Worker.Join();
+        M_Jobs.Dispose();
+    }
+}
+
 // Only the Discord member adapter supplies image addresses. TestServer stays pseudonymous.
 internal sealed partial class CommunityCards : IDisposable
 {
@@ -40,6 +82,7 @@ internal sealed partial class CommunityCards : IDisposable
     private Dictionary<string, (DateTimeOffset Until, byte[] Bytes)> M_Cache = [];
     private readonly ITimer M_Expiry;
     private readonly ILogger<CommunityCards>? M_Logger;
+    private readonly Lazy<CardRenderer> M_Renderer = new(() => new CardRenderer());
     private readonly Lazy<CardArt> M_Art = new(() => new CardArt());
 
     internal CommunityCards(TimeProvider _time, HttpMessageHandler? _transport = null, ILogger<CommunityCards>? _logger = null)
@@ -139,17 +182,16 @@ internal sealed partial class CommunityCards : IDisposable
             {
                 var images = await ImagesAsync(_people, token);
                 // One render at a time. Keep CPU-bound Skia work off the voice timer's thread pool.
-                return await Task.Factory.StartNew(() =>
+                return await M_Renderer.Value.DrawAsync(() =>
                 {
-                    // Dedicated threads inherit normal scheduling. Yield CPU to the 20 ms voice writer.
-                    if (OperatingSystem.IsLinux()) { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; }
+                    token.ThrowIfCancellationRequested();
                     using var canvas = new CardCanvas(M_Art.Value, images, token);
                     string alt = _draw(canvas);
                     token.ThrowIfCancellationRequested();
                     var png = canvas.Encode();
                     token.ThrowIfCancellationRequested();
                     return new CardFile(_name + ".png", png, CardCanvas.Shorten(alt, 990));
-                }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                });
             }
             finally { M_Slot.Release(); }
         }
@@ -163,6 +205,7 @@ internal sealed partial class CommunityCards : IDisposable
 
     public void Dispose()
     {
+        if (M_Renderer.IsValueCreated) { M_Renderer.Value.Dispose(); }
         if (M_Art.IsValueCreated) { M_Art.Value.Dispose(); }
         M_Expiry.Dispose();
         Interlocked.Exchange(ref M_Cache, []);

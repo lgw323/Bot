@@ -50,7 +50,7 @@
   },
   "watch_admission": "d1eae3b607c187bf0388d6299836315c8561786158c52d3ad58e9ae2b53f0eb9",
   "worker": {
-    "99-worker.conf": "25ec608d2846f6fe08707deaaf20f2a33e4a532a0c1a4a728d04b038bece9380",
+    "99-worker.conf": "1356bb086c0e536a458d6c6cebdb290fb4eaf626004d5c7e8584055507602dea",
     "worker_release.py": "6a007781784ebd695fd5a4ba58b6bda30b90f35ba252e2983caa27f69d294926"
   }
 }

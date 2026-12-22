@@ -10,6 +10,31 @@ namespace DiscordBot.Tests;
 public class CardTests
 {
     [Fact]
+    public async Task RendererSurvivesFailuresAndJoinsOnDisposeAsync()
+    {
+        Thread? first = null;
+        using (var renderer = new CardRenderer())
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => renderer.DrawAsync(() =>
+            {
+                first = Thread.CurrentThread;
+                throw new InvalidDataException();
+            }));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                renderer.DrawAsync(() => throw new OperationCanceledException()));
+            var file = await renderer.DrawAsync(() =>
+            {
+                Assert.Same(first, Thread.CurrentThread);
+                Assert.False(Thread.CurrentThread.IsThreadPoolThread);
+                return new("test", [1], "test");
+            });
+            Assert.Single(file.Png);
+        }
+        Assert.NotNull(first);
+        Assert.False(first.IsAlive);
+    }
+
+    [Fact]
     public void BoundariesAndGraphemes()
     {
         for (int i = 1; i < Levels.Length; i++)
