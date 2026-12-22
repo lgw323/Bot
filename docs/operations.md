@@ -6,7 +6,7 @@
 
 | 대상 | 실행 경로와 확인 방법 |
 |---|---|
-| discord-bot.service | C# Worker, .NET 10 ARM64. /opt/discordbot/current의 manifest를 검사한 뒤 --production으로 실행한다. 9010의 준비 응답으로 Gateway·명령·음악·DB를 확인한다. Worker 소스 a08037b, 승인 릴리스 r-6539c68dcf3fe413-87117c98238f8c1f. Python 3.12 V2는 직전 복귀판이다. |
+| discord-bot.service | C# Worker, .NET 10 ARM64. /opt/discordbot/current의 manifest를 검사한 뒤 --production으로 실행한다. 9010의 준비 응답으로 Gateway·명령·음악·DB를 확인한다. Worker 소스 f3c605a, 승인 릴리스 r-63acaffa1810698a-87117c98238f8c1f. 직전 C# 복귀판은 a08037b, r-6539c68dcf3fe413-87117c98238f8c1f다. |
 | watch-web.service | ASP.NET Core 10 ARM64 독립판. 9000 공개, 9001 서명 제어, 9011 상태. 서버당 4방·전체 8방. /opt/watch-relay/active.json의 current와 직전 C# 압축본을 대조한다. |
 | discordbot-backup | 독립 Python 런타임과 rotation-v1. 매일 04:00 KST, discordbot-backup.timer가 discordbot-backup-daily.service를 실행한다. 수동 실행은 discordbot-backup.service, 재시도는 별도 타이머이다. |
 | 운영 관측 | pi-status와 상태판에서 서비스·예약·최근 결과·시각을 따로 본다. Discord 관리자 채널은 봇 관련 사건만 다룬다. |
@@ -30,7 +30,7 @@ curl -fsS http://127.0.0.1:9011/health/ready
 3. Worker는 기존 검증기와 신뢰하는 루트 소유 승인서·실행 경로가 모두 필요하다. [자산 생성기](../deploy/tools/build_operator_assets.py)로 24개 자산과 운영 런타임을 대조한다. [실행기](../bot/worker_release.py)는 현재 포인터와 Python·C# 양쪽 manifest를 검사한다. discordbot-deploy가 격리 빌드·시험을 하고 discordbot이 /var/lib/discordbot에서 실행한다. systemd LoadCredential로 필요한 자격만 전달한다. .env를 사용하지 않는다. 기존 Bot 정지 전에 검증한 후보의 `DiscordBot.Worker --check-production-db`를 서비스 UID·GID로 실행한다. 자격증명이나 Gateway 연결 없이 기존 DB를 읽기 전용으로 열어 저널, 스키마, 제약과 행을 검사한다. 실패하면 전환하지 않는다.
 4. 별도 백업 작성기의 복원을 먼저 확인한다. 수동 요청·미완료 거래·백업 재시도가 없어야 한다. 음성 사용 중 중단을 별도로 승인한 경우 외에는 재생 종료를 기다린다. 진행 중이던 곡과 대기열이 있다면 재개 상태를 점검한다. 잠금 순서는 controller.lock, operations.lock이다. 기존 잠금 파일을 지우지 않는다. 타이머를 보호하고 6시간 미만의 검증된 백업을 확보한다. 기존 Bot의 PID·cgroup·잠금 반환과 정지 시점 DB 및 상태 사본 검증 전에는 새 Bot을 실행하지 않는다.
 5. 준비 응답과 Gateway, 등록 명령 8개와 음악 아이콘 14개, 기존 채널·승인 설정·보관함 순서·관리 서버 XP 차단·패널·Watch 제어와 알림 영수증을 확인한다. 신규 서버를 자동 승인하지 않는다. 기존 Python 운영판의 ‘🛠️ 서비스 상태 제어판’은 발행 기록의 채널·메시지·세대, 작성 봇과 구 메뉴 9개·버튼 4개가 일치할 때만 같은 메시지를 Bot 전용으로 갱신한다. 다른 메시지를 제목만 보고 가져오지 않는다. Watch PID와 복귀판을 다시 확인한다. 이전 Python CLI의 예약 차단과 정상적인 업데이트 성공은 구별한다.
-6. 연결이 끊기면 observe로 직전 작업을 조회한다. 코드 장애는 같은 승인 쌍의 rollback으로 이전 실행 경로와 타이머를 복원하고 최신 DB를 그대로 둔다. 연속 기동 실패로 systemd 시작 제한이 걸리면 포인터만 복귀해도 서비스는 중지 상태일 수 있다. 제한 시간이 지난 뒤 미완료 거래와 승인 쌍을 다시 확인하고 rollback을 마친다. 준비 응답과 예약 복원까지 확인한다. 새 상태를 이전 코드가 읽을 수 있는지와 중복 알림 위험을 먼저 검토한다. a7efc6f4 복귀판은 Bot 전용 메뉴를 읽지 못한다. 복귀 시 발행 기록·작성자·채널·메시지·세대와 현재 버튼을 재검증하고 해당 메시지의 제목과 메뉴만 검증한 이전 형식으로 되돌린다. 멘션을 금지하고 Python이 새로고침하는지 확인한다. 불일치 시 덮어쓰기나 중복 게시를 중지한다. 설치본 하나와 검증된 직전 복귀본을 서비스별로 분리한다.
+6. 연결이 끊기면 observe로 직전 작업을 조회한다. 코드 장애는 같은 승인 쌍의 rollback으로 이전 실행 경로와 타이머를 복원하고 최신 DB를 그대로 둔다. 연속 기동 실패로 systemd 시작 제한이 걸리면 포인터만 복귀해도 서비스는 중지 상태일 수 있다. 제한 시간이 지난 뒤 미완료 거래와 승인 쌍을 다시 확인하고 rollback을 마친다. 준비 응답과 예약 복원까지 확인한다. 새 상태를 이전 코드가 읽을 수 있는지와 중복 알림 위험을 먼저 검토한다. 직전 C# 판은 관리자 패널 형식을 그대로 사용한다. Codex 상태 패널은 갱신이 멈추므로 표시된 마지막 확인 시각을 확인한다. 재승격 전까지 기존 메시지와 영수증을 보존한다. 설치본 하나와 검증된 직전 복귀본을 서비스별로 분리한다.
 
 과거 V1의 cron·수동 pip 갱신·공동 재시작, 초기 구축용 스크립트와 staging 도구는 현행 배포 경로에서 제외한다. Python은 기존 Bot 복귀, 미디어 도구, 승인 검증, 상태 변환과 백업에 필요하다. FFmpeg·Opus·DAVE·yt-dlp·Deno·gTTS의 실제 실행 계정과 버전을 확인한다. 공급자 장애는 같은 승인 입력과 격리한 공개 시험 음원으로 구분하고 검토한 의존성·wheel 잠금과 복귀판을 함께 준비한다. 실패 시 정상 버전을 유지한다.
 
