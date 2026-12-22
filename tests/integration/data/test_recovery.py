@@ -168,3 +168,16 @@ async def test_failed_backup_publish_keeps_last_good(database, tmp_path, monkeyp
         await DataRecovery(database).backup(target, Fernet.generate_key(), request())
     assert target.read_bytes() == b"last-good"
     assert not list(tmp_path.glob(".discordbot-candidate-*"))
+
+
+def test_codex_panel_and_delivery_survive_worker_backup(tmp_path):
+    from discordbot.storage.adapters import worker_state
+
+    legacy = b'{"Version":1,"Cases":[{"History":[{"Receipt":"0123456789abcdef"}]}]}'
+    extended = legacy[:-1] + b',"Panel":{"Nonce":"0123456789abcdef01234567","Message":55},"Activity":{"Attempts":7}}'
+    for index, content in enumerate((legacy, extended)):
+        files = {"codex/codex-alerts.json": content}
+        archive = worker_state.include(worker_state.PREFIX + b"COMMIT;\n", files)
+        restored = tmp_path / str(index)
+        worker_state.restore_new(restored, worker_state.extract(archive))
+        assert worker_state.collect(restored) == files

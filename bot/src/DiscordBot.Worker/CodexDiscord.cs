@@ -28,7 +28,7 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
         return text.Length > 180 ? text[..179] + "…" : text;
     }
 
-    internal static CodexMessage Build(CodexCase _case, CodexDelivery _job, ulong _owner, DateTimeOffset _now)
+    internal static CodexMessage Build(CodexCase _case, CodexDelivery _job, ulong _owner, DateTimeOffset _now, string? _panel = null)
     {
         var item = _case.Current;
         string? url = CodexSource.Link(item.Url);
@@ -86,6 +86,7 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
         if (url != null) { buttons.WithButton("원문 확인", style: ButtonStyle.Link, url: url); }
         buttons.WithButton("사용량 확인", style: ButtonStyle.Link, url: C_Usage)
             .WithButton("Data: codex-reset.com", style: ButtonStyle.Link, url: CodexSource.C_Site);
+        if (_panel != null) { buttons.WithButton("감시 상태", style: ButtonStyle.Link, url: _panel); }
         bool silent = _job.Action == CodexAction.Edit || item.Kind == CodexKind.BankArriving;
         return new(silent ? "" : $"<@{_owner}>", silent ? AllowedMentions.None : new AllowedMentions(null) { UserIds = [_owner] },
             new(embed.Build(), buttons.Build()));
@@ -99,7 +100,7 @@ internal interface ICodexChannel
     Task<ulong> PublishAsync(CodexMessage _message, ulong? _edit, CancellationToken _token);
 }
 
-internal sealed class CodexDiscord(DiscordSocketClient _client, CodexRoute _route, Gateway? _gateway = null) : ICodexChannel
+internal sealed partial class CodexDiscord(DiscordSocketClient _client, CodexRoute _route, Gateway? _gateway = null) : ICodexChannel
 {
     private static RequestOptions Options(CancellationToken _token) =>
         new() { Timeout = 5000, CancelToken = _token, RetryMode = RetryMode.AlwaysFail };

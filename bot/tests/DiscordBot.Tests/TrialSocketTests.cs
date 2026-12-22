@@ -162,6 +162,7 @@ public sealed partial class TrialTests
                 return Task.FromResult(new RestResponse(status, [],
                     new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new { code = HiddenCode, message = "blocked" }))));
             }
+            if (Codex && path == $"channels/{_site.Codex}") { return ReplyAsync(Channel(_site.Codex, true)); }
             if (_site.Combined && path == $"channels/{_site.Music}/messages")
             { return ReplyAsync(M_Rows.Where(_p => _p.Key.StartsWith(path + "/", StringComparison.Ordinal)).Select(_p => _p.Value).ToArray()); }
             if (_site.Combined && path.StartsWith($"channels/{_site.Music}/messages/", StringComparison.Ordinal))

@@ -20,7 +20,11 @@ internal sealed record CodexEvent(string Id, CodexKind Kind, DateTimeOffset At, 
     internal DateTimeOffset Latest => Observed > Confirmed ? Observed.Value : Confirmed ?? Observed ?? At;
 }
 
-internal sealed record CodexSnapshot(bool Feed, DateTimeOffset Updated, List<CodexEvent> Events);
+internal sealed record CodexSnapshot(bool Feed, DateTimeOffset Updated, List<CodexEvent> Events)
+{
+    internal HashSet<string> PostIds { get; } = [];
+    internal bool Incomplete { get; set; }
+}
 
 internal static class CodexSource
 {
@@ -72,7 +76,20 @@ internal static class CodexSource
         {
             throw new InvalidDataException();
         }
-        return new(_feed, updated, events.OrderBy(_event => _event.Latest).ToList());
+        var snapshot = new CodexSnapshot(_feed, updated, events.OrderBy(_event => _event.Latest).ToList());
+        if (_feed)
+        {
+            foreach (var post in root.GetProperty("tweets").EnumerateArray())
+            {
+                if (post.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String &&
+                    id.GetString() is { Length: > 0 and <= 128 } key && snapshot.PostIds.Count < 2048)
+                {
+                    snapshot.PostIds.Add(key);
+                }
+                else { snapshot.Incomplete = true; }
+            }
+        }
+        return snapshot;
     }
 
     private static void ReadForecast(JsonElement _root, List<CodexEvent> _events)
