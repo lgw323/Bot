@@ -135,7 +135,8 @@ internal sealed class MediaTools(string _python)
     private async Task<Track[]> FindAsync(string _query, long _user, int _max, CancellationToken _ct)
     {
         if (_max is < 1 or > 50 || _query.Length is 0 or > 2048 || !(_query.StartsWith("ytsearch3:", StringComparison.Ordinal) || _query.StartsWith("ytsearch10:", StringComparison.Ordinal) || Track.Link(_query) != null)) { throw new ArgumentException(); }
-        var data = await RunAsync(_python, [.. Provider, .. (_max > 3 ? new[] { "--ignore-errors" } : Array.Empty<string>()), "--skip-download", "--print", "%(.{webpage_url,url,title,duration,uploader,thumbnail,availability,thumbnails.-1.url})j", "--flat-playlist", "--no-warnings", "--playlist-end", _max.ToString(), "--", _query], 30, 1048576, _ct);
+        var data = await RunAsync(_python, [.. Provider, .. (_max > 3 ? new[] { "--ignore-errors" } : Array.Empty<string>()), _max == 1 ? "--no-playlist" : "--flat-playlist",
+            "--skip-download", "--print", "%(.{webpage_url,url,title,duration,artist,uploader,channel,thumbnail,availability,thumbnails.-1.url})j", "--no-warnings", "--playlist-end", _max.ToString(), "--", _query], 30, 1048576, _ct);
         return Parse(Encoding.UTF8.GetString(data), _user, _max);
     }
 
@@ -151,10 +152,11 @@ internal sealed class MediaTools(string _python)
             var url = Field("webpage_url");
             if (url == "") { url = Field("url"); }
             double duration = item.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetDouble() : 0;
-            // Flat playlist entries can have only the ordered thumbnails list.
-            string thumbnail = Field("thumbnail");
-            if (thumbnail.Length == 0 && Field("thumbnails.-1.url") is { Length: <= 2048 } best) { thumbnail = best; }
-            var song = new Track(url, Field("title"), (int)duration, _user, Field("uploader"), thumbnail);
+            string id = Track.VideoId(url);
+            string thumbnail = MusicUi.Cover(Field("thumbnail"), id) ?? MusicUi.Cover(Field("thumbnails.-1.url"), id) ?? "";
+            string artist = new[] { Field("artist"), Field("uploader"), Field("channel") }
+                .FirstOrDefault(_name => !string.IsNullOrWhiteSpace(_name) && _name.Length <= 512) ?? "";
+            var song = new Track(url, Field("title"), duration is > 0 and <= 86400 ? (int)Math.Round(duration) : 0, _user, artist, thumbnail);
             if (song.Valid) { result.Add(song); }
         }
         return result.ToArray();
@@ -163,7 +165,7 @@ internal sealed class MediaTools(string _python)
     internal Task<byte[]> DownloadAsync(Track _song, CancellationToken _ct)
     {
         if (!_song.Valid) { throw new ArgumentException(); }
-        return RunAsync(_python, [.. Provider, "--no-playlist", "--no-part", "--no-progress", "--no-warnings", "--quiet", "--max-filesize", "33554432", "--fragment-retries", "1", "-f", "bestaudio[ext=m4a]/bestaudio", "-o", "-", "--", _song.Url], 60, 33554432, _ct);
+        return RunAsync(_python, [.. Provider, "--no-playlist", "--no-part", "--no-progress", "--no-warnings", "--quiet", "--max-filesize", "33554432", "--fragment-retries", "1", "-f", "bestaudio[ext=m4a]/bestaudio", "-o", "-", "--", Track.Single(_song.Url)], 60, 33554432, _ct);
     }
 
     internal Task<byte[]> SpeakAsync(string _text, CancellationToken _ct)

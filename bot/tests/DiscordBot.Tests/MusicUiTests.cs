@@ -49,6 +49,9 @@ public sealed class MusicUiTests
         Assert.Equal(13, list[0].User);
         Assert.Equal("윤해 · 3:58", MusicUi.Byline(list[0]));
         Assert.Empty(MusicUi.Byline(list[1]));
+        Assert.Equal(0, list[1].Duration);
+        Assert.Null(list[1].Thumbnail);
+        Assert.Equal(C_Cover, MusicUi.Shelf([new("https://music.youtube.com/watch?v=aaaaaaaaaaa&list=abc", "저장")], 13, S_Play)[0].Thumbnail);
         var page = new MusicPage("shelf", Enumerable.Repeat(list[0], 51).ToArray(), 7);
         Assert.True(page.Change("page") && page.Change("next") && page.Change("page"));
         Assert.True(page.Change("next"));

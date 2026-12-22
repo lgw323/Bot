@@ -20,7 +20,7 @@ internal sealed class MusicSource(MediaTools _tools, MediaCache _cache, bool _sy
         if (!_synthetic) { return _tools.LookupAsync(_query, _user, _limit, _ct); }
         _ct.ThrowIfCancellationRequested();
         var catalog = _query == "ytsearch3:긴곡" ? S_Catalog[3..] : S_Catalog;
-        var choices = catalog.Where(_t => _query.StartsWith("ytsearch", StringComparison.Ordinal) || _query == _t.Url ||
+        var choices = catalog.Where(_t => _query.StartsWith("ytsearch", StringComparison.Ordinal) || _query == _t.Url || Track.VideoId(_query) == _t.Id ||
             _query.Contains("list=RD", StringComparison.Ordinal)).Take(_limit).Select(_t => _t with { User = _user }).ToArray();
         return Task.FromResult(choices);
     }
@@ -43,12 +43,80 @@ internal sealed class MusicSource(MediaTools _tools, MediaCache _cache, bool _sy
         return MediaTools.RunAsync("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi", "-i", "aevalsrc=" + expr.Replace(",", "\\,") + $":d={S_Catalog[n].Duration}:s=48000", "-ac", "2", "-f", "wav", "pipe:1"], 20, 24000000, _ct);
     }
 
+    // One playback pump owns this bounded cache. Never reuse a requester or a saved title.
+    private readonly Dictionary<string, (DateTimeOffset Until, int Duration, string Artist, string? Cover)> M_Metadata = [];
+    internal event Action<Playing, Track>? Details;
+
+    internal async Task CompleteAsync(Playing _state, string _path, Lookup _lookup, CancellationToken _ct)
+    {
+        var song = _state.Current!;
+        var id = song.Id;
+        var cover = MusicUi.Cover(song.Thumbnail, id);
+        if (id == "" || song.Duration > 0 && !song.MissingArtist && cover != null) { return; }
+        if (!M_Metadata.TryGetValue(id, out var info) || info.Until <= DateTimeOffset.UtcNow)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(_ct);
+            limit.CancelAfter(12000);
+            int duration = song.Duration;
+            if (duration == 0)
+            {
+                try
+                {
+                    var bytes = await MediaTools.RunAsync("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe",
+                        "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", _path], 3, 128, limit.Token);
+                    if (double.TryParse(System.Text.Encoding.UTF8.GetString(bytes), System.Globalization.CultureInfo.InvariantCulture,
+                        out var seconds) && seconds is > 0 and <= 86400) { duration = (int)Math.Ceiling(seconds); }
+                }
+                catch (Exception error) when (Optional(error, _ct)) { /* Missing ffprobe or streaming input. */ }
+                if (duration > 0) { Details?.Invoke(_state, song with { Duration = duration }); }
+            }
+            Track? found = null;
+            if (duration == 0 || song.MissingArtist || cover == null)
+            {
+                try
+                {
+                    var rows = await _lookup(Track.Single(song.Url), song.User, 1, limit.Token);
+                    found = rows.FirstOrDefault(_row => _row.Valid && _row.Id == id);
+                }
+                catch (Exception error) when (Optional(error, _ct)) { /* Metadata must never block cached playback. */ }
+            }
+            _ct.ThrowIfCancellationRequested();
+            duration = duration > 0 ? duration : found?.Duration ?? 0;
+            var artist = song.MissingArtist ? found?.Artist ?? "" : song.Artist;
+            cover ??= MusicUi.Cover(found?.Thumbnail, id);
+            var ttl = duration > 0 && artist.Length > 0 && cover != null ? 21600 : 60;
+            if (M_Metadata.Count >= 128) { M_Metadata.Remove(M_Metadata.MinBy(_x => _x.Value.Until).Key); }
+            M_Metadata[id] = info = (DateTimeOffset.UtcNow.AddSeconds(ttl), duration, artist, cover);
+        }
+        Details?.Invoke(_state, song with
+        {
+            Duration = song.Duration > 0 ? song.Duration : info.Duration,
+            Artist = song.MissingArtist ? info.Artist : song.Artist,
+            Thumbnail = cover ?? info.Cover
+        });
+    }
+
+    private static bool Optional(Exception _error, CancellationToken _ct) => !_ct.IsCancellationRequested &&
+        _error is ToolFailure or MediaFailure or TimeoutException or System.ComponentModel.Win32Exception or
+            System.Text.Json.JsonException or IOException or OperationCanceledException;
+
     internal Task PlayAsync(Playing _state, Func<byte[], CancellationToken, Task> _send, CancellationToken _ct)
     {
         var track = _state.Current!;
-        return _cache.UseAsync((_synthetic ? "tone7:" : "music:") + track.Url,
+        return _cache.UseAsync((_synthetic ? "tone7:" : "music:") + Track.Single(track.Url),
             _t => _synthetic ? ToneAsync(track, _t) : _tools.DownloadAsync(track, _t),
-            (_file, _t) => MediaTools.PumpAsync(MediaTools.Decode(_file, _state.Elapsed), _send, _t), _ct);
+            async (_file, _t) =>
+            {
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(_t);
+                var details = CompleteAsync(_state, _file, FindAsync, stop.Token);
+                try { await MediaTools.PumpAsync(MediaTools.Decode(_file, _state.Elapsed), _send, _t); }
+                finally
+                {
+                    stop.Cancel();
+                    try { await details; }
+                    catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                }
+            }, _ct);
     }
 
     internal static async Task ForbiddenAsync(CancellationToken _ct)

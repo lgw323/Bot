@@ -155,8 +155,8 @@ internal static class MusicUi
     }
     internal static Track[] Shelf(Song[] _songs, long _user, Playing _state)
     {
-        var known = _state.Queue.Prepend(_state.Current).OfType<Track>().GroupBy(_t => _t.Url).ToDictionary(_g => _g.Key, _g => _g.First());
-        return _songs.Select(_s => known.TryGetValue(_s.Url, out var item) ? item with { Title = _s.Title, User = _user } : new Track(_s.Url, _s.Title, 0, _user)).ToArray();
+        var known = _state.Queue.Prepend(_state.Current).OfType<Track>().GroupBy(_t => Track.Single(_t.Url)).ToDictionary(_g => _g.Key, _g => _g.First());
+        return _songs.Select(_s => known.TryGetValue(Track.Single(_s.Url), out var item) ? item with { Url = _s.Url, Title = _s.Title, User = _user } : new Track(_s.Url, _s.Title, 0, _user)).ToArray();
     }
 
     private static string Time(int _seconds) => _seconds >= 3600
@@ -185,13 +185,13 @@ internal static class MusicUi
         return $"`{Time(elapsed)}  {new string('━', filled)}●{new string('─', width - filled)}  {Time(_total)}`";
     }
 
-    internal static string? Cover(string? _url)
+    internal static string? Cover(string? _url, string? _id = null)
     {
         if (_url is not { Length: > 0 and <= 2048 } || !Uri.TryCreate(_url, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo != "" || uri.Host is not ("i.ytimg.com" or "img.youtube.com") ||
             !Regex.IsMatch(uri.AbsolutePath, @"^/vi(?:_webp)?/[A-Za-z0-9_-]{11}/[A-Za-z0-9_-]+\.(?:jpg|webp|png)$"))
         { return null; }
-        return uri.GetLeftPart(UriPartial.Path);
+        return _id == null || uri.Segments[2] == _id + "/" ? uri.GetLeftPart(UriPartial.Path) : null;
     }
 
     internal static MusicView Panel(Playing _s, IReadOnlyList<(Song Song, long Count)> _top, bool _trial = true, bool _connecting = false)
@@ -235,7 +235,7 @@ internal static class MusicUi
             rows.Add(_s.Voice.HasValue ? [loop, auto, volume, more] : [loop, auto, volume]);
         }
         if (_s.Auto) { status += " · 자동 추천 켜짐"; }
-        return new(title, body, rows.ToArray(), "서버 인기곡에서 추가", picks, Cover: Cover(t?.Thumbnail), Status: status, UpNext: next);
+        return new(title, body, rows.ToArray(), "서버 인기곡에서 추가", picks, Cover: Cover(t?.Thumbnail, t?.Id), Status: status, UpNext: next);
     }
 
     internal static MusicView More(Playing _s) => new("더보기", _s.Queue.Length == 0 ? "대기 중인 곡이 없습니다." : $"대기 중인 곡 {_s.Queue.Length}곡",

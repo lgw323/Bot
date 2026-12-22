@@ -19,7 +19,23 @@ internal sealed record Track([property: JsonPropertyName("webpage_url")] string 
         return value;
     }
     internal bool Valid => Url != null && Link(Url) == Url && Title is { Length: > 0 and <= 512 } && User > 0 && Duration is >= 0 and <= 86400 && Artist is { Length: <= 512 } && Thumbnail?.Length is not > 2048;
-    internal string Id => Regex.Match(Url, @"(?:youtu\.be/|[?&]v=|/(?:shorts|live|embed)/)([\w-]{11})(?:[?&#/]|$)").Groups[1].Value;
+    internal bool MissingArtist => string.IsNullOrWhiteSpace(Artist) || Artist == "알 수 없는 아티스트";
+    internal static string VideoId(string _link)
+    {
+        if (Link(_link) == null) { return ""; }
+        var uri = new Uri(_link);
+        if (uri.Host == "youtu.be" || uri.AbsolutePath != "/watch")
+        {
+            return Regex.Match(uri.AbsolutePath, uri.Host == "youtu.be" ? @"^/([A-Za-z0-9_-]{11})/?$" :
+                @"^/(?:shorts|live|embed)/([A-Za-z0-9_-]{11})/?$").Groups[1].Value;
+        }
+        return Regex.Match(uri.Query, @"(?:^\?|&)v=([A-Za-z0-9_-]{11})(?:&|$)").Groups[1].Value;
+    }
+    internal string Id => VideoId(Url);
+    internal static string Single(string _link) => VideoId(_link) is { Length: 11 } id
+        ? $"https://www.youtube.com/watch?v={id}" : _link;
+    internal static bool Playlist(string _link) => new Uri(_link) is { Host: not "youtu.be", AbsolutePath: "/playlist" } uri &&
+        Regex.IsMatch(uri.Query, @"(?:^\?|&)list=[A-Za-z0-9_-]+(?:&|$)");
 }
 internal enum Repeat { NONE, SONG, QUEUE }
 internal sealed record Playing(long Guild, long Text, long? Voice, Track? Current, Track[] Queue, string? Session,

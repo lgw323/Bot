@@ -52,6 +52,19 @@ internal sealed class MusicPlayer : IAsyncDisposable
         M_Loop = Task.Run(LoopAsync);
         if (!_deferStart) { Start(); }
     }
+    internal void Details(Playing _start, Track _song)
+    {
+        lock (M_Gate)
+        {
+            if (M_State.Session == _start.Session && M_State.Attempt == _start.Attempt &&
+                M_State.Current is { } active && active.Url == _song.Url && active.User == _song.User &&
+                _song.Valid && active != _song)
+            {
+                Set(M_State with { Current = _song });
+            }
+        }
+    }
+
     internal void Start() { lock (M_Gate) { Wake(); } }
     internal void Waiting()
     {
@@ -70,10 +83,13 @@ internal sealed class MusicPlayer : IAsyncDisposable
         string query = _text.Trim();
         if (query.Length is 0 or > 2048 || query.Contains("://") && Track.Link(query) == null) { throw new ArgumentException(); }
         var url = Track.Link(query);
-        int limit = url?.Contains("list=", StringComparison.Ordinal) == true ? 50 : 3;
+        int limit = url == null ? 3 : Track.Playlist(url) ? 50 : 1;
+        if (limit == 1) { url = Track.Single(url!); }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(M_Stop.Token, _ct);
         deadline.CancelAfter(30000);
-        return (await M_Find(url ?? "ytsearch3:" + query, _user, limit, deadline.Token)).Take(limit).Where(_t => _t.Valid).ToArray();
+        var songs = await M_Find(url ?? "ytsearch3:" + query, _user, limit, deadline.Token);
+        var id = limit == 1 ? Track.VideoId(url!) : "";
+        return songs.Take(limit).Where(_t => _t.Valid && (id == "" || _t.Id == id)).ToArray();
     }
     internal async Task<bool> RequestAsync(ulong _id, long _user, Func<long?> _voice, Func<CancellationToken, Task<Track[]>> _resolve, CancellationToken _ct)
     {
