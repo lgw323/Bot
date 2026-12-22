@@ -359,7 +359,7 @@ class OperationsPanel:
         if selected.key == 'backup':
             schedule, recovery, deployment = backup_status(selected, now if primary['fresh'] else None)
             embed.add_field(name='예약 실행 지연', value=schedule, inline=False)
-            embed.add_field(name='복원 확인 사본 · RPO 6시간 이내', value=recovery, inline=False)
+            embed.add_field(name='복원 확인 사본 · RPO 25시간 이내', value=recovery, inline=False)
             embed.add_field(name='배포 전 검증 사본 · 6시간 미만', value=deployment, inline=False)
         if selected.key in TIMERS:
             enabled = {True: '활성', False: '비활성', None: '미확인'}[selected.enabled] if primary['fresh'] else '미확인'

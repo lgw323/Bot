@@ -11,6 +11,15 @@ from .test_unified_panel import unified
 WATCH = 'watch-' + 'a' * 64
 
 
+def test_recovery_evidence(monkeypatch):
+    from unittest.mock import mock_open
+    for raw, expected in [(b'{"data":1,"verified":2}', 1), (b'{"data":2,"verified":1}', None),
+                          (b'{"data":1}', None), (b'{' * 4097, None)]:
+        monkeypatch.setattr('builtins.open', mock_open(read_data=raw))
+        result = module._verified_point()
+        assert (result.timestamp() if result else None) == expected
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('code,service,ready,version,expected', [
     (200, 'watch-web', True, WATCH, '미확인'),
@@ -47,7 +56,8 @@ async def test_backup_independent_evidence(provider):
 @pytest.mark.parametrize('seconds,recovery,deploy', [
     (21599, '목표 이내', '시간 조건 충족'),
     (21600, '목표 이내', '시간 조건 미충족'),
-    (21601, '목표 초과', '시간 조건 미충족'),
+    (90000, '긴급 · 목표 도달', '시간 조건 미충족'),
+    (90001, '목표 초과', '시간 조건 미충족'),
 ])
 async def test_copy_age_thresholds_do_not_classify_scheduled_job(provider, seconds, recovery, deploy):
     status, _ = provider
@@ -110,3 +120,26 @@ async def test_watch_display_and_observation_age(unified, age):
     assert h.panel.selected_service == 'bot'
     assert 'watch-' not in str(embed.to_dict())
     assert ('현재 미확인' in embed.description) == (age < 0 or age > 60)
+
+
+def test_backup_verdict_boundaries():
+    from discordbot.operations.adapters.service_status import backup_verdict, LABELS
+    from datetime import datetime
+    slot = datetime.fromisoformat("2027-01-01T04:00:00+09:00").timestamp()
+    before = slot - 86400
+    prior = dict(daily=True, status="success", attempted=before, data=before, verified=before+45)
+    def state(seconds=0, **fields):
+        return backup_verdict(dict(prior, **fields), slot+seconds)
+    assert state(899) == ("pending","idle")
+    assert state(900) == ("missed","warn")
+    assert state(3599) == ("missed","warn")
+    assert state(3600) == ("rpo","bad")
+    assert state(1800, attempted=slot) == ("verify","warn")
+    assert state(25, attempted=slot, data=slot, verified=slot+20) == ("ok","good")
+    assert state(10, attempted=slot, status="waiting", due=slot+300)[0] == "retry"
+    assert state(10, attempted=slot, status="running")[0] == "running"
+    assert state(10, attempted=slot, status="success", verified=slot+300)[0] == "unknown"
+    for stage, code in (("publish","publish"),("verify","verify"),("snapshot","failed")):
+        assert state(10, attempted=slot, status="failed", phase=stage) == (code,"bad")
+    assert state(1, daily=False, attempted=slot-14400, data=slot-14400, verified=slot-14390)[0]=="ok"
+    assert len(LABELS) == 10

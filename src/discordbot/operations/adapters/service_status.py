@@ -1,6 +1,6 @@
 """Fixed, unprivileged service observations. Never an operation executor.
 
-Only allowlisted systemd properties and loopback health contracts are sampled.
+Only allowlisted unit fields, loopback health and projected Bot backup times are sampled.
 No database, environment, credential, journal or deployment receipt is opened.
 """
 from __future__ import annotations
@@ -36,6 +36,7 @@ class ServiceObservation:
     # Creation times of independently evidenced copies, never timer exits or marker mtimes.
     recoverable_copy: datetime | None = None
     deployment_copy: datetime | None = None
+    backup_verdict_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +65,7 @@ LEGACY_MENUS = (('bot', 'watch', 'salary', 'status', 'study', 'cloudflared', 'ba
                 ('bot', 'watch', 'salary', 'astral', 'study', 'cloudflared', 'backup', 'update', 'manual'))
 TIMERS = {key: f'discordbot-{key}.timer' for key in ('backup', 'update', 'manual')}
 TIMER = TIMERS['backup']
-UNITS = tuple(s.unit for s in SERVICES) + tuple(TIMERS.values())
+UNITS = tuple(s.unit for s in SERVICES) + tuple(TIMERS.values()) + ('discordbot-backup-daily.service', 'discordbot-backup-retry.service')
 PROPERTIES = ('Id', 'LoadState', 'ActiveState', 'SubState', 'Result', 'ExecMainStatus',
               'ExecMainExitTimestamp', 'NextElapseUSecRealtime', 'LastTriggerUSec', 'UnitFileState')
 RELEASE = re.compile(r'r-[a-f0-9]{16}-[a-f0-9]{16}\Z')
@@ -89,9 +90,11 @@ def backup_status(row: ServiceObservation, now: datetime | None) -> tuple[str, s
             schedule = '예약 시각 경과 · 실행 미확인'
         elif row.next_run is not None and row.next_run > now and row.last_trigger is not None:
             schedule = '다음 예약 전'
+    if row.backup_verdict_code:
+        schedule = LABELS.get(row.backup_verdict_code, '확인 불가') + ' · ' + schedule
     if row.recoverable_copy is not None and row.recoverable_copy <= row.observed_at:
         age = now - row.recoverable_copy
-        recovery = f'{int(age.total_seconds())}초 경과 · ' + ('목표 초과' if age > timedelta(hours=6) else '목표 이내')
+        recovery = f'{int(age.total_seconds())}초 경과 · ' + ('목표 초과' if age > timedelta(hours=25) else '긴급 · 목표 도달' if age == timedelta(hours=25) else '목표 이내')
     if row.deployment_copy is not None and row.deployment_copy <= row.observed_at:
         deployment = '시간 조건 충족' if now - row.deployment_copy < timedelta(hours=6) else '시간 조건 미충족'
     return schedule, recovery, deployment
@@ -116,6 +119,8 @@ def validate_observations(value: object) -> tuple[ServiceObservation, ...]:
                 or row.health not in {'통과', '미통과', '미확인'}
                 or row.version is not None and not valid_release(row.key, row.version)):
             raise ValueError('invalid service observations')
+        if row.backup_verdict_code is not None and (row.key != 'backup' or row.backup_verdict_code not in LABELS):
+            raise ValueError('invalid backup verdict')
         for stamp in (row.observed_at, row.next_run, row.last_trigger, row.overdue_since,
                       row.recoverable_copy, row.deployment_copy):
             if stamp is not None and (type(stamp) is not datetime or stamp.tzinfo is None
@@ -184,6 +189,71 @@ def _unit_rows(output: str) -> dict[str, dict[str, str]]:
     return rows
 
 
+# Shared scalar contract. Keep in sync with the independently deployed reader.
+LABELS = {'ok': '정상', 'pending': '예약 대기', 'running': '실행 중', 'retry': '자동 재시도 중',
+          'missed': '예약 누락', 'failed': '백업 실패', 'publish': '원격 게시 실패',
+          'verify': '복원 검증 실패', 'rpo': '복구 목표 초과', 'unknown': '확인 불가'}
+
+
+def backup_verdict(row, now, delay=0, changing=False):
+    """Only the timestamp of a verified data point can reset the 25-hour clock."""
+    def stamp(key):
+        value = row.get(key)
+        return value if type(value) in (float, int) and 0 < value <= now else 0
+
+    period = 86400 if delay or row.get('daily') is True else 43200
+    offset = (14400 + 60 * delay if period == 86400 else 0) - 32400
+    slot = (now - offset) // period * period + offset
+    age = now - slot
+    data, verified = stamp('data'), stamp('verified')
+    started, status = stamp('attempted'), row.get('status')
+    if changing and 0 < data <= verified and row.get('unchanged_verified') is True:
+        data = verified = max(verified, stamp('checked'))
+    if data and now - data >= 90000:
+        return 'rpo', 'bad'
+    if status == 'waiting' and type(row.get('due')) in (int, float) and 0 < row['due'] < 4102444800:
+        if started >= slot and now <= row['due'] + 180:
+            return 'retry', 'bad'
+    if status in ('failed', 'waiting') or (status == 'running' and started and now - started > 210):
+        phase = row.get('phase')
+        return ('publish' if phase == 'publish' else 'verify' if phase == 'verify' else 'failed'), 'bad'
+    if status == 'running' and started >= slot:
+        return 'running', 'bad' if age >= 3600 else 'warn' if age >= 1800 else 'idle'
+    if status == 'success' and started and started < slot and age >= 900 and not (slot <= data <= verified):
+        return 'missed', 'bad' if age >= 3600 else 'warn'
+    if status != 'success' or not started or not data or not verified or data > verified:
+        if started >= slot and age >= 1800 and status == 'success':
+            return 'verify', 'bad' if age >= 3600 else 'warn'
+        return 'unknown', 'idle'
+    if data >= slot:
+        return 'ok', 'good'
+    if started >= slot and age >= 1800:
+        return 'verify', 'bad' if age >= 3600 else 'warn'
+    return 'pending', 'idle'
+
+
+def _backup_summary():
+    try:
+        with open('/var/lib/discordbot-backup-health/summary.json', 'rb') as stream:
+            raw = stream.read(4097)
+        if len(raw) <= 4096:
+            value = json.loads(raw)
+            if isinstance(value, dict):
+                return value
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
+
+
+def _verified_point(summary=None) -> datetime | None:
+    summary = _backup_summary() if summary is None else summary
+    point, verified = summary.get('data'), summary.get('verified')
+    if (type(point) in (float, int) and type(verified) in (float, int)
+            and 0 < point <= verified <= datetime.now(timezone.utc).timestamp()):
+        return datetime.fromtimestamp(point, timezone.utc)
+    return None
+
+
 def _query_units() -> dict[str, dict[str, str]]:
     result = subprocess.run(['/usr/bin/systemctl', 'show', *UNITS,
                              '--property=' + ','.join(PROPERTIES), '--no-pager'],
@@ -193,6 +263,23 @@ def _query_units() -> dict[str, dict[str, str]]:
     rows = _unit_rows(result.stdout)
     if not rows:
         return rows
+    completed = [rows.get(n,{}) for n in ('discordbot-backup.service','discordbot-backup-daily.service','discordbot-backup-retry.service')]
+    reports = [r for r in completed if r.get('Result') != 'exec-condition' and _systemd_time(r.get('ExecMainExitTimestamp'))]
+    if reports:
+        rows['discordbot-backup.service'] = max(reports, key=lambda r:_systemd_time(r['ExecMainExitTimestamp']))
+    if 'discordbot-backup.service' in rows:
+        summary = _backup_summary()
+        point = _verified_point(summary)
+        if summary:
+            row = rows['discordbot-backup.service']
+            code, _ = backup_verdict(summary, datetime.now(timezone.utc).timestamp())
+            finished = _systemd_time(row.get('ExecMainExitTimestamp'))
+            if (row.get('Result') in ('exit-code', 'timeout', 'oom-kill', 'signal', 'core-dump')
+                    and code in ('ok','pending') and finished and (not point or finished > point)):
+                code = 'failed'
+            row['backup_verdict_code'] = code
+        if point:
+            rows['discordbot-backup.service']['verified_point'] = point.isoformat()
     # list-timers converts monotonic deadlines to wall time, including the manual inbox timer.
     try:
         schedule = subprocess.run(['/usr/bin/systemctl', 'list-timers', '--all', '--no-pager',
@@ -331,7 +418,13 @@ class ReadOnlyServiceStatus:
                         overdue_since = next_run
                     next_run = None
                 provenance = '예약 작업 · 별도 실행 버전 없음'
+            point = None
+            if spec.key == 'backup' and sampled and 'verified_point' in row:
+                point = datetime.fromisoformat(row['verified_point'])
+                if point > observed:
+                    point = None
             result.append(ServiceObservation(spec.key, spec.label, state, health, spec.health_scope,
                                              observed if sampled else None, version, provenance, job,
-                                             next_run, enabled, last_trigger, timer_active, overdue_since))
+                                             next_run, enabled, last_trigger, timer_active, overdue_since, point, point,
+                                             row.get('backup_verdict_code') if spec.key == 'backup' and sampled else None))
         return tuple(result)

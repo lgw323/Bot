@@ -104,7 +104,13 @@ class Probe:
     async def sample_backup(self) -> None:
         if self.backup_latest is not None:
             try:
-                modified = await self.runtime.executor.run(lambda: self.backup_latest.stat().st_mtime)
+                def evidence():
+                    if str(self.backup_latest) == '/var/lib/discordbot/backups/latest.json':
+                        from discordbot.operations.adapters.service_status import _verified_point
+                        point = _verified_point()
+                        return point.timestamp() if point else None
+                    return self.backup_latest.stat().st_mtime
+                modified = await self.runtime.executor.run(evidence)
                 self._backup_modified = (modified if type(modified) in (int, float)
                                          and math.isfinite(modified) else None)
             except OSError:
@@ -128,7 +134,7 @@ class Probe:
                 "database_probe_recovery_pending": float(self.policy.pending_since is not None),
                 "database_last_execution_seconds": observations[-1].execution_seconds if observations else 0,
                 "backup_age_seconds": backup_age,
-                "backup_rpo_exceeded": float(backup_age < 0 or backup_age > 6 * 3600),
+                "backup_rpo_exceeded": float(backup_age < 0 or backup_age >= 25 * 3600),
                 "task_capacity": self.runtime.supervisor.capacity if hasattr(self.runtime.supervisor, "capacity") else self.runtime.config.limits.task_capacity,
                 "telemetry_dropped": self.runtime.telemetry_buffer.dropped_count,
                 "metric_series_dropped": self.runtime.metrics.dropped_series}

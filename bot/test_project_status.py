@@ -1,0 +1,72 @@
+"""Synthetic producer checks. No installed observer, services or credentials are used."""
+
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+adapter = runpy.run_path(str(Path(__file__).with_name("project_status.py")))
+project = adapter["project"]
+publish = adapter["publish"]
+
+
+class StatusTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 21, 12, 15, tzinfo=timezone.utc)
+        at = self.now.isoformat()
+        self.sample = dict(version=2, time=at, host=dict(private=True),
+                           timers={"discordbot-manual.timer": dict(result="exec-condition"),
+                                   "discordbot-update.timer": dict(result="success", last=at),
+                                   "other.timer": dict(result="private")},
+                           backups=dict(discordbot=dict(status="waiting", data=at, verified=at, attempted=at,
+                                                        due=(self.now + timedelta(minutes=5)).isoformat(),
+                                                        reason="private", daily=False), other=dict(private=True)))
+
+    def test_only_bot_fields_and_no_inferred_idle(self):
+        result = project(self.sample, now=self.now)
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("manual_pending", result)
+        self.assertIsNone(result["watch_python_protected"])
+        self.assertEqual(result["timers"]["discordbot-manual.timer"]["result"], "exec-condition")
+        backup = result["extensions"]["backups"]["discordbot"]
+        self.assertFalse(backup["daily"])
+        self.assertIn("due", backup)
+        self.sample["extensions"] = dict(backups=self.sample.pop("backups"))
+        self.assertEqual(project(self.sample, now=self.now), result)
+
+    def test_bad_results_and_age(self):
+        for value in (False, "exec-condition ", [], "private"):
+            self.sample["timers"]["discordbot-manual.timer"]["result"] = value
+            result = project(self.sample, now=self.now)
+            self.assertIsNone(result["timers"]["discordbot-manual.timer"]["result"])
+            self.assertNotIn("manual_pending", result)
+        for delta in (-1, 61):
+            with self.assertRaises(ValueError):
+                project(self.sample, now=self.now + timedelta(seconds=delta))
+        with self.assertRaises(ValueError):
+            json.loads('{"version":2,"version":2}', object_pairs_hook=adapter["unique"])
+
+    def test_protection_and_atomic_replacement(self):
+        relay = "watch-" + "a" * 64
+        receipt = dict(current=relay, previous=dict(legacy=True, release="r-" + "1" * 16 + "-" + "2" * 16))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "bot-status.json"
+            publish(self.sample, path.parent, receipt=receipt, now=self.now)
+            self.assertIs(json.loads(path.read_bytes())["watch_python_protected"], True)
+            self.assertNotIn(relay, path.read_text())
+            receipt["previous"] = dict(release=relay, sha256="c" * 64)
+            self.assertIsNone(project(self.sample, receipt=receipt, now=self.now)["watch_python_protected"])
+            receipt["previous"]["release"] = "watch-" + "b" * 64
+            publish(self.sample, path.parent, receipt=receipt, now=self.now)
+            before = path.read_bytes()
+            self.assertIs(json.loads(before)["watch_python_protected"], False)
+            with self.assertRaises(ValueError):
+                publish({}, path.parent, now=self.now)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual([path], list(path.parent.iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

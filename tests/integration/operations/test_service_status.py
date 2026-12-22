@@ -56,7 +56,8 @@ async def test_current_inventory_distinguishes_runtime_readiness_process_and_tim
     assert module.validate_observations(snapshot) == snapshot
     rows = {row.key: row for row in snapshot}
     assert tuple(rows) == ('bot', 'backup', 'update', 'manual')
-    assert set(module.UNITS) == {'discord-bot.service', 'discordbot-backup.service', 'discordbot-backup.timer',
+    assert set(module.UNITS) == {'discordbot-backup-daily.service', 'discordbot-backup-retry.service',
+                                 'discord-bot.service', 'discordbot-backup.service', 'discordbot-backup.timer',
         'discordbot-update.service', 'discordbot-update.timer', 'discordbot-manual.service', 'discordbot-manual.timer'}
     assert all(row.observed_at == NOW for row in snapshot)
     assert rows['bot'].version == RELEASE

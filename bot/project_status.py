@@ -1,0 +1,121 @@
+"""Offline adapter for commands/pi-service-status/observe.py v2. Never polls services."""
+
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+JOBS = ("discordbot-backup.timer", "discordbot-update.timer", "discordbot-manual.timer")
+RESULTS = ("success", "exec-condition", "failed", "exit-code", "signal", "timeout",
+           "oom-kill", "watchdog", "core-dump")
+
+
+def stamp(value):
+    if isinstance(value, str) and len(value) <= 40:
+        try:
+            when = datetime.fromisoformat(value)
+            if when.tzinfo is not None:
+                return when.astimezone(timezone.utc)
+        except (ValueError, OverflowError):
+            return None
+    return None
+
+
+def allowed(value, choices):
+    return value if isinstance(value, str) and value in choices else None
+
+
+def obj(value):
+    return value if isinstance(value, dict) else {}
+
+
+def protected(receipt):
+    """Only a separately verified active.json with no transition in progress may be supplied."""
+    current = obj(receipt).get("current")
+    previous = obj(obj(receipt).get("previous"))
+    release = previous.get("release")
+    if not isinstance(current, str) or not re.fullmatch(r"watch-[a-f0-9]{64}", current):
+        return None
+    if isinstance(release, str):
+        if re.fullmatch(r"r-[a-f0-9]{16}-[a-f0-9]{16}", release):
+            return True
+        if (re.fullmatch(r"watch-[a-f0-9]{64}", release) and release != current
+                and "legacy" not in previous and isinstance(previous.get("sha256"), str)
+                and re.fullmatch(r"[a-f0-9]{64}", previous["sha256"])):
+            return False
+    return None
+
+
+def project(sample, *, receipt=None, now=None):
+    now = now or datetime.now(timezone.utc)
+    observed = stamp(obj(sample).get("time"))
+    if (not observed or not 0 <= (now - observed).total_seconds() <= 60
+            or type(sample.get("version")) is not int or sample["version"] != 2):
+        raise ValueError("invalid observation")
+    timers = {}
+    for name in JOBS:
+        row = obj(obj(sample.get("timers")).get(name))
+        result = allowed(row.get("result"), RESULTS)
+        last = stamp(row.get("last"))
+        if last and last > observed:
+            last = None
+        if result == "success" and not last:
+            result = None
+        upcoming = stamp(row.get("next"))
+        timers[name] = dict(state=allowed(row.get("state"), ("active", "inactive", "failed")),
+                            enabled=allowed(row.get("enabled"), ("enabled", "disabled", "masked")),
+                            result=result, last=last and last.isoformat(), next=upcoming and upcoming.isoformat())
+    # The native observer puts backups at root. The HTML gateway puts them under extensions.
+    extensions = obj(sample.get("extensions"))
+    report = obj(obj(sample.get("backups", extensions.get("backups"))).get("discordbot"))
+    backup = {}
+    if allowed(report.get("status"), ("waiting", "running", "failed", "success")):
+        backup.update(status=report["status"], daily=report.get("daily") is True,
+                      phase=allowed(report.get("phase"), ("snapshot", "publish", "verify", "rotation")))
+        for field in ("attempted", "data", "verified", "due"):
+            value = stamp(report.get(field))
+            if value and (field == "due" or value <= observed):
+                backup[field] = value.isoformat()
+    # projection in the HTML gateway records job history mtime, not a backup verification.
+    return dict(version=2, time=observed.isoformat(), timers=timers,
+                watch_python_protected=protected(receipt), extensions=dict(backups=dict(discordbot=backup)))
+
+
+def publish(sample, directory, *, receipt=None, now=None):
+    body = json.dumps(project(sample, receipt=receipt, now=now), separators=(",", ":")).encode("ascii")
+    if len(body) > 32768 or directory.is_symlink() or not directory.is_dir():
+        raise ValueError("invalid target")
+    target = directory / "bot-status.json"
+    if target.is_symlink():
+        raise ValueError("invalid target")
+    fd, path = tempfile.mkstemp(dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(path, target)
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
+def unique(pairs):
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError("duplicate property")
+    return row
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: project_status.py PRIVATE_EXISTING_DIRECTORY < observation-v2.json")
+    try:
+        raw = sys.stdin.buffer.read(32769)
+        if len(raw) > 32768:
+            raise ValueError("observation too large")
+        publish(json.loads(raw, object_pairs_hook=unique), Path(sys.argv[1]))
+    except (OSError, ValueError, RecursionError):
+        raise SystemExit("status projection unavailable") from None
