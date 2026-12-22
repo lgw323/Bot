@@ -13,8 +13,10 @@ internal enum Operation { Startup, Message, Command, Voice, Birthday, Shutdown, 
 internal enum Recovery { Failed, Scheduled, Recovered, Uncertain, First, Retrying, Cancelled }
 internal sealed record Location(string File, int Line, string? Method, string? Class = null);
 internal sealed record Cause(string Type, Location? Origin);
+internal sealed record AudioTrace(string First, int FirstClose, Guid FirstWork, string Last, int LastClose, Guid LastWork,
+    int Attempts, int Successes, bool Halt, bool Sent = false, bool User = false);
 internal sealed record Incident(Operation Event, string Code, Guid CorrelationId, int Attempt, int Limit,
-    Recovery State, DateTimeOffset KoreanTime, Location? Handler, List<Cause> Causes, Guid? WorkId = null, Guid? CycleId = null, DateTimeOffset? Started = null, DateTimeOffset? Next = null);
+    Recovery State, DateTimeOffset KoreanTime, Location? Handler, List<Cause> Causes, Guid? WorkId = null, Guid? CycleId = null, DateTimeOffset? Started = null, DateTimeOffset? Next = null, AudioTrace? Audio = null);
 
 internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _clock)
 {
@@ -64,7 +66,7 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
     internal event Action<Incident>? Changed;
     internal Incident Report(Exception _error, Operation _event, Guid _correlation,
         Recovery _state = Recovery.Failed, int _attempt = 1, int _limit = 1,
-        Guid? _work = null, Guid? _cycle = null,
+        Guid? _work = null, Guid? _cycle = null, AudioTrace? _audio = null,
         [CallerFilePath] string _file = "", [CallerLineNumber] int _line = 0, [CallerMemberName] string _method = "")
     {
         List<Cause> causes = [];
@@ -110,7 +112,7 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
             handler = handler with { Class = site.Class };
         }
         Incident incident = new(_event, code, _correlation, _attempt, _limit, _state,
-            _clock.GetUtcNow().ToOffset(TimeSpan.FromHours(9)), handler, causes, _work, _cycle);
+            _clock.GetUtcNow().ToOffset(TimeSpan.FromHours(9)), handler, causes, _work, _cycle, Audio: _audio);
         return Publish(incident);
     }
 

@@ -213,6 +213,11 @@ internal static class Admin
         "birthday_mention_denied" => "생일 채널의 MENTION_EVERYONE 권한이 없어 전체 멘션을 생략했습니다. 축하 카드는 그대로 발송합니다.",
         "tool_text_403_unconfirmed" => "도구 출력 중 403 표기 · HTTP 거부 추정, 응답 미확인",
         var code when code.StartsWith("voice_sdk_cancel", StringComparison.Ordinal) => "재생·디코더 토큰 정상 · SDK 쓰기 취소 후 봇 연결 정리 · 최초 단절 원인 미확인",
+        "voice_rate_limited" => "Discord 요청 제한 초과 · 자동 재접속 금지 · 잠시 후 수동 재생",
+        "voice_terminated" => "통화 종료 · 자동 재접속 금지 · 채널 확인 후 수동 재생",
+        "voice_dave_loop" => "DAVE 반복 협상 차단 · 관리자 확인 후 수동 재생",
+        "voice_protocol" => "음성 프로토콜 또는 인증 오류 · 설정 확인 후 수동 재생",
+        "voice_cleanup" => "기존 음성 연결 정리 미확인 · 중복 접속 차단",
         "voice_limit" => "5분간 재접속 2회 소진 · 추가 접속 차단 · 대기열 보존",
         "voice_removed" => "채널 변경 또는 음성 상태 해제 · 이동 주체 미확인 · 자동 재입장 중지",
         "voice_permission" => "송출 권한 또는 서버 사용 조건 미충족 · 자동 재입장 중지",
@@ -223,20 +228,28 @@ internal static class Admin
     private static string AudioStage(Incident _item)
     {
         if (_item.Event != Operation.Audio) { return Stage(_item.State); }
-        if (_item.State == Recovery.Retrying && _item.Code.EndsWith("_resumed", StringComparison.Ordinal)) { return "송출 재개 · 안정성 확인 중"; }
+        if (_item.State == Recovery.Cancelled && _item.Audio is { } trace) { return trace.User ? "사용자 취소" : "시스템 취소"; }
+        if (_item.State == Recovery.Retrying && _item.Code.EndsWith("_resumed", StringComparison.Ordinal)) { return "첫 로컬 RTP · 지속 송출 확인 중"; }
         if (_item.State == Recovery.Recovered && _item.Code.EndsWith("_ended", StringComparison.Ordinal)) { return "재개 후 곡 종료"; }
-        if (_item.State == Recovery.Recovered && _item.Code.EndsWith("_stable", StringComparison.Ordinal)) { return "30초 지속 재생"; }
+        if (_item.State == Recovery.Recovered && _item.Code.EndsWith("_stable", StringComparison.Ordinal)) { return "30초 지속 송출 · 청취 미확인"; }
         if (_item.State == Recovery.Failed && _item.Causes.Any(_c => _c.Type.StartsWith("gw_", StringComparison.Ordinal))) { return "음성 복구 중단 · 일시정지"; }
         return Stage(_item.State);
     }
 
     private static string Evidence(Cause _cause)
     {
+        static string Kind(string _op) => _op switch { "29" => "Commit", "30" => "Welcome", _ => "미확인" };
         static string Age(string _value) => long.TryParse(_value, out long n) && n > 0 ? $"{n - 1}ms 전" : "미확인";
         return _cause.Type.Split('_') switch
         {
+            ["gw", var status, var number, var v, var transitions, var tries, var age, var maxWrite,
+                var first, var last, var failures, var requests, var prevented, var resumes, var ffmpeg] =>
+                $"실패 시점 Voice {status} · 종료 {(int.TryParse(number, out int n) && n > 0 ? $"{number} {VoiceFault.Meaning(n)}" : "미관측")} · DAVE v{v}\n" +
+                $"전환 수신 {transitions} · 처리 실패 {failures} (최초 {Kind(first)}, 최근 {Kind(last)}) · 재참여 송신 완료 {requests}\n" +
+                $"Worker 최근 5분 재접속 {tries}/2 · SDK 재접속 차단 {prevented} · RESUMED {resumes}\n" +
+                $"마지막 쓰기 {Age(age)} · 최대 {maxWrite}ms · FFmpeg {ffmpeg}",
             ["gw", var state, var close, var version, var changes, var joins, var frame, var write, var decoder] =>
-                $"Voice {state} · 종료 {(close == "0" ? "미관측" : close)} · DAVE v{version} · 전환 {changes} · 재접속 {joins}/2 (5분)\n" +
+                $"실패 당시 Voice {state} · 종료 {(close == "0" ? "미관측" : close)} · DAVE v{version} · 전환 {changes} · 재접속 {joins}/2 (5분)\n" +
                 $"마지막 쓰기 {Age(frame)} · 최대 {write}ms · FFmpeg {decoder}",
             ["rtp", var ago, var count, var mean, var p95, var p99, var max, var gaps, var invalid] =>
                 $"로컬 RTP {Age(ago)} · 간격 {count}개 평균/p95/p99/최대 {mean}/{p95}/{p99}/{max}ms · 불연속 {gaps} · DAVE 거절 송신 {invalid}",
@@ -255,6 +268,14 @@ internal static class Admin
         string chain = string.Join("\n", _item.Causes.Select(_cause => Evidence(_cause) is { Length: > 0 } facts
             ? facts : $"{_cause.Type} · {Where(_cause.Origin)}"));
         string notice = TrialRun.IsSimulated(_item) ? "[모의 장애] 알림 시험용입니다. 실제 재생과 무관합니다.\n" : "";
+        static string Close(int _code) => _code > 0 ? _code.ToString() : "미관측";
+        if (_item.Audio is { } a)
+        {
+            string policy = a.Halt ? "차단" : _item.State is Recovery.Cancelled or Recovery.Recovered ? "종료" : "제한적 허용";
+            chain = $"최초 실패 {a.First} ({Close(a.FirstClose)}) · 작업 {a.FirstWork:N}\n최근 실패 {a.Last} ({Close(a.LastClose)}) · 작업 {a.LastWork:N}\n" +
+                $"자동 재접속 {policy} · 주기 내 Worker 시도 {a.Attempts} / 연결 성공 {a.Successes}\n" +
+                $"현재 시도 첫 로컬 RTP {(a.Sent ? "관측" : "미확인")} · 지속 송출 {(_item.Code.EndsWith("_stable", StringComparison.Ordinal) ? "관측" : "미확인")}\n" + chain;
+        }
         string text = notice + $"**{Feature(_item.Event)} · {_item.Event} · {_item.Code}**\n{Diagnosis(_item)}\n발생 {chain}\n처리 {Where(_item.Handler)}\n" +
             $"Correlation ID {_item.CorrelationId:N}\nWork ID {_item.WorkId?.ToString("N") ?? "미확인"}\n재생 주기 {_item.CycleId?.ToString("N") ?? "해당 없음"}\n" +
             $"{Attempt(_item)} · {AudioStage(_item)}{Schedule(_item)} · {_item.KoreanTime:yyyy-MM-dd HH:mm:ss} KST";

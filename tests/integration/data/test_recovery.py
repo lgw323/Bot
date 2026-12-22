@@ -174,8 +174,8 @@ def test_voice_retry_keeps_paused_queue_and_incident_together(tmp_path):
     from discordbot.storage.adapters import worker_state
 
     files = {
-        "guild-7/music_state.json": b'{"7":{"queue":[{"title":"tone"}],"_v2":{"paused":true}}}',
-        "admin-incidents.json": b'{"Version":1,"Rows":[{"Item":{"Code":"voice_limit","State":0},"Message":42}]}',
+        "guild-7/music_state.json": b'{"7":{"elapsed_seconds":17,"queue":[{"title":"tone"}],"_v2":{"paused":true}}}',
+        "admin-incidents.json": b'{"Version":1,"Rows":[{"Item":{"Code":"voice_rate_limited","State":0,"Audio":{"FirstClose":4021,"Attempts":0}},"Message":42}]}',
     }
     payload = worker_state.include(worker_state.PREFIX + b"COMMIT;\n", files)
     restored = tmp_path / "voice"

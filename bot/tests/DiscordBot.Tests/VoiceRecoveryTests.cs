@@ -42,6 +42,9 @@ public sealed class VoiceRecoveryTests
         time.Advance(1);
         Assert.True(guild.Admit());
         Assert.Equal(2, guild.Count);
+        guild.Connected();
+        Assert.Equal(3, guild.Attempts);
+        Assert.Equal(1, guild.Successes);
     }
 
     [Fact]
@@ -97,9 +100,91 @@ public sealed class VoiceRecoveryTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancellationSeparatesFailureFromCurrentAttemptAsync(bool _user)
+    {
+        using var f = new Fixture();
+        var log = f.Log;
+        var recovery = new VoiceRecovery(f.Clock);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Incident? last = null;
+        log.Changed += _item => last = _item;
+        async Task PlayAsync(Playing _s, Func<byte[], CancellationToken, Task> _frame, CancellationToken _ct)
+        {
+            Assert.True(recovery.Admit());
+            if (_s.Attempt == 1)
+            {
+                recovery.Lost();
+                throw new VoiceFault("voice_lost", "gw_Disconnected_4006_1_0_0_0_0", "rtp_0_0_0_0_0_0_0_0") { Close = 4006 };
+            }
+            recovery.Connected();
+            await _frame(new byte[3840], _ct);
+            resumed.SetResult();
+            await Task.Delay(-1, _ct);
+        }
+        var saved = MusicTests.S_Empty with { Voice = 11, Current = MusicTests.S_Song, Session = "test" };
+        await using var player = new MusicPlayer(saved, new Library(f.Db), log, (_, _, _, _) => throw new InvalidOperationException(),
+            PlayAsync, (_, _) => Task.CompletedTask, (_, _) => Task.CompletedTask, _recovery: recovery);
+        await resumed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        if (_user) { Assert.True(player.Control(player.State.Revision, () => true, "leave")); }
+        player.Stop();
+        await player.Completion;
+        Assert.Equal(Recovery.Cancelled, last!.State);
+        Assert.Equal("voice_lost", last.Code);
+        Assert.NotEqual(last.WorkId, last.Audio!.FirstWork);
+        Assert.True(last.Audio.Sent);
+        Assert.Equal(_user, last.Audio.User);
+        Assert.Contains("시도 1 / 연결 성공 1", Admin.Detail(last));
+        Assert.Contains(_user ? "사용자 취소" : "시스템 취소", Admin.Detail(last));
+    }
+
+    [Theory]
+    [InlineData(4014)]
+    [InlineData(4021)]
+    [InlineData(4022)]
+    public async Task VoiceCloseCannotScheduleASecondAttemptAsync(int _close)
+    {
+        using var f = new Fixture();
+        var meter = new VoiceTrial();
+        meter.Closed(new Discord.Net.WebSocketClosedException(_close, "private"));
+        meter.Closed(new IOException());
+        Assert.Equal(_close, meter.Close);
+        var recovery = new VoiceRecovery(f.Clock);
+        var log = f.Log;
+        List<Incident> events = [];
+        log.Changed += events.Add;
+        int joins = 0;
+        Task Play(Playing _s, Func<byte[], CancellationToken, Task> _send, CancellationToken _ct)
+        {
+            joins++;
+            throw new VoiceFault(VoiceFault.Classify(meter.Close, false, "voice_lost"),
+                $"gw_Disconnected_{meter.Close}_1_97_0_0_0_{meter.DaveFacts}", meter.Summary())
+            { Close = _close };
+        }
+        var saved = MusicTests.S_Empty with { Voice = 11, Current = MusicTests.S_Song, Queue = [MusicTests.S_Song], Session = "test", Elapsed = 17 };
+        await using var player = new MusicPlayer(saved, new Library(f.Db), log, (_, _, _, _) => throw new InvalidOperationException(),
+            Play, (_, _) => Task.CompletedTask, (_, _) => Task.CompletedTask, _recovery: recovery);
+        using var timeout = new CancellationTokenSource(3000);
+        while (!player.State.Paused) { await Task.Delay(10, timeout.Token); }
+        var item = Assert.Single(events);
+        Assert.Equal(Recovery.Failed, item.State);
+        Assert.Equal(1, joins);
+        Assert.Equal(0, item.Audio!.Attempts);
+        Assert.Equal(17, player.State.Elapsed);
+        Assert.Single(player.State.Queue);
+        Assert.Contains("재생", player.State.Status);
+        Assert.Contains(VoiceFault.Meaning(_close), Admin.Detail(item));
+        Assert.Contains("자동 재접속 차단", Admin.Detail(item));
+    }
+
+    [Theory]
     [InlineData("voice_removed")]
     [InlineData("voice_permission")]
     [InlineData("voice_limit")]
+    [InlineData("voice_rate_limited")]
+    [InlineData("voice_terminated")]
+    [InlineData("voice_dave_loop")]
     public async Task TerminalVoiceFailureHoldsQueueUntilExplicitResumeAsync(string _code)
     {
         using var f = new Fixture();
@@ -116,6 +201,7 @@ public sealed class VoiceRecoveryTests
         Assert.True(await player.RequestAsync(1, 1, () => 11, _ => Task.FromResult(new[] { MusicTests.S_Song, MusicTests.S_Song }), default));
         using var timeout = new CancellationTokenSource(3000);
         while (!player.State.Paused) { await Task.Delay(5, timeout.Token); }
+        Assert.Equal(1, attempts);
         Assert.Single(player.State.Queue);
         Assert.True(player.Control(player.State.Revision, () => true, "volume", .7));
         Assert.True(player.Control(player.State.Revision, () => true, "pause"));
