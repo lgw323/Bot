@@ -141,7 +141,9 @@ sealed partial class Relay
                 // Serialized with drain under M_Gate. Existing invitations can finish and close.
                 Require(!M_Draining, 503);
                 Require(M_Rooms.Count < 8 && Count("SELECT count(*) FROM v2_watch_intents") < 10000, 429);
-                room = new Room(id, now);
+                // Leave capacity for other services when one guild opens many invitations.
+                Require(M_Rooms.Values.Count(_r => _r.Guild == guild) < 4, 429);
+                room = new Room(id, now, guild);
                 Write(() =>
                 {
                     Require(Count("SELECT count(*) FROM v2_watch_intents WHERE session_id=$0", id) == 0, 404);

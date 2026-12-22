@@ -61,8 +61,9 @@ sealed partial class Relay
             finally { M_Stopped.CancelAfter(2000); }
         }
     }
-    sealed class Room(string _id, double _created)
+    sealed class Room(string _id, double _created, long _guild)
     {
+        public long Guild { get; } = _guild;
         public string Id { get; } = _id;
         public double Expires { get; } = _created + 21600;
         public bool Published { get; set; }

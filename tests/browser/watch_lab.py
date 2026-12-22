@@ -142,6 +142,22 @@ async def run(args, scenario=None):
                 for admin in (True,False):
                     await ctl.call("bind",dict(session_id=sid,admin=admin,channel=1+int(admin),message=3+int(admin)))
                 assert (await ctl.call("create",info))["published"]
+                if not args.python and not args.preview and not args.browser and not args.recovery:
+                    from discordbot.platform.errors import CapacityError
+                    same=[await ctl.call("create",{**info,"operation":f"extra-{i}"}) for i in range(3)]
+                    try:
+                        await ctl.call("create",{**info,"operation":"over-quota"})
+                    except CapacityError:
+                        pass
+                    else:
+                        raise AssertionError("single guild monopolized rooms")
+                    independent=await ctl.call("create",{**info,"guild":11})
+                    assert independent["session_id"] != sid and independent["capability"] != token
+                    for extra in [*same,independent]:
+                        await ctl.call("close",dict(session_id=extra["session_id"]))
+                        await ctl.call("ack",dict(session_id=extra["session_id"]))
+                    assert (await ctl.call("create",info))["published"]
+                    print("same user, separate guild rooms, quota and close PASS",flush=True)
                 if args.recovery:
                     assert not args.python
                     await recovery(command,root,env,path,sid,origin,ctl,client)
