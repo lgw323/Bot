@@ -13,7 +13,7 @@ internal static class BotOnly
             return 2;
         }
         string? scope = Console.ReadLine();
-        if (scope is not ("APPROVED_MUSIC_AUTO" or "APPROVED_MUSIC_LISTEN" or "APPROVED_MUSIC_LINKS" or "APPROVED_VOICE_RESUME" or "APPROVED_EMPTY_VOICE" or "APPROVED_SAMPLES" or "APPROVED_SAMPLES_AND_EMPTY_VOICE"))
+        if (scope is not ("APPROVED_VOICE_TONE" or "APPROVED_MUSIC_AUTO" or "APPROVED_MUSIC_LISTEN" or "APPROVED_MUSIC_LINKS" or "APPROVED_VOICE_RESUME" or "APPROVED_EMPTY_VOICE" or "APPROVED_SAMPLES" or "APPROVED_SAMPLES_AND_EMPTY_VOICE"))
         {
             return 2;
         }
@@ -21,7 +21,8 @@ internal static class BotOnly
         bool listen = scope is "APPROVED_MUSIC_LISTEN" or "APPROVED_MUSIC_LINKS";
         string python = music ? Console.ReadLine() ?? "" : "";
         ulong listener = 0;
-        if (listen && (!ulong.TryParse(Console.ReadLine(), out listener) || listener < 10000000000000000)) { return 2; }
+        bool tone = scope == "APPROVED_VOICE_TONE";
+        if ((listen || tone) && (!ulong.TryParse(Console.ReadLine(), out listener) || listener < 10000000000000000)) { return 2; }
         bool voice = scope != "APPROVED_SAMPLES";
         bool samples = scope is "APPROVED_SAMPLES" or "APPROVED_SAMPLES_AND_EMPTY_VOICE";
         bool resume = scope == "APPROVED_VOICE_RESUME";
@@ -80,7 +81,11 @@ internal static class BotOnly
                         }
                         Console.WriteLine("지정 서버 시험 명령 정리 후 0건 확인");
                     }
-                    if (music)
+                    if (tone)
+                    {
+                        await audio.ListenAsync(_guild, site, listener, () => Safe() && guard.CanPlay(_guild), _token);
+                    }
+                    else if (music)
                     {
                         await MusicTrial.RunAsync(client, _guild, site, audio, listener, python, () => Safe() && guard.CanPlay(_guild), _token);
                     }

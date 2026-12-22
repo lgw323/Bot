@@ -5,7 +5,7 @@
     <Version>3.20.2</Version>
     <DebugType>embedded</DebugType>
     <PathMap>$(MSBuildProjectDirectory)/../../.artifacts/voice-sdk=/discord-net,$(MSBuildProjectDirectory)=/voice/Dave</PathMap>
-    <InformationalVersion>3.20.2+be2c8de.voice1</InformationalVersion>
+    <InformationalVersion>3.20.2+be2c8de.voice2</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>

@@ -76,7 +76,11 @@ internal static partial class Lab
         using var encoder = new OpusEncodeStream(capture, 96000, AudioApplication.Music, 0);
         using var session = Dave.CreateSession("", "");
         session.Initialize(1, 7, 2);
-        Check(session.IsAlive && session.GetMarshalledKeyPackage().Length > 0);
+        session.Recognize(3, true);
+        session.Recognize(3, false);
+        session.Recognize(3, true);
+        using var package = session.GetMarshalledKeyPackage();
+        Check(session.IsAlive && package.Length > 0);
         session.Reset();
         using var encryptor = Dave.CreateEncryptor();
         using var decryptor = Dave.CreateDecryptor();

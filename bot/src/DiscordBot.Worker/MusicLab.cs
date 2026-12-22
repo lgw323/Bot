@@ -38,6 +38,7 @@ internal static partial class Lab
         Check(file.Restore(1, 2, _v => _v == 3, true) is { Revision: 1, Elapsed: 5 });
         Console.WriteLine("atomic kill restore ok");
         Native();
+        await CheckAudioAsync(default);
         var diagnostic = new Diagnostics(NullLogger<Diagnostics>.Instance, TimeProvider.System);
         var speech = await MediaTools.RunAsync("ffmpeg", MediaTools.Sine(930, 1), 10, 300000, default);
         var music = await MediaTools.RunAsync("ffmpeg", MediaTools.Sine(440, 1), 10, 300000, default);

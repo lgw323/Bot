@@ -30,7 +30,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-Discord.Net 3.20.2의 WebSocket과 Dave는 [음성 호환 수정](bot/voice_sdk.py)을 적용한 고정 소스에서 빌드한다. 처음 한 번 아래와 같이 원본을 준비한다. 이미 내려받은 원본이 있으면 Verify.ps1의 -VoiceSource에 해당 저장소 경로를 넘겨도 된다. 개별 dotnet 명령을 사용할 때는 먼저 `python -IB bot/voice_sdk.py`를 실행한다. 생성된 SDK 소스는 .artifacts 아래에 두며 커밋하지 않는다.
+Discord.Net 3.20.2의 WebSocket과 Dave는 [libdave 1.3.0 전용 음성 호환 수정](bot/voice_sdk.py)을 적용한 고정 소스에서 빌드한다. 처음 한 번 아래와 같이 원본을 준비한다. 이미 내려받은 원본이 있으면 Verify.ps1의 -VoiceSource에 해당 저장소 경로를 넘겨도 된다. 개별 dotnet 명령을 사용할 때는 먼저 `python -IB bot/voice_sdk.py`를 실행한다. 생성된 SDK 소스는 .artifacts 아래에 두며 커밋하지 않는다.
 
 ```powershell
 git clone --branch 3.20.2 --depth 1 https://github.com/discord-net/Discord.Net.git bot/.artifacts/Discord.Net

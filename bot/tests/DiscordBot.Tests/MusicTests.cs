@@ -300,9 +300,11 @@ public sealed class MusicTests(ITestOutputHelper _out)
         {
             Assert.Equal(-1, offset);
             player.Start();
-            await UntilAsync(() => player.State.Status == "일시정지" && offset == 13);
+            Assert.Equal("일시정지", player.State.Status);
+            Assert.Equal(-1, offset);
             Assert.True(player.Control(player.State.Revision, () => true, "pause"));
             await UntilAsync(() => player.State.Current == null);
+            Assert.Equal(13, offset);
             Assert.Equal(1, lib.GetPlayCounts(7).Single().Count);
         }
         await new MusicShelf(reopened).RollbackAsync(default);

@@ -20,7 +20,9 @@ public sealed class Phase6Tests
             Host = _host;
             return Task.CompletedTask;
         }
-        public Task SendAsync(byte[] _data, int _index, int _count, bool _isText) => Task.CompletedTask;
+        internal int Writes { get; private set; }
+        public Task SendAsync(byte[] _data, int _index, int _count, bool _isText) { Writes++; return Task.CompletedTask; }
+        internal Task WelcomeAsync() => BinaryMessage!([0, 0, 1, 30, 0, 1], 1, 5);
         public Task DisconnectAsync(int _closeCode = 1000) => Closed!(new IOException());
         public void Dispose() { }
         public void SetHeader(string _key, string _value) { }
@@ -175,6 +177,30 @@ public sealed class Phase6Tests
         }
         Assert.False(File.Exists(Path.Combine(f.Root.FullName, "state.json")));
         Assert.False(File.Exists(Path.Combine(python.Root.FullName, "state.json")));
+    }
+
+    [Fact]
+    public async Task RepeatedWelcomeStopsBeforeSecondSendAndCannotReopenAsync()
+    {
+        var meter = new VoiceTrial();
+        var raw = new Socket();
+        using var socket = new GatewaySocket(raw, _ => Task.CompletedTask, meter);
+        await socket.ConnectAsync("wss://voice.invalid/?v=8");
+        var request = "{\"op\":31}"u8.ToArray();
+        socket.BinaryMessage += (_, _, _) => socket.SendAsync(request, 0, request.Length, true);
+        await raw.WelcomeAsync();
+        await raw.FeedAsync("{\"op\":22}");
+        await Assert.ThrowsAsync<InvalidDataException>(raw.WelcomeAsync);
+        Assert.Equal(1, raw.Writes);
+        Assert.True(meter.Blocked);
+        Assert.Equal("30_30_2_1_0_0", meter.DaveFacts);
+        await Assert.ThrowsAsync<IOException>(() => socket.ConnectAsync("wss://voice.invalid/?v=8"));
+        var independent = new VoiceTrial();
+        independent.Opening();
+        independent.CheckDave(31, 29);
+        Assert.False(independent.Blocked);
+        for (int i = 0; i < 4; i++) { independent.CheckDave(26, 24); }
+        Assert.Throws<InvalidDataException>(() => independent.CheckDave(26, 24));
     }
 
     [Fact]

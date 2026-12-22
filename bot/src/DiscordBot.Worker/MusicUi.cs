@@ -221,7 +221,7 @@ internal static class MusicUi
             body = $"{artist}\n{Progress(_s.Elapsed, t.Duration)}\n-# {mode}  ·  {vol}  ·  신청 {requester}";
             if (_s.Loop == Repeat.QUEUE) { body += "\n-# 건너뛴 곡도 다시 재생됩니다."; }
             rows.Add([loop, new("favorite", "♡", Icon: "save", Compact: true),
-                new("pause", _s.Paused ? "재생" : "⏸︎", ButtonStyle.Primary, _s.Status is not ("재생 중" or "일시정지"), _s.Paused ? "play" : "pause", true),
+                new("pause", _s.Paused ? "재생" : "⏸︎", ButtonStyle.Primary, !_s.Paused && _s.Status != "재생 중", _s.Paused ? "play" : "pause", true),
                 new("skip", "다음", Icon: "skip", Compact: true), volume]);
             rows.Add([search, shelf, auto, more]);
         }

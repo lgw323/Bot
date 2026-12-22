@@ -10,6 +10,7 @@ internal sealed class GatewaySocket : IWebSocketClient
 {
     private readonly IWebSocketClient M_Socket;
     private bool M_Main;
+    private int M_Incoming;
     private readonly VoiceTrial? M_Audio;
     public event Func<string, Task>? TextMessage;
     public event Func<byte[], int, int, Task>? BinaryMessage;
@@ -34,7 +35,13 @@ internal sealed class GatewaySocket : IWebSocketClient
             }
             await (TextMessage?.Invoke(_text) ?? Task.CompletedTask);
         };
-        _inner.BinaryMessage += (_bytes, _start, _size) => BinaryMessage?.Invoke(_bytes, _start, _size) ?? Task.CompletedTask;
+        _inner.BinaryMessage += async (_bytes, _start, _size) =>
+        {
+            // Discord.Net awaits each handler before consuming the next frame.
+            M_Incoming = !M_Main && _size >= 3 ? _bytes[_start + 2] : 0;
+            try { await (BinaryMessage?.Invoke(_bytes, _start, _size) ?? Task.CompletedTask); }
+            finally { M_Incoming = 0; }
+        };
         _inner.Closed += _error =>
         {
             if (!M_Main) { _audio?.Closed(_error); }
@@ -45,6 +52,7 @@ internal sealed class GatewaySocket : IWebSocketClient
     public Task ConnectAsync(string _host)
     {
         M_Main = new Uri(_host).Query.TrimStart('?').Split('&').Contains("encoding=json");
+        if (!M_Main) { M_Audio?.Opening(); }
         return M_Socket.ConnectAsync(M_Main ? _host.Replace("&compress=zlib-stream", "", StringComparison.Ordinal) : _host);
     }
 
@@ -54,25 +62,28 @@ internal sealed class GatewaySocket : IWebSocketClient
         {
             throw new InvalidOperationException();
         }
-        // End only our test transport. Discord.Net owns reconnect and RESUME.
+        // The main Gateway can resume. Voice connections are single-use.
         await M_Socket.DisconnectAsync(4000);
         await (Closed?.Invoke(new System.Net.WebSockets.WebSocketException(System.Net.WebSockets.WebSocketError.ConnectionClosedPrematurely)) ?? Task.CompletedTask);
     }
 
     public Task DisconnectAsync(int _closeCode = 1000) => M_Socket.DisconnectAsync(_closeCode);
-    public Task SendAsync(byte[] _data, int _index, int _count, bool _isText)
+    public async Task SendAsync(byte[] _data, int _index, int _count, bool _isText)
     {
+        bool invalid = false;
+        if (!M_Main && !_isText && _count > 0 && _data[_index] == 26) { M_Audio?.CheckDave(26, M_Incoming); }
         if (!M_Main && _isText && M_Audio != null)
         {
             try
             {
                 using var doc = JsonDocument.Parse(_data.AsMemory(_index, _count));
                 if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("op", out var op) &&
-                    op.ValueKind == JsonValueKind.Number && op.TryGetInt32(out int n) && n == 31) { M_Audio.InvalidWelcome(); }
+                    op.ValueKind == JsonValueKind.Number && op.TryGetInt32(out int n) && n == 31) { M_Audio.CheckDave(31, M_Incoming); invalid = true; }
             }
             catch (JsonException) { /* An unrecognised diagnostic frame must still reach the SDK transport. */ }
         }
-        return M_Socket.SendAsync(_data, _index, _count, _isText);
+        await M_Socket.SendAsync(_data, _index, _count, _isText);
+        if (invalid) { M_Audio!.InvalidWelcome(); }
     }
     public void SetHeader(string _key, string _value) => M_Socket.SetHeader(_key, _value);
     public void SetCancelToken(CancellationToken _token) => M_Socket.SetCancelToken(_token);

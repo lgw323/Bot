@@ -93,7 +93,7 @@ internal sealed class MusicWorker(DiscordSocketClient _client, Gateway _gateway,
             (_t.User is not (1 or 2) || _t.User == 2 && _site.Tester == 0 || run?.Options.Media != true && !MusicSource.S_Catalog.Any(_sample => _sample.Url == _t.Url)))) { throw new InvalidDataException(); }
         await using var output = new MusicOutput(guild, _site.LiveSite ? new VoiceTrial() : _gateway.AudioProbe, source, Safe, run, _site.LiveSite ? _gateway : null, _recovery);
         await using var player = new MusicPlayer(initial, library, _log, source.FindAsync, output.PlayAsync,
-            output.SendAsync, _started: () => output.Started, _deferStart: true);
+            output.SendAsync, _started: () => output.Started, _deferStart: true, _recovery: _recovery);
         player.Run = run;
         var access = _site.Combined ? MusicAccess.Trial(_site.Master, _site.Tester) : MusicAccess.Community(_site.Master);
         var desk = new MusicDesk(_client, guild, _site, player, output, new MusicShelf(_database), library, _log, access, Safe, ct, _root);
@@ -162,11 +162,11 @@ internal sealed class MusicWorker(DiscordSocketClient _client, Gateway _gateway,
                 var state = player.State;
                 bool Empty() => state.Voice is long id && guild.GetVoiceChannel((ulong)id) is { } channel &&
                     !channel.ConnectedUsers.Any(_u => !_u.IsBot);
-                if (Empty())
+                if (!player.Halted && Empty())
                 {
                     empty ??= DateTimeOffset.UtcNow;
                     if (DateTimeOffset.UtcNow - empty >= TimeSpan.FromSeconds(2) &&
-                        player.Control(state.Revision, () => Safe() && Empty(), "leave"))
+                        player.Control(state.Revision, () => Safe() && Empty(), "leave", _automatic: true))
                     { state = player.State; await output.DisconnectAsync(); }
                 }
                 else { empty = null; }

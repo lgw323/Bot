@@ -25,19 +25,29 @@ internal sealed class MusicPlayer : IAsyncDisposable
     private Track? M_Seed;
     private bool M_Suggested;
     private bool M_Halted;
+    private bool M_UserCancelled;
+    private readonly VoiceRecovery? M_Recovery;
     private int M_Lookups;
     private int M_Frames;
     private long M_Epoch;
     private readonly HashSet<ulong> M_Requests = [];
+    internal bool Halted { get { lock (M_Gate) { return M_Halted; } } }
     internal Playing State { get { lock (M_Gate) { return M_State; } } }
     internal TrialRun? Run { get; set; }
     internal event Action? Changed;
 
     internal MusicPlayer(Playing _initial, Library _library, Diagnostics _log, Lookup _find, Perform _play,
-        Func<byte[], CancellationToken, Task> _write, Func<TimeSpan, CancellationToken, Task>? _delay = null, Func<bool>? _started = null, bool _deferStart = false)
+        Func<byte[], CancellationToken, Task> _write, Func<TimeSpan, CancellationToken, Task>? _delay = null, Func<bool>? _started = null, bool _deferStart = false, VoiceRecovery? _recovery = null)
     {
         M_State = _initial; M_Library = _library; M_Log = _log; M_Find = _find; M_Play = _play; M_Write = _write; M_Delay = _delay ?? Task.Delay;
         M_Started = _started ?? (() => true);
+        M_Recovery = _recovery;
+        // A stored pause may be a terminal voice fault. Wait for explicit input before joining.
+        if (_initial is { Paused: true, Status: "복원", Current: not null })
+        {
+            M_Halted = true;
+            M_State = _initial with { Status = "일시정지" };
+        }
         M_Frames = _initial.Elapsed * 50;
         M_Loop = Task.Run(LoopAsync);
         if (!_deferStart) { Start(); }
@@ -104,7 +114,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
         lock (M_Gate) { return _session != null && _session == M_State.Session && M_Mix.Offer(_speech); }
     }
 
-    internal bool Control(long _revision, Func<bool> _allowed, string _action, double _volume = 0, int[]? _indices = null)
+    internal bool Control(long _revision, Func<bool> _allowed, string _action, double _volume = 0, int[]? _indices = null, bool _automatic = false)
     {
         lock (M_Gate)
         {
@@ -112,11 +122,12 @@ internal sealed class MusicPlayer : IAsyncDisposable
             if (M_Stop.IsCancellationRequested || s.Revision != _revision || !_allowed()) { return false; }
             switch (_action)
             {
-                case "pause" when s.Current != null && s.Status is "재생 중" or "일시정지":
+                case "pause" when s.Current != null && (s.Status is "재생 중" or "일시정지" || M_Halted):
                     M_Halted = false;
                     Set(s with { Paused = !s.Paused, Status = s.Paused ? "재생 중" : "일시정지" }); break;
                 case "skip" when s.Current != null:
                     M_Halted = false;
+                    M_UserCancelled = !_automatic;
                     Advance(true, false); M_Work?.Cancel(); break;
                 case "loop": Set(s with { Loop = (Repeat)(((int)s.Loop + 1) % 3) }); break;
                 case "auto": Set(s with { Auto = !s.Auto }); if (s.Auto) { M_Seed = null; if (s.Current == null) { M_Work?.Cancel(); } } break;
@@ -128,6 +139,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                     var rest = s.Queue.Where((_, _i) => !_indices.Contains(_i)).ToArray();
                     Set(s with { Queue = _action == "remove" ? rest : [.. _indices.Distinct().Order().Select(_i => s.Queue[_i]), .. rest] }); break;
                 case "leave":
+                    M_UserCancelled = !_automatic;
                     M_Halted = false;
                     M_Epoch++; M_Seed = null; M_Suggested = false; M_Frames = 0; M_Mix = new();
                     Set(s with { Voice = null, Current = null, Queue = [], Session = null, Attempt = 0, Elapsed = 0, Paused = false, Status = "대기" });
@@ -169,6 +181,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                 lock (M_Gate)
                 {
                     if (M_Halted) { continue; }
+                    M_UserCancelled = false;
                     M_Work = job;
                     state = M_State;
                     if (state.Current == null && state.Queue.Length > 0)
@@ -225,6 +238,15 @@ internal sealed class MusicPlayer : IAsyncDisposable
     {
         var cycle = Guid.NewGuid(); var correlation = Guid.NewGuid();
         Incident? incident = null;
+        int before = M_Recovery?.Attempts ?? 0, connected = M_Recovery?.Successes ?? 0;
+        AudioTrace? Trace(bool _sent, bool _user = false) => incident?.Audio is { } trace
+            ? trace with
+            {
+                Attempts = (M_Recovery?.Attempts ?? 0) - before,
+                Successes = (M_Recovery?.Successes ?? 0) - connected,
+                Sent = _sent,
+                User = _user
+            } : null;
         bool counted = false;
         try
         {
@@ -240,7 +262,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                     // The decoder seeks to whole seconds. Do not count the replayed fraction twice.
                     M_Frames = start.Elapsed * 50;
                 }
-                if (incident != null) { incident = M_Log.Transition(incident with { WorkId = work }, Recovery.Retrying, attempt); }
+                if (incident != null) { incident = M_Log.Transition(incident with { WorkId = work, Audio = Trace(false) }, Recovery.Retrying, attempt); }
                 int sent = 0;
                 long resumedAt = 0;
                 bool active = true;
@@ -282,7 +304,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                     if (incident != null && sent == 1)
                     {
                         resumedAt = Environment.TickCount64;
-                        incident = M_Log.Transition(incident with { Code = incident.Code + "_resumed" }, Recovery.Retrying, attempt);
+                        incident = M_Log.Transition(incident with { Code = incident.Code + "_resumed", Audio = Trace(true) }, Recovery.Retrying, attempt);
                     }
                     if (incident != null && sent >= 1500 && Environment.TickCount64 - resumedAt >= 30000)
                     {
@@ -308,7 +330,11 @@ internal sealed class MusicPlayer : IAsyncDisposable
                     lock (M_Gate) { active = false; M_Mix = new(); }
                     bool halt = error is VoiceFault fault && (fault.Halt || attempt == 3);
                     if (incident == null && attempt > 1) { correlation = Guid.NewGuid(); }
-                    incident = M_Log.Report(error, Operation.Audio, correlation, halt || attempt == 3 ? Recovery.Failed : Recovery.First, attempt, 3, work, cycle);
+                    var first = incident?.Audio;
+                    AudioTrace? trace = error is VoiceFault voice ? new(first?.First ?? voice.Code, first?.FirstClose ?? voice.Close,
+                        first?.FirstWork ?? work, voice.Code, voice.Close, work, (M_Recovery?.Attempts ?? 0) - before,
+                        (M_Recovery?.Successes ?? 0) - connected, halt, sent > 0) : null;
+                    incident = M_Log.Report(error, Operation.Audio, correlation, halt || attempt == 3 ? Recovery.Failed : Recovery.First, attempt, 3, work, cycle, trace);
                     if (halt)
                     {
                         lock (M_Gate)
@@ -317,7 +343,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                             if (M_State.Session == start.Session)
                             {
                                 M_Halted = true;
-                                Set(M_State with { Paused = true, Status = "일시정지" });
+                                Set(M_State with { Paused = true, Status = ((VoiceFault)error).Notice });
                             }
                         }
                         return;
@@ -337,7 +363,16 @@ internal sealed class MusicPlayer : IAsyncDisposable
         }
         catch (OperationCanceledException) when (_ct.IsCancellationRequested)
         {
-            if (incident != null) { M_Log.Transition(incident, Recovery.Cancelled, incident.Attempt); }
+            if (incident != null)
+            {
+                bool user;
+                lock (M_Gate) { user = M_UserCancelled; }
+                M_Log.Transition(incident with
+                {
+                    Code = incident.Audio?.Last ?? incident.Code,
+                    Audio = Trace(incident.Audio?.Sent == true, user)
+                }, Recovery.Cancelled, incident.Attempt);
+            }
         }
     }
 

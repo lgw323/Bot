@@ -6,6 +6,15 @@ namespace DiscordBot.Tests;
 public sealed class VoiceSdkTests
 {
     [Fact]
+    public void LibDave130UsesSessionRosterAndFiveArgumentProposals()
+    {
+        var api = typeof(Discord.LibDave.Binding.libdave);
+        Assert.Equal(5, api.GetMethod("SessionProcessProposals")!.GetParameters().Length);
+        Assert.Equal(3, api.GetMethod("SessionProcessWelcome")!.GetParameters().Length);
+        Assert.Equal(2, typeof(Discord.LibDave.DaveSession).GetMethod("Recognize")!.GetParameters().Length);
+    }
+
+    [Fact]
     public void DaveTerminatesEveryNativeId()
     {
         foreach (ulong id in new ulong[] { ulong.MaxValue, 1, 1000000000000000001, 42 })

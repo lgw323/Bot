@@ -45,7 +45,7 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
     private bool Allowed(SocketVoiceChannel _channel) => _safe() && !_guild.CurrentUser.IsMuted &&
         _guild.CurrentUser.GetPermissions(_channel) is { ViewChannel: true, Connect: true, Speak: true };
     private bool Here() => M_Channel is { } channel && Allowed(channel) && _guild.CurrentUser.VoiceChannel?.Id == channel.Id &&
-        M_Audio?.ConnectionState == ConnectionState.Connected && _meter.Version > 0 && _meter.Close == 0;
+        M_Audio?.ConnectionState == ConnectionState.Connected && _meter.Version > 0 && _meter.Close == 0 && !_meter.Blocked;
 
     private VoiceFault Fault(string _code, Exception? _error = null)
     {
@@ -60,7 +60,7 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
         }
         long frame = M_FrameTime == 0 ? 0 : 1 + Environment.TickCount64 - M_FrameTime;
         string facts = $"gw_{state}_{(close < 0 ? "unknown" : close)}_{_meter.Version}_{_meter.Changes - M_Transitions}_{M_Recovery.Count}_{frame}_{M_MaxWrite}";
-        return new(_code, facts, _meter.Summary(), _error);
+        return new(VoiceFault.Classify(close, _meter.Blocked, _code), facts + "_" + _meter.DaveFacts, _meter.Summary(), _error) { Close = close };
     }
 
     private AudioOutStream Stream() => M_Stream ??= M_Audio!.CreatePCMStream(AudioApplication.Music, bitrate: 96000, bufferMillis: 120);
@@ -127,7 +127,9 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
                 if (_guild.CurrentUser.VoiceChannel is { } moved && moved.Id != channel.Id) { throw Fault("voice_removed"); }
                 if (!M_Recovery.Admit()) { throw Fault("voice_limit"); }
                 Audio.SilenceNative();
-                _meter.ResetVersion();
+                // Late close callbacks and UDP completions belong to the old socket.
+                if (_gateway != null) { _meter = new VoiceTrial(); M_Transitions = 0; }
+                else { _meter.ResetVersion(); }
                 M_Channel = channel;
                 try
                 {
@@ -142,6 +144,7 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
                 }
                 catch (Exception error) when (!_ct.IsCancellationRequested) { throw Fault("voice_connect", error); }
                 if (!Here()) { throw Fault("voice_negotiation"); }
+                M_Recovery.Connected();
                 _meter.Permit = Here;
                 Console.WriteLine($"음성 연결 · DAVE v{_meter.Version}");
                 _run?.Mark("voice.join");
@@ -166,7 +169,10 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
             {
                 // Preserve the send origin and report cleanup separately without exception text.
                 Console.WriteLine($"voice_cleanup_failed timeout={cleanup is TimeoutException}");
+                if (!_ct.IsCancellationRequested && !fault.Halt) { throw Fault("voice_cleanup", error); }
             }
+            if (!_ct.IsCancellationRequested && !fault.Halt && (_meter.Close is 4014 or 4021 or 4022 || _meter.Blocked))
+            { throw Fault(fault.Code, error); }
             if (_ct.IsCancellationRequested || ReferenceEquals(error, fault)) { throw; }
             throw fault;
         }
@@ -192,9 +198,9 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
             }
             await FlushAsync(_token);
         }
-        catch (VoiceFault)
+        catch (VoiceFault fault)
         {
-            M_Recovery.Lost();
+            if (!fault.Halt) { M_Recovery.Lost(); }
             await DropAsync();
             throw;
         }

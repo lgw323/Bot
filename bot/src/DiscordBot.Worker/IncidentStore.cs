@@ -23,6 +23,7 @@ internal sealed class IncidentStore(DirectoryInfo _root, ulong _app, ulong _chan
             _location is { Line: > 0, File.Length: <= 128 } && Regex.IsMatch(_location.File, @"\Abot/[A-Za-z0-9_]+\.cs\z")
             && (_location.Method == null || Safe(_location.Method)) && Safe(_location.Class);
         return _item is { Attempt: >= 0, Limit: >= 0, Causes.Count: <= 3 } && _item.CorrelationId != Guid.Empty &&
+            (_item.Audio == null || Safe(_item.Audio.First) && Safe(_item.Audio.Last)) &&
             Enum.IsDefined(_item.Event) && Enum.IsDefined(_item.State) && Safe(_item.Code) && Valid(_item.Handler) &&
             _item.Causes.All(_c => _c != null && Safe(_c.Type) && Valid(_c.Origin));
     }

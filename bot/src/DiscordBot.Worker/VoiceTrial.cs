@@ -54,15 +54,62 @@ internal sealed class VoiceTrial
     private uint M_Timestamp;
     private int M_Close;
     internal int Close => Volatile.Read(ref M_Close);
-    internal void Closed(Exception _error) => Volatile.Write(ref M_Close,
-        _error is Discord.Net.WebSocketClosedException closed ? closed.CloseCode : -1);
+    internal void Closed(Exception _error)
+    {
+        lock (M_Gate)
+        {
+            if (Close is 4014 or 4021 or 4022) { return; }
+            if (_error is Discord.Net.WebSocketClosedException closed) { Volatile.Write(ref M_Close, closed.CloseCode); }
+            else if (Close == 0) { Volatile.Write(ref M_Close, -1); }
+        }
+    }
+
+    private int M_First, M_Recent, M_Failures, M_Keys, M_Connects;
+    private long M_KeyWindow;
+    private volatile bool M_Blocked;
+    internal bool Blocked => M_Blocked;
+    internal void Opening()
+    {
+        if (Interlocked.Increment(ref M_Connects) > 1) { throw new IOException("voice_reconnect_blocked"); }
+    }
+
+    // A single invalid Commit/Welcome may initiate one recovery. No second
+    // remove/re-add on this socket, even if an execute-transition arrived.
+    internal void CheckDave(int _outgoing, int _incoming)
+    {
+        lock (M_Gate)
+        {
+            if (_outgoing == 31)
+            {
+                M_Recent = _incoming;
+                if (++M_Failures == 1) { M_First = _incoming; }
+                else { M_Blocked = true; }
+            }
+            else if (_outgoing == 26)
+            {
+                if (M_Keys == 0 || Stopwatch.GetElapsedTime(M_KeyWindow) >= TimeSpan.FromSeconds(10))
+                { M_KeyWindow = Stopwatch.GetTimestamp(); M_Keys = 0; }
+                if (++M_Keys > 4) { M_Blocked = true; }
+            }
+            if (M_Blocked) { throw new InvalidDataException("voice_dave_loop"); }
+        }
+    }
+    internal string DaveFacts
+    {
+        get { lock (M_Gate) { return $"{M_First}_{M_Recent}_{M_Failures}_{M_Invalid}_{Math.Max(0, M_Connects - 1)}_{Resumes}"; } }
+    }
     internal void InvalidWelcome() => Interlocked.Increment(ref M_Invalid);
     internal void ResetVersion()
     {
         Volatile.Write(ref M_Version, 0);
         Volatile.Write(ref M_Close, 0);
         Interlocked.Exchange(ref M_Invalid, 0);
-        lock (M_Gate) { M_Last = M_Count = M_Gaps = 0; }
+        lock (M_Gate)
+        {
+            M_Last = M_Count = M_Gaps = 0;
+            M_First = M_Recent = M_Failures = M_Keys = M_Connects = M_Resumes = 0;
+            M_Blocked = false;
+        }
     }
     internal int Version => Volatile.Read(ref M_Version);
     internal int Changes => Volatile.Read(ref M_Changes);
@@ -134,6 +181,48 @@ internal sealed class VoiceTrial
     private int M_Resumes;
     internal int Resumes => Volatile.Read(ref M_Resumes);
 
+    internal async Task ListenAsync(SocketGuild _guild, TestServer _site, ulong _listener, Func<bool> _safe, CancellationToken _token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(100));
+        var ct = deadline.Token;
+        var channel = _guild.GetVoiceChannel(_site.VoiceChannel);
+        bool Present() => channel.ConnectedUsers.Any(_user => _user.Id == _listener && !_user.IsBot);
+        if (!_safe() || _guild.CurrentUser.VoiceChannel != null || !Present()) { throw new UnauthorizedAccessException(); }
+        ResetVersion();
+        try
+        {
+            await Audio.WithClientAsync(channel, async _audio =>
+            {
+                bool Connected() => _safe() && Close == 0 && !Blocked && Version > 0 &&
+                    _guild.CurrentUser.VoiceChannel == channel && _audio.ConnectionState == ConnectionState.Connected;
+                Permit = Connected;
+                using var output = _audio.CreatePCMStream(AudioApplication.Music, bitrate: 96000, bufferMillis: 120);
+                for (int i = 0; i < 2; i++)
+                {
+                    if (i == 1)
+                    {
+                        Console.WriteLine("음성 A에서 나간 뒤 3초 후 다시 입장해 주세요.");
+                        while (Connected() && Present()) { await Task.Delay(150, ct); }
+                        while (Connected() && !Present()) { await Task.Delay(150, ct); }
+                    }
+                    await Task.Delay(2000, ct);
+                    if (!Connected() || !Present()) { throw new InvalidOperationException(); }
+                    long before = Packets;
+                    await Audio.ToneAsync(output, ct);
+                    await output.FlushAsync(ct).WaitAsync(TimeSpan.FromSeconds(4), ct);
+                    Console.WriteLine($"시험음 {i + 1} · 로컬 RTP {Packets - before}");
+                    if (!Connected() || Packets <= before) { throw new InvalidDataException(); }
+                }
+            }, ct);
+        }
+        finally
+        {
+            Permit = null;
+            Console.WriteLine($"DAVE v{Version} · 종료 {Close} · 전환 {Changes} · 실패 {M_Failures} · 최초 {M_First} · 최근 {M_Recent} · 재참여 {M_Invalid}");
+        }
+    }
+
     internal async Task ResumeAsync(SocketGuild _guild, TestServer _site, Func<bool> _safe,
         Func<Task> _interrupt, CancellationToken _token)
     {
@@ -142,14 +231,14 @@ internal sealed class VoiceTrial
         var ct = deadline.Token;
         var channel = _guild.GetVoiceChannel(_site.VoiceChannel);
         bool Here() => !ct.IsCancellationRequested && _safe() && _guild.CurrentUser.VoiceChannel?.Id == channel.Id;
-        bool resumed = false;
+        bool stopped = false;
         foreach (bool retry in new[] { false, true })
         {
             if (!_safe() || _guild.CurrentUser.VoiceChannel != null)
             {
                 throw new UnauthorizedAccessException();
             }
-            Volatile.Write(ref M_Version, 0);
+            ResetVersion();
             try
             {
                 await Audio.WithClientAsync(channel, async _audio =>
@@ -164,16 +253,17 @@ internal sealed class VoiceTrial
                         int before = Resumes;
                         Volatile.Write(ref M_Version, 0);
                         await _interrupt().WaitAsync(ct);
-                        for (int i = 0; i < 200 && Here(); i++)
+                        for (int i = 0; i < 50; i++)
                         {
-                            if (Resumes > before && _audio.ConnectionState == ConnectionState.Connected)
+                            if (Resumes == before && _audio.ConnectionState == ConnectionState.Disconnected)
                             {
-                                resumed = true;
+                                stopped = true;
                                 break;
                             }
                             await Task.Delay(100, ct);
                         }
-                        Console.WriteLine(resumed ? "음성 소켓 재개 확인" : "음성 소켓 재개 미확인");
+                        if (!stopped || Close is 4014 or 4021 or 4022 || Blocked) { throw new InvalidDataException("unexpected retry"); }
+                        Console.WriteLine("SDK 재접속 없이 음성 소켓 종료 확인");
                         return;
                     }
                     long start = Packets;
@@ -200,10 +290,6 @@ internal sealed class VoiceTrial
             }
             Console.WriteLine("음성 A 퇴장 확인");
         }
-        if (!resumed)
-        {
-            throw new InvalidDataException("resume");
-        }
     }
 
     internal async Task RunAsync(DiscordSocketClient _client, TestServer _site, Gateway _gateway, CancellationToken _token)
@@ -227,7 +313,7 @@ internal sealed class VoiceTrial
                 }
                 var channel = guild.GetVoiceChannel(id);
                 var label = id == _site.VoiceChannel ? "A" : "B";
-                Volatile.Write(ref M_Version, 0);
+                ResetVersion();
                 long before = Packets;
                 bool Here() => Safe() && guild.CurrentUser.VoiceChannel?.Id == id && Version > 0;
                 Permit = Here;
