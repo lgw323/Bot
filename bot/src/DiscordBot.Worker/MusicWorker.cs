@@ -7,6 +7,8 @@ namespace DiscordBot.Worker;
 internal sealed class MusicWorker(DiscordSocketClient _client, Gateway _gateway, TestServer _site,
     Database _database, Diagnostics _log) : BackgroundService
 {
+    private readonly Dictionary<ulong, VoiceRecovery> M_Recovery = [];
+
     protected override async Task ExecuteAsync(CancellationToken _stoppingToken)
     {
         if (_site.Run?.Options.Recover == true) { return; }
@@ -21,7 +23,9 @@ internal sealed class MusicWorker(DiscordSocketClient _client, Gateway _gateway,
             {
                 var dir = _guild == _site.Guild ? root : root.CreateSubdirectory($"guild-{_guild}");
                 if (dir.LinkTarget != null) { throw new InvalidDataException(); }
-                await RunAsync(_gateway.Connection, _guild, _music, dir, cache, _stoppingToken);
+                if (!M_Recovery.TryGetValue(_guild, out var recovery))
+                { M_Recovery[_guild] = recovery = new(TimeProvider.System); }
+                await RunAsync(_gateway.Connection, _guild, _music, dir, cache, recovery, _stoppingToken);
             }
             catch (OperationCanceledException) when (_stoppingToken.IsCancellationRequested) { }
             catch (Exception error)
@@ -63,7 +67,7 @@ internal sealed class MusicWorker(DiscordSocketClient _client, Gateway _gateway,
         return string.Concat(characters.Take(10)) + (characters.Length > 10 ? "..." : "") + "님이 입장하셨습니다.";
     }
 
-    private async Task RunAsync(long _connection, ulong _id, ulong _music, DirectoryInfo _root, MediaCache _cache, CancellationToken _token)
+    private async Task RunAsync(long _connection, ulong _id, ulong _music, DirectoryInfo _root, MediaCache _cache, VoiceRecovery _recovery, CancellationToken _token)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_token);
         var ct = stop.Token;
@@ -87,7 +91,7 @@ internal sealed class MusicWorker(DiscordSocketClient _client, Gateway _gateway,
             new Playing(server, text, null, null, [], null, 0, 0, library.GetVolume(server) ?? .5, Repeat.NONE, false, false, "대기");
         if (_site.Combined && initial.Queue.Append(initial.Current).Any(_t => _t != null &&
             (_t.User is not (1 or 2) || _t.User == 2 && _site.Tester == 0 || run?.Options.Media != true && !MusicSource.S_Catalog.Any(_sample => _sample.Url == _t.Url)))) { throw new InvalidDataException(); }
-        await using var output = new MusicOutput(guild, _site.LiveSite ? new VoiceTrial() : _gateway.AudioProbe, source, Safe, run, _site.LiveSite ? _gateway : null);
+        await using var output = new MusicOutput(guild, _site.LiveSite ? new VoiceTrial() : _gateway.AudioProbe, source, Safe, run, _site.LiveSite ? _gateway : null, _recovery);
         await using var player = new MusicPlayer(initial, library, _log, source.FindAsync, output.PlayAsync,
             output.SendAsync, _started: () => output.Started, _deferStart: true);
         player.Run = run;

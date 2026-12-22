@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Discord;
 using Discord.Audio;
 using Discord.Net.Udp;
@@ -32,7 +33,8 @@ internal sealed class MeteredUdp(IUdpSocket _inner, VoiceTrial _trial) : IUdpSoc
         await _inner.SendAsync(_data, _index, _count);
         if (audio)
         {
-            _trial.Sent();
+            _trial.Sent(BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_index + 2)),
+                BinaryPrimitives.ReadUInt32BigEndian(_data.AsSpan(_index + 4)));
         }
     }
 }
@@ -44,11 +46,55 @@ internal sealed class VoiceTrial
     private int M_Changes;
     internal Func<bool>? Permit { get; set; }
     internal long Packets => Interlocked.Read(ref M_Packets);
-    internal void ResetVersion() => Volatile.Write(ref M_Version, 0);
+    private readonly Lock M_Gate = new();
+    private readonly double[] M_Intervals = new double[256];
+    private int M_Count, M_Gaps, M_Invalid;
+    private long M_Last;
+    private ushort M_Sequence;
+    private uint M_Timestamp;
+    private int M_Close;
+    internal int Close => Volatile.Read(ref M_Close);
+    internal void Closed(Exception _error) => Volatile.Write(ref M_Close,
+        _error is Discord.Net.WebSocketClosedException closed ? closed.CloseCode : -1);
+    internal void InvalidWelcome() => Interlocked.Increment(ref M_Invalid);
+    internal void ResetVersion()
+    {
+        Volatile.Write(ref M_Version, 0);
+        Volatile.Write(ref M_Close, 0);
+        Interlocked.Exchange(ref M_Invalid, 0);
+        lock (M_Gate) { M_Last = M_Count = M_Gaps = 0; }
+    }
     internal int Version => Volatile.Read(ref M_Version);
     internal int Changes => Volatile.Read(ref M_Changes);
     internal Action? OnPacket { get; set; }
-    internal void Sent() { Interlocked.Increment(ref M_Packets); OnPacket?.Invoke(); }
+    internal void Sent(ushort _sequence, uint _timestamp)
+    {
+        lock (M_Gate)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (M_Last != 0)
+            {
+                M_Intervals[M_Count++ % M_Intervals.Length] = Stopwatch.GetElapsedTime(M_Last, now).TotalMilliseconds;
+                if (unchecked((ushort)(_sequence - M_Sequence)) != 1 ||
+                    unchecked(_timestamp - M_Timestamp) < 960 || unchecked(_timestamp - M_Timestamp) % 960 != 0) { M_Gaps++; }
+            }
+            M_Last = now; M_Sequence = _sequence; M_Timestamp = _timestamp;
+        }
+        Interlocked.Increment(ref M_Packets);
+        OnPacket?.Invoke();
+    }
+
+    internal string Summary()
+    {
+        lock (M_Gate)
+        {
+            var values = M_Intervals[..Math.Min(M_Count, M_Intervals.Length)];
+            Array.Sort(values);
+            int At(int _p) => values.Length == 0 ? 0 : (int)Math.Round(values[(values.Length * _p - 1) / 100]);
+            long ago = M_Last == 0 ? 0 : 1 + (long)Stopwatch.GetElapsedTime(M_Last).TotalMilliseconds;
+            return $"rtp_{ago}_{values.Length}_{(values.Length == 0 ? 0 : (int)Math.Round(values.Average()))}_{At(95)}_{At(99)}_{At(100)}_{M_Gaps}_{Volatile.Read(ref M_Invalid)}";
+        }
+    }
 
     internal void Observe(string _json)
     {
@@ -71,7 +117,7 @@ internal sealed class VoiceTrial
             {
                 Interlocked.Increment(ref M_Changes);
             }
-            if (op is 9 or 11 or 13 or 21 or 22 or 24)
+            if (op is 9 or 21 or 24 || op == 22 && (Changes == 1 || Changes % 100 == 0))
             {
                 Console.WriteLine($"Voice Gateway op={op}");
             }

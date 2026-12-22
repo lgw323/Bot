@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$Opus,
     [Parameter(Mandatory)][string]$Dave,
     [string]$PackageSource = "https://api.nuget.org/v3/index.json",
+    [string]$VoiceSource = "$PSScriptRoot/.artifacts/Discord.Net",
     [switch]$Measure
 )
 $ErrorActionPreference = 'Stop'
@@ -36,9 +37,10 @@ $env:MSBUILDDISABLENODEREUSE = '1'
 $env:UseSharedCompilation = 'false'
 $env:BOT_SOAK = $env:BOT_BENCH = '0'
 $env:BOT_ASSEMBLY = $null
+& $env:BOT_PYTHON -IB voice_sdk.py $VoiceSource
 dotnet restore DiscordBot.slnx --locked-mode --source $PackageSource -p:NuGetAudit=true -p:NuGetAuditMode=all -warnaserror -m:1
 dotnet build DiscordBot.slnx -c Release --no-restore -m:1 -warnaserror
-dotnet format DiscordBot.slnx --no-restore --verify-no-changes --severity warn
+dotnet format DiscordBot.slnx --no-restore --verify-no-changes --severity warn --exclude .artifacts/voice-sdk
 dotnet src/DiscordBot.Worker/bin/Release/net10.0/DiscordBot.Worker.dll --self-test
 dotnet test DiscordBot.slnx -c Release --no-build -m:1
 dotnet publish src/DiscordBot.Worker -c Release --no-restore -m:1 -r linux-arm64 --self-contained true -o "$work/arm"

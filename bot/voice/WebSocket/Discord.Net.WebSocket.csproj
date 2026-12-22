@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>3.20.2</Version>
+    <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)/../../.artifacts/voice-sdk=/discord-net,$(MSBuildProjectDirectory)=/voice/WebSocket</PathMap>
+    <InformationalVersion>3.20.2+be2c8de.voice1</InformationalVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <SourceRootPath>../../.artifacts/voice-sdk/src/Discord.Net.WebSocket</SourceRootPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SourceRootPath)/**/*.cs" />
+    <ProjectReference Include="../Dave/Discord.Net.Dave.csproj" />
+    <PackageReference Include="Discord.Net.Rest" Version="3.20.2" />
+  </ItemGroup>
+  <Target Name="RequireVoiceSource" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(SourceRootPath)/Audio/DaveSessionManager.cs')" Text="Prepare pinned sources with bot/voice_sdk.py first." />
+  </Target>
+</Project>

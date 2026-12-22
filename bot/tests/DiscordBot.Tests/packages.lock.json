@@ -37,27 +37,12 @@
           "Newtonsoft.Json": "13.0.4"
         }
       },
-      "Discord.Net.Dave": {
-        "type": "Transitive",
-        "resolved": "3.20.2",
-        "contentHash": "5ifJrHweUq5Gib4lwnBIqE2x9+c0nAlcDGIa7TVzZQGzVaMJbQGqI+97cLTUvK4Z3Hk51f9d8t4wy1CyweVwPw=="
-      },
       "Discord.Net.Rest": {
         "type": "Transitive",
         "resolved": "3.20.2",
         "contentHash": "4tOtq7qfzZd90KL2IGYKZEpSeRy89o2aW5U6ikJlEEHP5o03fXfCk3RbjIo4OmdLe1CyOUHjVXRKCsT1f1/3Ew==",
         "dependencies": {
           "Discord.Net.Core": "3.20.2"
-        }
-      },
-      "Discord.Net.WebSocket": {
-        "type": "Transitive",
-        "resolved": "3.20.2",
-        "contentHash": "d6BdoWq8XVl8o/kREMUNc+ctmtwo0POCFIGI0ZTWRDrFbhZ8g3BRZDKnV1VNiw1UtDCq3DwSEWl2Yin7G6XSCg==",
-        "dependencies": {
-          "Discord.Net.Core": "3.20.2",
-          "Discord.Net.Dave": "3.20.2",
-          "Discord.Net.Rest": "3.20.2"
         }
       },
       "Microsoft.CodeCoverage": {
@@ -485,10 +470,19 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "discordbot.worker": {
+      "discord.net.dave": {
+        "type": "Project"
+      },
+      "discord.net.websocket": {
         "type": "Project",
         "dependencies": {
           "Discord.Net.Dave": "[3.20.2, )",
+          "Discord.Net.Rest": "[3.20.2, )"
+        }
+      },
+      "discordbot.worker": {
+        "type": "Project",
+        "dependencies": {
           "Discord.Net.WebSocket": "[3.20.2, )",
           "Microsoft.Data.Sqlite": "[10.0.16, )",
           "Microsoft.Extensions.Hosting.Systemd": "[10.0.16, )",
