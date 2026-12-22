@@ -1,5 +1,6 @@
 """Fixed-purpose scheduled backup with independent restore of remote bytes."""
 import asyncio
+import errno
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,19 +16,19 @@ sys.path[:0] = [str(BASE / "src"), str(BASE / "site")]
 from discordbot.operations.adapters.audit import Audit
 from discordbot.operations.adapters.backup_destination import PRODUCTION
 from discordbot.operations.adapters.configuration import load_settings
-from discordbot.operations.adapters.deployment import backup_once
-from discordbot.operations.adapters.filesystem import ExclusiveLock, ReleaseStore, atomic_json, digest
+from discordbot.operations.adapters.filesystem import ExclusiveLock, ReleaseStore, digest
 from discordbot.operations.adapters.git_backup import GitBackupStore, GitTransport
 from discordbot.operations.adapters.recovery import Backups
 from discordbot.operations.adapters.retention_policy import RetentionMode
-from discordbot.platform.errors import ConflictError
+from discordbot.platform.errors import ConflictError, DatabaseUnavailableError, DataIntegrityError
 from discordbot.platform.executors import BoundedExecutor
 from discordbot.storage.adapters.execution import SqliteDatabase
 from discordbot.storage.ports.contracts import DatabaseConfig
 
 import rotation
+import retry
 
-AUTHORIZED_POLICY = rotation.POLICY
+AUTHORIZED_POLICY = rotation.CALENDAR
 
 
 async def verify_download(settings, audit, release, identity):
@@ -50,7 +51,9 @@ async def verify_download(settings, audit, release, identity):
                 raise ValueError("identity mismatch")
             with closing(sqlite3.connect(restored.as_uri()+"?mode=ro", uri=True)) as db:
                 if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                    raise ValueError("integrity check failed")
+                    raise DataIntegrityError("integrity check failed")
+                if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise DataIntegrityError("foreign key check failed")
     finally:
         await executor.close(grace_seconds=95)
 
@@ -62,7 +65,9 @@ def main():
         token = Fernet(Fernet.generate_key())
         assert token.decrypt(token.encrypt(b"synthetic")) == b"synthetic"
         return
-    if sys.argv[1:] or os.geteuid() == 0:
+    if sys.argv[1:] == ['--due']:
+        raise SystemExit(0 if retry.Journal().ready(retry.time.time()) else 1)
+    if sys.argv[1:] not in ([], ['--retry'], ['--daily']) or os.geteuid() == 0:
         raise ValueError("unexpected invocation")
     settings = load_settings(Path("/etc/discordbot/config.json"), Path(os.environ["CREDENTIALS_DIRECTORY"]), "operations")
     if not settings.backup_remote or settings.backup_remote.destination != PRODUCTION:
@@ -72,29 +77,30 @@ def main():
         if not release:
             raise ValueError("active release unavailable")
         audit = Audit(settings.audit)
-        marker = settings.state/"preserving-backup-verification.json"
-        print("backup stage=preflight", flush=True)
-        prior = rotation.precheck(settings.backups, rotation.marker(marker))
-        old = {p.name:digest(p) for p in settings.backups.iterdir()
-               if p.is_file() and p.name!="latest.json"}
-        print("backup stage=create_publish", flush=True)
-        identity = asyncio.run(backup_once(settings, audit, release, retention_mode=RetentionMode.PRESERVE))
-        if any(digest(settings.backups/name) != value for name,value in old.items()):
-            raise ValueError("prior file mismatch")
-        print("backup stage=remote_restore", flush=True)
-        asyncio.run(verify_download(settings, audit, release, identity))
-        atomic_json(settings.state/"preserving-backup-verification.json", {
-            "version":1, "observed":datetime.now(timezone.utc).isoformat(), "verified":True,
-            "identity":identity, "local_prior_preserved":True,"remote_restored":True})
+        mode = sys.argv[1][2:] if sys.argv[1:] else ''
+        retry.run(settings, audit, release, verify_download, Backups, failure_code, AUTHORIZED_POLICY,
+                  mode=mode, daily=(mode == 'daily' or os.environ.get('BACKUP_DAILY') == '1'))
 
-        print("backup stage=rotation", flush=True)
-        remote = settings.backup_remote
-        store = GitBackupStore(GitTransport(remote.key_file, remote.known_hosts_file),
-                               remote.workspace, remote.destination, retention_mode=RetentionMode.PRESERVE)
-        rotation.rotate(settings.backups, store, identity, rotation.marker(marker),
-                        prior, AUTHORIZED_POLICY)
 
 def failure_code(error):
+    network = getattr(error, "context", {}).get("network")
+    if network in ("temporary", "timeout"):
+        return "network/" + network
+    if isinstance(error, DatabaseUnavailableError) and "sqlite_code" in error.context:
+        code = error.context["sqlite_code"]
+        return "sqlite/" + {
+            sqlite3.SQLITE_BUSY: "busy", sqlite3.SQLITE_LOCKED: "locked",
+            sqlite3.SQLITE_READONLY: "readonly", sqlite3.SQLITE_CANTOPEN: "cantopen",
+            sqlite3.SQLITE_FULL: "full", sqlite3.SQLITE_IOERR: "io",
+        }.get(code, "other")
+    if isinstance(error, OSError) or (isinstance(error, DatabaseUnavailableError)
+                                     and "os_errno" in error.context):
+        number = error.errno if isinstance(error, OSError) else error.context["os_errno"]
+        return "filesystem/" + {
+            errno.EACCES: "permission", errno.EPERM: "permission", errno.EROFS: "readonly",
+            errno.ENOSPC: "full", errno.EDQUOT: "quota", errno.EIO: "io",
+            errno.ENOENT: "missing", errno.EAGAIN: "again",
+        }.get(number, "other")
     if isinstance(error, rotation.Blocked):
         return "Rotation/" + str(error)
     # Fixed codes only. Unknown failures never echo exception text.

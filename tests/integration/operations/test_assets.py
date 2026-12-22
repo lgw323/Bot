@@ -27,7 +27,12 @@ def test_service_contract_and_failure_isolation(service):
 
 def test_timers_bound_cadence_and_never_enable_themselves():
     backup = (ASSETS / "discordbot-backup.timer").read_text()
-    assert "00/4:00:00 UTC" in backup and "Persistent=true" in backup and "AccuracySec=1s" in backup
+    assert [line for line in backup.splitlines() if line.startswith("OnCalendar=")] == [
+        "OnCalendar=*-*-* 04:00:00 Asia/Seoul"]
+    assert "Persistent=true" in backup and "AccuracySec=1s" in backup
+    assert "Unit=discordbot-backup-daily.service" in backup
+    daily = (ASSETS / "discordbot-backup-daily.service").read_text()
+    assert "backup.py --daily" in daily and "TimeoutStartSec=180" in daily
     update = (ASSETS / "discordbot-update.timer").read_text()
     assert "18:00:00 UTC" in update and "RandomizedDelaySec=30m" in update
     for file in ASSETS.glob("*.service"):

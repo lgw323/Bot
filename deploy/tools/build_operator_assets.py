@@ -34,7 +34,11 @@ def build_adapters(work: Path) -> None:
     delta = checked(BACKUP / 'preserve.patch', PINS['backup']['preserve.patch'])
     work.mkdir()
     for name, expected in PINS['base'].items():
-        if not name.startswith('src/discordbot/operations/') or '..' in name or '\\' in name:
+        if (not name.startswith('src/discordbot/operations/') and
+                name not in {'src/discordbot/storage/adapters/execution.py',
+                             'src/discordbot/storage/adapters/recovery.py',
+                             'src/discordbot/storage/adapters/v2_order.py',
+                             'src/discordbot/storage/adapters/worker_state.py'}) or '..' in name or '\\' in name:
             raise ValueError('Invalid adapter path')
         source = ROOT / name
         if not source.exists() and name.endswith('/retention_policy.py'):
@@ -68,6 +72,9 @@ def artifacts(*, with_watch: bool = False) -> dict[str, bytes]:
     items = {'discordbot-watch/' + name: payload for name, payload in code.items()}
     for name in ('backup.py', 'rotation.py', UNIT):
         dest = 'discordbot-backup.service.d/' if name == UNIT else 'rotation-v1/'
+        items[dest + name] = checked(BACKUP / name, PINS['backup'][name])
+    for name in ('retry.py', 'discordbot-backup-retry.timer', 'discordbot-backup-retry.service'):
+        dest = 'rotation-v1/' if name.endswith('.py') else 'systemd/'
         items[dest + name] = checked(BACKUP / name, PINS['backup'][name])
     guard = checked(TOOLS / '99-watch-admission.conf', PINS['watch_admission'], python_source=True)
     if with_watch:

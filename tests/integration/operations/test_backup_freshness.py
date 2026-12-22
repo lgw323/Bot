@@ -80,13 +80,13 @@ async def test_elapsed_time_publication_and_probe_count(harness, terminal):
             assert h.probe.policy.hard and not h.probe.ready()
             unknown(h.probe)
         calls, stats = h.database.probe.await_count, len(h.stats)
-        h.now[0] += 7 * 3600
+        h.now[0] += 25 * 3600
         if terminal:
             unknown(h.probe)
             h.probe.schedule()
             assert not h.pending
         else:
-            assert h.probe.gauges()['backup_age_seconds'] == 25300
+            assert h.probe.gauges()['backup_age_seconds'] == 90100
             assert h.probe.gauges()['backup_rpo_exceeded'] == 1
         h.metadata[0] = h.now[0]
         # Reading gauges never issues a stat, DB request or task, even after publish.
@@ -94,7 +94,7 @@ async def test_elapsed_time_publication_and_probe_count(harness, terminal):
             if terminal:
                 unknown(h.probe)
             else:
-                assert h.probe.gauges()['backup_age_seconds'] == 25300
+                assert h.probe.gauges()['backup_age_seconds'] == 90100
         assert h.database.probe.await_count == calls and len(h.stats) == stats
         if not terminal:
             await h.sample()
@@ -186,7 +186,7 @@ async def test_shutdown_during_metadata_sampling_cancels_and_drains(harness):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('age,rpo', [(0, 0), (21600, 0), (21600.001, 1), (-100, 0)])
+@pytest.mark.parametrize('age,rpo', [(0, 0), (21600, 0), (89999, 0), (90000, 1), (90000.001, 1), (-100, 0)])
 async def test_existing_rpo_threshold_and_future_mtime_clamp(harness, age, rpo):
     h = harness
     h.metadata[0] = h.now[0] - age
