@@ -88,8 +88,7 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
             HttpRequestException { StatusCode: { } status } => $"http_{(int)status}",
             HttpRequestException => "transport",
             VoiceFault voiceError => voiceError.Code,
-            MediaFailure media when media.Code is "output_limit" or "unavailable_reported" or "empty_media" or
-                "no_pcm" or "cache_item_limit" or "cache_full" or "other_voice_channel" or "voice_connect" or
+            MediaFailure media when MediaFailure.Reason(media.Code) != null || media.Code is "other_voice_channel" or "voice_connect" or
                 "voice_negotiation" or "voice_lost" or "voice_no_rtp" or "trial_only" or "join_saved_channel_first" => media.Code,
             ToolFailure { MentionsForbidden: true } => "tool_text_403_unconfirmed",
             ToolFailure { Tool: "ffmpeg" } => "ffmpeg_exit",

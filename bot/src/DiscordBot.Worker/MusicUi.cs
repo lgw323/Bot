@@ -155,8 +155,8 @@ internal static class MusicUi
     }
     internal static Track[] Shelf(Song[] _songs, long _user, Playing _state)
     {
-        var known = _state.Queue.Prepend(_state.Current).OfType<Track>().GroupBy(_t => _t.Url).ToDictionary(_g => _g.Key, _g => _g.First());
-        return _songs.Select(_s => known.TryGetValue(_s.Url, out var item) ? item with { Title = _s.Title, User = _user } : new Track(_s.Url, _s.Title, 0, _user)).ToArray();
+        var known = _state.Queue.Prepend(_state.Current).OfType<Track>().GroupBy(_t => Track.Single(_t.Url)).ToDictionary(_g => _g.Key, _g => _g.First());
+        return _songs.Select(_s => known.TryGetValue(Track.Single(_s.Url), out var item) ? item with { Url = _s.Url, Title = _s.Title, User = _user } : new Track(_s.Url, _s.Title, 0, _user)).ToArray();
     }
 
     private static string Time(int _seconds) => _seconds >= 3600
@@ -178,20 +178,26 @@ internal static class MusicUi
     internal static string Progress(int _elapsed, int _total)
     {
         int elapsed = Math.Max(0, _elapsed);
-        if (_total <= 0) { return $"`{Time(elapsed)}` 경과 · 길이 미상"; }
+        if (_total <= 0)
+        {
+            int dot = 6 - Math.Abs(elapsed / 8 % 12 - 6);
+            return $"`{Time(elapsed)}  {new string('·', dot)}●{new string('·', 6 - dot)}` 경과 · 길이 미상";
+        }
         elapsed = Math.Min(elapsed, _total);
-        int width = _total >= 3600 ? 10 : 16;
-        int filled = (int)((long)elapsed * width / _total);
-        return $"`{Time(elapsed)}  {new string('━', filled)}●{new string('─', width - filled)}  {Time(_total)}`";
+        int width = _total >= 3600 ? 12 : 18;
+        int steps = (int)((long)elapsed * width * 2 / _total);
+        int filled = steps / 2;
+        string marker = steps % 2 == 0 ? "●" : "╸●";
+        return $"`{Time(elapsed)}  {new string('━', filled)}{marker}{new string('─', width - filled - steps % 2)}  {Time(_total)}`";
     }
 
-    internal static string? Cover(string? _url)
+    internal static string? Cover(string? _url, string? _id = null)
     {
         if (_url is not { Length: > 0 and <= 2048 } || !Uri.TryCreate(_url, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo != "" || uri.Host is not ("i.ytimg.com" or "img.youtube.com") ||
             !Regex.IsMatch(uri.AbsolutePath, @"^/vi(?:_webp)?/[A-Za-z0-9_-]{11}/[A-Za-z0-9_-]+\.(?:jpg|webp|png)$"))
         { return null; }
-        return uri.GetLeftPart(UriPartial.Path);
+        return _id == null || uri.Segments[2] == _id + "/" ? uri.GetLeftPart(UriPartial.Path) : null;
     }
 
     internal static MusicView Panel(Playing _s, IReadOnlyList<(Song Song, long Count)> _top, bool _trial = true, bool _connecting = false)
@@ -215,7 +221,7 @@ internal static class MusicUi
         if (t != null)
         {
             title = Label(t.Title, 90);
-            string artist = string.IsNullOrWhiteSpace(t.Artist) ? "아티스트 미상" : Label(t.Artist, 56);
+            string artist = t.MissingArtist ? "아티스트 미상" : Label(t.Artist, 56);
             if (!_trial && Track.Link(t.Url) != null && Regex.IsMatch(t.Id, "^[a-zA-Z0-9_-]{11}$")) { artist += $"  ·  [원곡](<https://youtu.be/{t.Id}>)"; }
             string requester = _trial ? "시험 멤버" : $"<@{t.User}>";
             body = $"{artist}\n{Progress(_s.Elapsed, t.Duration)}\n-# {mode}  ·  {vol}  ·  신청 {requester}";
@@ -230,12 +236,13 @@ internal static class MusicUi
             bool failed = status == "재생 실패";
             title = failed ? "곡을 재생하지 못했어요" : "음악 주크박스";
             if (!failed) { status = _s.Voice.HasValue ? "재생 대기 · 음성 연결됨" : "재생 대기"; }
-            body = (failed ? "세 번 시도했어요. 다른 곡을 골라 주세요." : "검색하거나 보관함에서 곡을 골라 주세요.") + $"\n-# {mode}  ·  {vol}";
+            body = (failed ? "다른 곡을 선택해 주세요." : "검색하거나 보관함에서 곡을 골라 주세요.") + $"\n-# {mode}  ·  {vol}";
             rows.Add(next == null ? [search, shelf, new("queue", "대기열", Icon: "queue")] : [search, shelf]);
             rows.Add(_s.Voice.HasValue ? [loop, auto, volume, more] : [loop, auto, volume]);
         }
+        if (_s.Failure is { } reason) { body += "\n-# " + (t != null ? "직전 " : "") + reason; }
         if (_s.Auto) { status += " · 자동 추천 켜짐"; }
-        return new(title, body, rows.ToArray(), "서버 인기곡에서 추가", picks, Cover: Cover(t?.Thumbnail), Status: status, UpNext: next);
+        return new(title, body, rows.ToArray(), "서버 인기곡에서 추가", picks, Cover: t == null ? null : Cover(t.Thumbnail, t.Id) ?? MusicArt.C_Url, Status: status, UpNext: next);
     }
 
     internal static MusicView More(Playing _s) => new("더보기", _s.Queue.Length == 0 ? "대기 중인 곡이 없습니다." : $"대기 중인 곡 {_s.Queue.Length}곡",
@@ -256,18 +263,35 @@ internal static class MusicUi
                 placeholder: "곡 제목을 입력하세요", maxLength: 2048).Build();
 }
 
-// RefreshAsync serializes access. Keep only the last verdict, never the image.
+// RefreshAsync serializes access. Cache bounded, expiring verdicts, never remote image bytes.
 internal sealed class MusicCover
 {
     private static readonly HttpClient S_Web = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-    private string? M_Url;
-    private bool M_Visible;
+    private readonly Dictionary<string, (bool Visible, DateTimeOffset Until)> M_Checks = [];
+    internal async Task<string?> ResolveAsync(Track? _song, CancellationToken _ct, HttpClient? _client = null)
+    {
+        if (_song == null) { return null; }
+        var id = _song.Id;
+        if (id.Length != 11) { return MusicArt.C_Url; }
+        var image = MusicUi.Cover(_song.Thumbnail, id);
+        string root = $"https://i.ytimg.com/vi/{id}/";
+        // Prefer the provider's original/high-resolution selection over generic stills.
+        string?[] candidates = [image != null && !image.EndsWith("/hqdefault.jpg", StringComparison.Ordinal) ? image : null,
+            root + "maxresdefault.jpg", root + "hqdefault.jpg"];
+        foreach (var url in candidates.Distinct())
+        {
+            if (await CheckAsync(url, _ct, _client) is { } verified) { return verified; }
+        }
+        return MusicArt.C_Url;
+    }
+
     internal async Task<string?> CheckAsync(string? _url, CancellationToken _ct, HttpClient? _client = null)
     {
         string? url = MusicUi.Cover(_url);
-        if (url == null || url == M_Url) { return url != null && M_Visible ? url : null; }
+        if (url == null) { return null; }
+        if (M_Checks.TryGetValue(url, out var hit) && hit.Until > DateTimeOffset.UtcNow) { return hit.Visible ? url : null; }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_ct);
-        timeout.CancelAfter(1200);
+        timeout.CancelAfter(1800);
         bool ok;
         try
         {
@@ -278,8 +302,8 @@ internal sealed class MusicCover
         catch (OperationCanceledException) when (!_ct.IsCancellationRequested) { ok = false; }
         catch (HttpRequestException) { ok = false; }
         _ct.ThrowIfCancellationRequested();
-        M_Url = url;
-        M_Visible = ok;
+        if (M_Checks.Count >= 96) { M_Checks.Remove(M_Checks.MinBy(_x => _x.Value.Until).Key); }
+        M_Checks[url] = (ok, DateTimeOffset.UtcNow.AddSeconds(ok ? 21600 : 60));
         return ok ? url : null;
     }
 }

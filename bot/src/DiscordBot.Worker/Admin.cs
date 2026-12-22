@@ -188,7 +188,18 @@ internal static class Admin
 
     internal static string Caption(Incident _item) =>
         _item.Code == "birthday_mention_denied" ? "생일 전체 멘션 생략 · 채널 권한 부족" :
-        (TrialRun.IsSimulated(_item) ? "[모의 장애] " : "") + Feature(_item.Event);
+        (TrialRun.IsSimulated(_item) ? "[모의 장애] " : "") + Feature(_item);
+
+    private static string Feature(Incident _item)
+    {
+        if (_item.Event != Operation.Audio || _item.Audio != null) { return Feature(_item.Event); }
+        string code = _item.Code.Split(["_resumed", "_ended", "_stable"], StringSplitOptions.None)[0];
+        if (code is "ffmpeg_exit" or "no_pcm") { return "음원 디코딩"; }
+        if (code.StartsWith("cache_", StringComparison.Ordinal)) { return "음원 캐시"; }
+        if (code == "deadline_exceeded") { return "음악 처리"; }
+        if (MediaFailure.Reason(code) != null) { return _item.CycleId == null ? "음원 조회" : "음원 확보"; }
+        return code.StartsWith("voice_", StringComparison.Ordinal) ? "음성 송출" : "음악 처리";
+    }
 
     internal static string Feature(Operation _operation) => _operation switch
     {
@@ -222,6 +233,7 @@ internal static class Admin
         "voice_removed" => "채널 변경 또는 음성 상태 해제 · 이동 주체 미확인 · 자동 재입장 중지",
         "voice_permission" => "송출 권한 또는 서버 사용 조건 미충족 · 자동 재입장 중지",
         "internal" or "transport" => "예외 확인 · 근본 원인 미확인",
+        var code when MediaFailure.Reason(code) is { } reason => reason,
         _ => $"관측된 오류 코드 {_item.Code} · 근본 원인 별도 확인"
     };
 
@@ -276,7 +288,7 @@ internal static class Admin
                 $"자동 재접속 {policy} · 주기 내 Worker 시도 {a.Attempts} / 연결 성공 {a.Successes}\n" +
                 $"현재 시도 첫 로컬 RTP {(a.Sent ? "관측" : "미확인")} · 지속 송출 {(_item.Code.EndsWith("_stable", StringComparison.Ordinal) ? "관측" : "미확인")}\n" + chain;
         }
-        string text = notice + $"**{Feature(_item.Event)} · {_item.Event} · {_item.Code}**\n{Diagnosis(_item)}\n발생 {chain}\n처리 {Where(_item.Handler)}\n" +
+        string text = notice + $"**{Feature(_item)} · {_item.Event} · {_item.Code}**\n{Diagnosis(_item)}\n발생 {chain}\n처리 {Where(_item.Handler)}\n" +
             $"Correlation ID {_item.CorrelationId:N}\nWork ID {_item.WorkId?.ToString("N") ?? "미확인"}\n재생 주기 {_item.CycleId?.ToString("N") ?? "해당 없음"}\n" +
             $"{Attempt(_item)} · {AudioStage(_item)}{Schedule(_item)} · {_item.KoreanTime:yyyy-MM-dd HH:mm:ss} KST";
         return text.Length <= 2000 ? text : text[..1980] + "\n이하 생략";

@@ -8,6 +8,38 @@ namespace DiscordBot.Worker;
 internal sealed class MediaFailure(string _code, Exception? _inner = null) : Exception(_code, _inner)
 {
     internal string Code { get; } = _code;
+    internal bool Final => Code is "private_reported" or "removed_reported";
+    internal static string? Reason(string _code) => _code switch
+    {
+        "private_reported" => "비공개 영상으로 표시됩니다.",
+        "removed_reported" => "삭제된 영상으로 표시됩니다.",
+        "login_reported" => "로그인이 필요한 영상입니다.",
+        "restricted_reported" => "지역 또는 이용 권한이 제한된 영상입니다.",
+        "unavailable_reported" => "YouTube에서 이용할 수 없는 영상입니다. 세부 사유는 확인되지 않았습니다.",
+        "provider_temporary" => "YouTube 응답이 일시적으로 불안정합니다.",
+        "extractor_exit" => "YouTube에서 음원 정보를 가져오지 못했습니다.",
+        "ffmpeg_exit" or "no_pcm" => "음원을 재생할 수 있는 형식으로 변환하지 못했습니다.",
+        "deadline_exceeded" => "곡 준비 또는 재생 시간이 초과됐습니다.",
+        "tool_text_403_unconfirmed" => "음원에 접근하지 못했습니다.",
+        "cache_full" or "cache_busy" => "음원 캐시를 사용할 수 없습니다.",
+        "output_limit" or "cache_item_limit" => "음원 크기가 허용 범위를 넘었습니다.",
+        "empty_media" => "가져온 음원이 비어 있습니다.",
+        _ => null
+    };
+
+    internal static string? ProviderCode(string _diagnostic)
+    {
+        // Only explicit provider errors can end retries early. Never retain raw stderr.
+        var error = _diagnostic.Split('\n').LastOrDefault(_line => _line.StartsWith("ERROR:", StringComparison.Ordinal));
+        if (error == null) { return null; }
+        bool Has(string _phrase) => error.Contains(_phrase, StringComparison.OrdinalIgnoreCase);
+        if (Has(": Private video.") || error.TrimEnd().EndsWith(": Private video", StringComparison.OrdinalIgnoreCase) || Has("This video is private")) { return "private_reported"; }
+        if (Has("video has been removed") || Has("video has been deleted") || Has("removed by the uploader")) { return "removed_reported"; }
+        if (Has("not available in your country") || Has("members-only") || Has("members only") || Has("premium only")) { return "restricted_reported"; }
+        if (Has("sign in to confirm") || Has("login required") || Has("sign in to watch")) { return "login_reported"; }
+        if (Has("temporarily unavailable") || Has("HTTP Error 503") || Has("HTTP Error 502") || Has("HTTP Error 429")) { return "provider_temporary"; }
+        return Has("Video unavailable") ? "unavailable_reported" : null;
+    }
 }
 
 internal sealed class MediaTools(string _python)
@@ -97,8 +129,8 @@ internal sealed class MediaTools(string _python)
                 if (child.ExitCode != 0)
                 {
                     string text = await diagnostic;
-                    if (text.Contains("403", StringComparison.Ordinal)) { throw new ToolFailure(true); }
-                    if (text.Contains("Video unavailable", StringComparison.OrdinalIgnoreCase) || text.Contains("Private video", StringComparison.OrdinalIgnoreCase)) { throw new MediaFailure("unavailable_reported"); }
+                    if (_args.Contains("yt_dlp") && MediaFailure.ProviderCode(text) is { } code) { throw new MediaFailure(code); }
+                    if (_args.Contains("yt_dlp") && text.Contains("403", StringComparison.Ordinal)) { throw new ToolFailure(true); }
                     throw new ToolFailure(_source: Path.GetFileNameWithoutExtension(_exe) == "ffmpeg" ? "ffmpeg" :
                         _args.Contains("yt_dlp") ? "extractor" : null);
                 }
@@ -135,7 +167,8 @@ internal sealed class MediaTools(string _python)
     private async Task<Track[]> FindAsync(string _query, long _user, int _max, CancellationToken _ct)
     {
         if (_max is < 1 or > 50 || _query.Length is 0 or > 2048 || !(_query.StartsWith("ytsearch3:", StringComparison.Ordinal) || _query.StartsWith("ytsearch10:", StringComparison.Ordinal) || Track.Link(_query) != null)) { throw new ArgumentException(); }
-        var data = await RunAsync(_python, [.. Provider, .. (_max > 3 ? new[] { "--ignore-errors" } : Array.Empty<string>()), "--skip-download", "--print", "%(.{webpage_url,url,title,duration,uploader,thumbnail,availability,thumbnails.-1.url})j", "--flat-playlist", "--no-warnings", "--playlist-end", _max.ToString(), "--", _query], 30, 1048576, _ct);
+        var data = await RunAsync(_python, [.. Provider, .. (_max > 3 ? new[] { "--ignore-errors" } : Array.Empty<string>()), _max == 1 ? "--no-playlist" : "--flat-playlist",
+            "--skip-download", "--print", "%(.{webpage_url,url,title,duration,artist,uploader,channel,thumbnail,availability,thumbnails.-1.url})j", "--no-warnings", "--playlist-end", _max.ToString(), "--", _query], 30, 1048576, _ct);
         return Parse(Encoding.UTF8.GetString(data), _user, _max);
     }
 
@@ -151,10 +184,11 @@ internal sealed class MediaTools(string _python)
             var url = Field("webpage_url");
             if (url == "") { url = Field("url"); }
             double duration = item.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetDouble() : 0;
-            // Flat playlist entries can have only the ordered thumbnails list.
-            string thumbnail = Field("thumbnail");
-            if (thumbnail.Length == 0 && Field("thumbnails.-1.url") is { Length: <= 2048 } best) { thumbnail = best; }
-            var song = new Track(url, Field("title"), (int)duration, _user, Field("uploader"), thumbnail);
+            string id = Track.VideoId(url);
+            string thumbnail = MusicUi.Cover(Field("thumbnail"), id) ?? MusicUi.Cover(Field("thumbnails.-1.url"), id) ?? "";
+            string artist = new[] { Field("artist"), Field("uploader"), Field("channel") }
+                .FirstOrDefault(_name => !string.IsNullOrWhiteSpace(_name) && _name.Length <= 512) ?? "";
+            var song = new Track(url, Field("title"), duration is > 0 and <= 86400 ? (int)Math.Round(duration) : 0, _user, artist, thumbnail);
             if (song.Valid) { result.Add(song); }
         }
         return result.ToArray();
@@ -163,7 +197,7 @@ internal sealed class MediaTools(string _python)
     internal Task<byte[]> DownloadAsync(Track _song, CancellationToken _ct)
     {
         if (!_song.Valid) { throw new ArgumentException(); }
-        return RunAsync(_python, [.. Provider, "--no-playlist", "--no-part", "--no-progress", "--no-warnings", "--quiet", "--max-filesize", "33554432", "--fragment-retries", "1", "-f", "bestaudio[ext=m4a]/bestaudio", "-o", "-", "--", _song.Url], 60, 33554432, _ct);
+        return RunAsync(_python, [.. Provider, "--no-playlist", "--no-part", "--no-progress", "--no-warnings", "--quiet", "--max-filesize", "33554432", "--fragment-retries", "1", "-f", "bestaudio[ext=m4a]/bestaudio", "-o", "-", "--", Track.Single(_song.Url)], 60, 33554432, _ct);
     }
 
     internal Task<byte[]> SpeakAsync(string _text, CancellationToken _ct)

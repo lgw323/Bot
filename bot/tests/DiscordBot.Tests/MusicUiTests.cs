@@ -49,6 +49,9 @@ public sealed class MusicUiTests
         Assert.Equal(13, list[0].User);
         Assert.Equal("윤해 · 3:58", MusicUi.Byline(list[0]));
         Assert.Empty(MusicUi.Byline(list[1]));
+        Assert.Equal(0, list[1].Duration);
+        Assert.Null(list[1].Thumbnail);
+        Assert.Equal(C_Cover, MusicUi.Shelf([new("https://music.youtube.com/watch?v=aaaaaaaaaaa&list=abc", "저장")], 13, S_Play)[0].Thumbnail);
         var page = new MusicPage("shelf", Enumerable.Repeat(list[0], 51).ToArray(), 7);
         Assert.True(page.Change("page") && page.Change("next") && page.Change("page"));
         Assert.True(page.Change("next"));
@@ -58,7 +61,7 @@ public sealed class MusicUiTests
         Assert.True(page.Change("none"));
         Assert.Single(page.Render().Choices!);
         Assert.Contains("길이 미상", MusicUi.Progress(-20, 0));
-        Assert.Contains("1:00:00  ━━━━━━━━━━●", MusicUi.Progress(int.MaxValue, 3600));
+        Assert.Contains("1:00:00  ━━━━━━━━━━━━●", MusicUi.Progress(int.MaxValue, 3600));
         Assert.Contains("0:00  ●", MusicUi.Progress(-1, 5));
         Assert.DoesNotContain("@", MusicUi.Label("<@123>", 10));
         foreach (string op in new[] { "leave", "delete", "clear" })
@@ -96,6 +99,39 @@ public sealed class MusicUiTests
         var next = MusicUi.Panel(S_Play with { Queue = tracks }, []);
         Assert.Contains("3곡", next.UpNext);
         Assert.DoesNotContain("`3`", next.UpNext);
+    }
+
+    [Theory]
+    [InlineData(45, 12)]
+    [InlineData(238, 7)]
+    [InlineData(4932, 7)]
+    [InlineData(0, 7)]
+    public void ProgressCadence(int _duration, int _expected)
+    {
+        var play = S_Play with { Current = S_Tracks[0] with { Duration = _duration } };
+        int last = 0, edits = 0;
+        for (int second = 1; second <= 60; second++)
+        {
+            if (!MusicDesk.ProgressDue(play with { Elapsed = second }, last, TimeSpan.FromSeconds(second - last))) { continue; }
+            edits++;
+            last = second;
+        }
+        Assert.Equal(_expected, edits);
+        Assert.False(MusicDesk.ProgressDue(play with { Paused = true }, 0, TimeSpan.FromMinutes(1)));
+        Assert.False(MusicDesk.ProgressDue(play, play.Elapsed, TimeSpan.FromMinutes(1)));
+    }
+
+    [Fact]
+    public async Task ArtNeverCrossesVideosAsync()
+    {
+        var probe = new Probe();
+        using var client = new HttpClient(probe);
+        var cover = new MusicCover();
+        Assert.Equal(C_Cover, await cover.ResolveAsync(S_Tracks[0] with { Thumbnail = null }, default, client));
+        Assert.Equal(MusicArt.C_Url, await cover.ResolveAsync(S_Tracks[1] with { Thumbnail = C_Cover }, default, client));
+        Assert.Null(await cover.ResolveAsync(null, default, client));
+        Assert.Equal(3, probe.Calls);
+        Assert.InRange(MusicArt.S_Image.Length, 1000, 500000);
     }
 
     private sealed class Probe : HttpMessageHandler
@@ -169,12 +205,15 @@ public sealed class MusicUiTests
             return _i < 6 ? t : t with { Title = $"{t.Title} · {_i + 1}" };
         }).ToArray();
         Main("play", S_Play);
+        var sample = new Track("https://youtu.be/YE7VzlLtp-4", "Big Buck Bunny", 597, 42, "Blender", "https://i.ytimg.com/vi/YE7VzlLtp-4/maxresdefault.jpg");
+        Main("blender", S_Play with { Current = sample });
         Main("idle", MusicTests.S_Empty with { Volume = .6 });
         Main("connect", S_Play with { Status = "준비 중", Elapsed = 0 });
         Main("prepare", S_Play with { Status = "준비 중", Elapsed = 0 });
         Main("pause", S_Play with { Status = "일시정지", Paused = true });
         Main("retry", S_Play with { Status = "3초 후 재시도" });
-        Main("fail", MusicTests.S_Empty with { Status = "재생 실패", Volume = .6, Voice = 11 });
+        Main("fail", MusicTests.S_Empty with { Status = "재생 실패", Volume = .6, Voice = 11, Failure = "재생 실패 · 비공개 영상으로 표시됩니다." });
+        Main("afterFailure", S_Play with { Failure = "재생 실패 · 비공개 영상으로 표시됩니다." });
         Main("empty", S_Play with { Queue = [] });
         Main("many", S_Play with { Queue = Many(1, 31) });
         Main("mute", S_Play with { Volume = 0 });
@@ -183,7 +222,7 @@ public sealed class MusicUiTests
         Main("auto", S_Play with { Auto = true });
         Main("long", S_Play with { Current = S_Tracks[0] with { Title = "우리가 처음 만났던 그 여름, 바다 끝에서 너를 기다리며 (Live at the Seaside · Extended Session with the Midnight Ensemble)", Artist = "윤해 & 오래된 필름 속의 우리들 feat. The Midnight Chamber Orchestra and Friends" } });
         Main("hour", S_Play with { Current = S_Tracks[0] with { Duration = 4932 }, Elapsed = 2523 });
-        Main("missing", S_Play with { Current = S_Tracks[0] with { Thumbnail = null } });
+        Main("missing", S_Play with { Current = S_Tracks[0] with { Thumbnail = null, Artist = "", Duration = 0 } });
         Main("unknown", S_Play with { Current = S_Tracks[0] with { Duration = 0 } });
         Add("more", MusicUi.More(S_Play));
         Add("moreEmpty", MusicUi.More(S_Play with { Queue = [] }));
@@ -227,6 +266,7 @@ public sealed class MusicUiTests
             Assert.Equal(128, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20)));
             icons[key] = "data:image/png;base64," + Convert.ToBase64String(bytes);
         }
+        icons[MusicArt.C_Url] = "data:image/png;base64," + Convert.ToBase64String(MusicArt.S_Image);
         var html = File.ReadAllText(path);
         const string C_Start = "const finalData=";
         int begin = html.IndexOf(C_Start, StringComparison.Ordinal);

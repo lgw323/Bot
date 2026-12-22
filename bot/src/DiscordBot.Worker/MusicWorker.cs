@@ -95,6 +95,7 @@ internal sealed class MusicWorker(DiscordSocketClient _client, Gateway _gateway,
         await using var player = new MusicPlayer(initial, library, _log, source.FindAsync, output.PlayAsync,
             output.SendAsync, _started: () => output.Started, _deferStart: true, _recovery: _recovery);
         player.Run = run;
+        source.Details += player.Details;
         var access = _site.Combined ? MusicAccess.Trial(_site.Master, _site.Tester) : MusicAccess.Community(_site.Master);
         var desk = new MusicDesk(_client, guild, _site, player, output, new MusicShelf(_database), library, _log, access, Safe, ct, _root);
         var speech = Channel.CreateBounded<(string? Session, long? Voice, string Text)>(4);

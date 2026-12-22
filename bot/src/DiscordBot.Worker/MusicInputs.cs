@@ -37,7 +37,21 @@ internal sealed partial class MusicDesk
             Track.Link(msg.Content, msg.Attachments.Count != 0, msg.IsPinned) is not string link || !M_Seen.Claim(msg.Id, msg.Timestamp)) { return Task.CompletedTask; }
         return DispatchAsync(async () =>
         {
-            bool added = await _player.RequestAsync(msg.Id, user, () => UserVoice(sender), _c => _player.SearchAsync(link, user, _c), _ct);
+            bool added;
+            try
+            {
+                added = await _player.RequestAsync(msg.Id, user, () => UserVoice(sender), async _c =>
+                {
+                    var tracks = await _player.SearchAsync(link, user, _c);
+                    if (tracks.Length == 0) { _player.LookupFailed("재생할 곡을 찾지 못했습니다."); }
+                    return tracks;
+                }, _ct);
+            }
+            catch (Exception error) when (!_ct.IsCancellationRequested && error is MediaFailure or ToolFailure or TimeoutException or OperationCanceledException)
+            {
+                _player.LookupFailed(LookupReason(error));
+                return;
+            }
             if (!added) { return; }
             if (_site.Run != null) { _site.Run.Mark("link"); return; }
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_ct);
@@ -52,6 +66,12 @@ internal sealed partial class MusicDesk
             Check(Music);
             await current.DeleteAsync(Options(_ct));
         });
+    }
+
+    private string LookupReason(Exception _error)
+    {
+        var issue = _log.Report(_error, Operation.Audio, Guid.NewGuid());
+        return MediaFailure.Reason(issue.Code) ?? "곡 정보를 가져오지 못했습니다.";
     }
 
     private Task ReceiveAsync(SocketInteraction _event)
@@ -98,14 +118,26 @@ internal sealed partial class MusicDesk
         async Task AddAsync(Func<CancellationToken, Task<Track[]>> _resolve)
         {
             if (!_e.HasResponded) { await _e.DeferAsync(true, options); }
-            bool ok = await _player.RequestAsync(_e.Id, user, Voice, _resolve, _ct);
-            await ReplyAsync(ok ? "대기열에 추가했습니다." : "신청할 수 없습니다. 음성 채널과 대기열을 확인하세요.");
+            bool ok;
+            try { ok = await _player.RequestAsync(_e.Id, user, Voice, _resolve, _ct); }
+            catch (Exception error) when (!_ct.IsCancellationRequested && error is MediaFailure or ToolFailure or TimeoutException or OperationCanceledException)
+            {
+                await ReplyAsync("신청 실패 · " + LookupReason(error));
+                return;
+            }
+            await ReplyAsync(ok ? "대기열에 추가했습니다. 재생이 시작되면 패널에 표시됩니다." : "신청할 수 없습니다. 곡 정보와 음성 채널, 대기열을 확인하세요.");
         }
         async Task SearchAsync(string _query)
         {
             await _e.DeferAsync(true, options);
             if (Track.Link(_query) != null) { await AddAsync(_t => _player.SearchAsync(_query, user, _t)); return; }
-            var songs = await _player.SearchAsync(_query, user, _ct);
+            Track[] songs;
+            try { songs = await _player.SearchAsync(_query, user, _ct); }
+            catch (Exception error) when (!_ct.IsCancellationRequested && error is MediaFailure or ToolFailure or TimeoutException or OperationCanceledException)
+            {
+                await ReplyAsync("검색 실패 · " + LookupReason(error));
+                return;
+            }
             if (songs.Length > 0) { _site.Run?.Mark(_site.Run.Options.Media ? "external.search" : "tone.search"); }
             if (songs.Length == 0) { await ReplyAsync("노래 정보를 찾을 수 없습니다."); return; }
             var page = new MusicPage("search", songs, 0);

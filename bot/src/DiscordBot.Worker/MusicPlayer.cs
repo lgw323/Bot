@@ -52,6 +52,19 @@ internal sealed class MusicPlayer : IAsyncDisposable
         M_Loop = Task.Run(LoopAsync);
         if (!_deferStart) { Start(); }
     }
+    internal void Details(Playing _start, Track _song)
+    {
+        lock (M_Gate)
+        {
+            if (M_State.Session == _start.Session && M_State.Attempt == _start.Attempt &&
+                M_State.Current is { } active && active.Url == _song.Url && active.User == _song.User &&
+                _song.Valid && active != _song)
+            {
+                Set(M_State with { Current = _song });
+            }
+        }
+    }
+
     internal void Start() { lock (M_Gate) { Wake(); } }
     internal void Waiting()
     {
@@ -70,10 +83,13 @@ internal sealed class MusicPlayer : IAsyncDisposable
         string query = _text.Trim();
         if (query.Length is 0 or > 2048 || query.Contains("://") && Track.Link(query) == null) { throw new ArgumentException(); }
         var url = Track.Link(query);
-        int limit = url?.Contains("list=", StringComparison.Ordinal) == true ? 50 : 3;
+        int limit = url == null ? 3 : Track.Playlist(url) ? 50 : 1;
+        if (limit == 1) { url = Track.Single(url!); }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(M_Stop.Token, _ct);
         deadline.CancelAfter(30000);
-        return (await M_Find(url ?? "ytsearch3:" + query, _user, limit, deadline.Token)).Take(limit).Where(_t => _t.Valid).ToArray();
+        var songs = await M_Find(url ?? "ytsearch3:" + query, _user, limit, deadline.Token);
+        var id = limit == 1 ? Track.VideoId(url!) : "";
+        return songs.Take(limit).Where(_t => _t.Valid && (id == "" || _t.Id == id)).ToArray();
     }
     internal async Task<bool> RequestAsync(ulong _id, long _user, Func<long?> _voice, Func<CancellationToken, Task<Track[]>> _resolve, CancellationToken _ct)
     {
@@ -109,6 +125,11 @@ internal sealed class MusicPlayer : IAsyncDisposable
         finally { lock (M_Gate) { M_Lookups--; Wake(); } }
     }
 
+    internal void LookupFailed(string _reason)
+    {
+        lock (M_Gate) { Set(M_State with { Failure = "신청 실패 · " + _reason }); }
+    }
+
     internal bool Announce(string? _session, byte[] _speech)
     {
         lock (M_Gate) { return _session != null && _session == M_State.Session && M_Mix.Offer(_speech); }
@@ -123,8 +144,9 @@ internal sealed class MusicPlayer : IAsyncDisposable
             switch (_action)
             {
                 case "pause" when s.Current != null && (s.Status is "재생 중" or "일시정지" || M_Halted):
+                    var resume = M_Halted ? "준비 중" : "재생 중";
                     M_Halted = false;
-                    Set(s with { Paused = !s.Paused, Status = s.Paused ? "재생 중" : "일시정지" }); break;
+                    Set(s with { Paused = !s.Paused, Status = s.Paused ? resume : "일시정지" }); break;
                 case "skip" when s.Current != null:
                     M_Halted = false;
                     M_UserCancelled = !_automatic;
@@ -142,7 +164,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                     M_UserCancelled = !_automatic;
                     M_Halted = false;
                     M_Epoch++; M_Seed = null; M_Suggested = false; M_Frames = 0; M_Mix = new();
-                    Set(s with { Voice = null, Current = null, Queue = [], Session = null, Attempt = 0, Elapsed = 0, Paused = false, Status = "대기" });
+                    Set(s with { Voice = null, Failure = null, Current = null, Queue = [], Session = null, Attempt = 0, Elapsed = 0, Paused = false, Status = "대기" });
                     M_Work?.Cancel(); break;
                 default: return false;
             }
@@ -150,7 +172,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
         }
     }
 
-    private void Advance(bool _skip, bool _failure)
+    private void Advance(bool _skip, bool _failure, string? _reason = null)
     {
         var s = M_State;
         Track song = s.Current!;
@@ -163,7 +185,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
             if (s.Auto && waiting.Length == 0) { M_Seed = _skip ? M_Preferred.LastOrDefault(_x => _x.User == song.User) ?? song : song; }
         }
         M_Frames = 0; M_Mix = new(); M_Suggested = false;
-        Set(s with { Current = null, Queue = waiting, Session = null, Attempt = 0, Elapsed = 0, Paused = false, Status = _failure ? "재생 실패" : "대기" });
+        Set(s with { Current = null, Failure = _reason, Queue = waiting, Session = null, Attempt = 0, Elapsed = 0, Paused = false, Status = _failure ? "재생 실패" : "대기" });
         Wake();
     }
 
@@ -264,6 +286,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                 }
                 if (incident != null) { incident = M_Log.Transition(incident with { WorkId = work, Audio = Trace(false) }, Recovery.Retrying, attempt); }
                 int sent = 0;
+                int buffered = 0;
                 long resumedAt = 0;
                 bool active = true;
                 async Task FrameAsync(byte[] _data, CancellationToken _cancel)
@@ -287,11 +310,12 @@ internal sealed class MusicPlayer : IAsyncDisposable
                         else { await Task.Delay(20, _cancel); }
                     }
                     await M_Write(_data, _cancel);
-                    if (sent == 0 && !M_Started()) { return; }
+                    if (sent == 0 && !M_Started()) { buffered++; return; }
                     lock (M_Gate)
                     {
                         if (!active || M_State.Session != start.Session) { return; }
-                        M_Frames++;
+                        M_Frames += buffered + 1;
+                        buffered = 0;
                         if (M_Frames % 50 == 0) { M_State = M_State with { Elapsed = M_Frames / 50 }; }
                         if (sent++ == 0 && !M_State.Paused) { Run?.Mark(Run.Options.Media ? "external.rtp" : "tone.rtp"); Set(M_State with { Status = "재생 중" }); }
                     }
@@ -299,7 +323,7 @@ internal sealed class MusicPlayer : IAsyncDisposable
                     {
                         await M_Library.RecordStartAsync(start.Guild, start.Session!, new(start.Current!.Url, start.Current.Title), CancellationToken.None);
                         counted = true;
-                        lock (M_Gate) { M_Recent.Add(start.Current); if (M_Recent.Count > 50) { M_Recent.RemoveAt(0); } }
+                        lock (M_Gate) { M_Recent.Add(M_State.Session == start.Session ? M_State.Current! : start.Current); if (M_Recent.Count > 50) { M_Recent.RemoveAt(0); } }
                     }
                     if (incident != null && sent == 1)
                     {
@@ -334,7 +358,9 @@ internal sealed class MusicPlayer : IAsyncDisposable
                     AudioTrace? trace = error is VoiceFault voice ? new(first?.First ?? voice.Code, first?.FirstClose ?? voice.Close,
                         first?.FirstWork ?? work, voice.Code, voice.Close, work, (M_Recovery?.Attempts ?? 0) - before,
                         (M_Recovery?.Successes ?? 0) - connected, halt, sent > 0) : null;
-                    incident = M_Log.Report(error, Operation.Audio, correlation, halt || attempt == 3 ? Recovery.Failed : Recovery.First, attempt, 3, work, cycle, trace);
+                    bool final = error is MediaFailure { Final: true };
+                    incident = M_Log.Report(error, Operation.Audio, correlation, halt || final || attempt == 3 ? Recovery.Failed : Recovery.First,
+                        attempt, final ? attempt : 3, work, cycle, trace);
                     if (halt)
                     {
                         lock (M_Gate)
@@ -348,13 +374,14 @@ internal sealed class MusicPlayer : IAsyncDisposable
                         }
                         return;
                     }
-                    if (attempt == 3)
+                    string reason = MediaFailure.Reason(incident.Code) ?? "곡을 재생하지 못했습니다.";
+                    if (final || attempt == 3)
                     {
-                        lock (M_Gate) { if (M_State.Session == start.Session) { Advance(false, true); } }
+                        lock (M_Gate) { if (M_State.Session == start.Session) { Advance(false, true, "재생 실패 · " + reason); } }
                         return;
                     }
                     int seconds = attempt == 1 ? 3 : 8;
-                    lock (M_Gate) { _ct.ThrowIfCancellationRequested(); Set(M_State with { Status = $"{seconds}초 후 재시도" }); }
+                    lock (M_Gate) { _ct.ThrowIfCancellationRequested(); Set(M_State with { Status = $"{seconds}초 후 재시도 · {reason}" }); }
                     M_Log.Transition(incident, Recovery.Scheduled, attempt, TimeSpan.FromSeconds(seconds));
                     await M_Delay(TimeSpan.FromSeconds(seconds), _ct);
                 }
