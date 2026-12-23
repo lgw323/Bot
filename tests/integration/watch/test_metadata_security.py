@@ -71,9 +71,13 @@ async def test_oembed_safe_failure_no_retry(provider):
 
 @pytest.mark.asyncio
 async def test_oembed_failure_preserves_fallback_playlist_title(service, invite):
+    original = service.metadata
     service.metadata = OEmbed(Provider(status=500))
     assert await service.add(invite.capability, "https://youtu.be/aaaaaaaaaaa", "A") == "알 수 없는 유튜브 비디오"
-    assert (await service.resolve(invite.capability).call("playlist"))[0].video_title == "알 수 없는 유튜브 비디오"
+    service.metadata = original
+    await service.add(invite.capability, "https://youtu.be/bbbbbbbbbbb", "B")
+    rows = await service.resolve(invite.capability).call("playlist")
+    assert [row.video_title for row in rows] == ["알 수 없는 유튜브 비디오", "Synthetic video"]
 
 
 @pytest.mark.parametrize("url", ["https://127.0.0.1:9001", "http://localhost:9001", "http://example.test:9001", "http://127.0.0.1:9001/private", "http://u:p@127.0.0.1:9001"])

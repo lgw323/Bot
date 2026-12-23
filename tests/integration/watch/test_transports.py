@@ -1,10 +1,12 @@
 import asyncio
 import json
 import uuid
+from unittest.mock import patch
 
 import httpx
 import pytest
 
+from discordbot.platform.errors import DatabaseUnavailableError
 from discordbot.watch.adapters.control_server import build_control_app
 from discordbot.watch.adapters.security import LoopbackAuth
 from discordbot.watch.adapters.web import build_public_app
@@ -59,6 +61,24 @@ async def test_signed_drain_blocks_only_new_rooms(service, clock, invite):
         result = await call("drain", enabled=False)
         assert result.json()["data"] == {"draining": False, "rooms": 0, "cleanup": 1}
         assert (await call("create", **create)).status_code == 200
+
+
+async def test_playlist_write_failure_is_private_and_retry_adds_once(service, invite):
+    path = f"/api/playlist/{invite.capability}"
+    data = {"video_url": "https://youtu.be/aaaaaaaaaaa", "added_by": "Synthetic"}
+    transport = httpx.ASGITransport(app=build_public_app(service, ORIGIN))
+    async with httpx.AsyncClient(transport=transport, base_url=ORIGIN,
+                                 headers={"origin": ORIGIN, "x-watch-csrf": "1"}) as client:
+        with patch.object(service.writer, "add", side_effect=DatabaseUnavailableError("PRIVATE_SOURCE")):
+            response = await client.post(path + "/add", json=data)
+        assert response.status_code == 503
+        assert response.json()["code"] == "database_unavailable"
+        assert "PRIVATE_SOURCE" not in response.text
+        assert (await client.get(path)).json() == {"playlist": []}
+
+        assert (await client.post(path + "/add", json=data)).status_code == 200
+        rows = (await client.get(path)).json()["playlist"]
+        assert [row["video_url"] for row in rows] == [data["video_url"]]
 
 
 async def test_public_routes_security_playlist_and_terminal(service, invite):
