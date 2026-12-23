@@ -2,6 +2,12 @@
 
 같은 저장소의 ASP.NET Core 10 실행 파일로 Watch HTTP와 WebSocket만 분리한다. 2026-12-16부터 Raspberry Pi 5에서 ARM64 독립 릴리스로 운영한다. Discord Bot이 서명된 루프백 제어로 방과 초대를 관리한다. Bot의 승인 번들에 Watch 실행 파일을 포함하지 않는다. 개인 서비스 표준 0.2.0-rc.1, 운영 개정 4와 디자인 개정 1을 이 프로젝트 범위에서 적용한다.
 
+## Windows 진단 사전 점검
+
+저장소 루트에서 `tests\browser\Watch-Diagnostic.cmd --preflight`를 실행한다. 실행기 위치에서 `.venv`와 소스를 찾고 `%ProgramFiles%\dotnet\dotnet.exe`로 `watch-server/global.json`의 SDK 11.0.101 호환 패치를 선택한다. 실행 대상은 .NET 10이다. Chrome 설치, Python 의존성, 로컬 NuGet 캐시로 잠금 복원과 임시 Release 빌드, .NET·ASP.NET Core 런타임을 확인한다. 방·포트·브라우저를 열거나 외부 영상을 재생하지 않는다.
+
+인수 없이 실행하면 실제 Chrome·YouTube 비교를 시작한다. 기존 `--check`도 동일한 외부 진단을 실행하며 종료 대기만 생략한다. 외부 연결이 승인된 경우에만 사용한다.
+
 ## 로컬 실행
 
 저장소 루트에서 기존 Python 가상환경과 global.json에 고정한 SDK를 사용한다. 명령은 저장소 루트에서 시작한다.

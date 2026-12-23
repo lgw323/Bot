@@ -81,6 +81,24 @@ async def test_stale_cleanup_readiness_barrier_and_failure(service, clock):
     await other.stop()
 
 
+async def test_heartbeat_failure_disconnects_peers_and_allows_rejoin_after_recovery(service, invite, monkeypatch):
+    socket = Socket()
+    actor, peer = await service.connect(invite.capability, socket)
+    with monkeypatch.context() as fault:
+        fault.setattr(service.writer, "heartbeat", AsyncMock(side_effect=DatabaseUnavailableError("synthetic")))
+        await service.sweep()
+    await asyncio.wait_for(peer.task, 2)
+    assert socket.codes == [4001] and not service.ready()
+    with pytest.raises(ShutdownError):
+        await service.add(invite.capability, "https://youtu.be/aaaaaaaaaaa", "Synthetic")
+
+    await service.sweep()  # Restore readiness before the next expiry check reaps the failed peer.
+    await service.sweep()
+    assert service.ready() and peer.id not in actor.peers
+    resumed, replacement = await service.connect(invite.capability, Socket())
+    assert resumed is actor and replacement.id != peer.id
+
+
 async def test_new_owner_cleans_dead_owner_and_old_peer_cannot_mutate(service, invite, clock):
     actor, peer = await service.connect(invite.capability, Socket())
     await actor.call("bind", 1000, 500, False)

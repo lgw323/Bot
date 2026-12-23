@@ -51,16 +51,36 @@ def build(stage, script):
     page = page.replace("</body>", '<script nonce="__WATCH_NONCE__">' + script + "</script></body>")
     (stage / template).write_text(page, encoding="utf-8")
     sdk = os.environ.get("RELAY_DOTNET", "dotnet")
-    for args in (["restore", "--locked-mode", "--source", str(Path.home()/".nuget/packages"),
-                  "-p:NuGetAudit=false"], ["build", "-c", "Release", "--no-restore"]):
+    version = subprocess.check_output([sdk, "--version"], cwd=directory, text=True).strip()
+    print("Watch SDK", version, flush=True)
+    for args in (["restore", "--disable-build-servers", "--locked-mode", "--source", str(Path.home()/".nuget/packages"),
+                  "-p:NuGetAudit=false"], ["build", "-c", "Release", "--no-restore", "--disable-build-servers"]):
         subprocess.run([sdk, *args], cwd=directory, check=True, stdout=subprocess.DEVNULL)
 
 
-async def run(output, automation_control):
+def chrome_path():
     chrome = next((path for env in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
                    if env in os.environ and (path := Path(os.environ[env])/"Google/Chrome/Application/chrome.exe").is_file()), None)
     if not chrome:
         raise FileNotFoundError("Chrome")
+    return chrome
+
+
+def preflight():
+    chrome_path()
+    script = (HERE / "watch_diagnostic.js").read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="watch-diag-") as folder:
+        build(Path(folder), script.replace("__IS_WATCH__", "true").replace("__NEXT__", "/relay"))
+    sdk = os.environ.get("RELAY_DOTNET", "dotnet")
+    runtimes = subprocess.check_output([sdk, "--list-runtimes"], text=True).splitlines()
+    for framework in ("Microsoft.AspNetCore.App", "Microsoft.NETCore.App"):
+        if not any(row.startswith(framework + " 10.0.") for row in runtimes):
+            raise RuntimeError("Missing " + framework + " 10.0")
+    print("Offline preflight passed. No room or browser started.")
+
+
+async def run(output, automation_control):
+    chrome = chrome_path()
     with tempfile.TemporaryDirectory(prefix="watch-diag-") as folder, socket.socket() as sock:
         stage = Path(folder)
         sock.bind(("127.0.0.1", 0))
@@ -151,10 +171,15 @@ async def run(output, automation_control):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output", type=Path)
+    mode.add_argument("--preflight", action="store_true", help="Check local dependencies and build offline")
     parser.add_argument("--automation-control", action="store_true",
                         help="Add Chrome's automation indication for the paired negative control")
     options = parser.parse_args()
+    if options.preflight:
+        preflight()
+        raise SystemExit(0)
     destination = options.output.resolve()
     destination.mkdir(exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="results-", dir=destination))
