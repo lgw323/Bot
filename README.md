@@ -48,4 +48,6 @@ dotnet bot/src/DiscordBot.Worker/bin/Release/net10.0/DiscordBot.Worker.dll --sel
 
 검증기는 잠금 복원, 패키지 감사, Release 빌드·형식 검사, 자체 검사·xUnit과 linux-arm64 게시·ELF·심볼 검사를 실행한다. ARM64 운영에는 검증된 Linux 네이티브 라이브러리가 추가로 필요하다. Watch 로컬 실행은 [Watch 안내](watch-server/README.md)를 따른다.
 
+상태 변환과 단일 인증 도구는 `python -B -m pytest bot/test_project_status.py scripts/tests/test_worker_deploy.py`로 확인한다. 실제 승격과 복귀는 [Worker 운영 절차](deploy/runbooks/approved-operators.md#current-c-worker-on-independent-watch)를 따른다.
+
 Python 시험은 conftest.py에서 환경 상속과 .env 읽기를 제한한다. 실제 DB나 실서비스에 연결하지 않는다. Linux 종료 시험은 비운영 systemd에서만 A2_LINUX_PROCESS_TESTS=1로 선택한다. [격리 실행기](scripts/run_guarded_tests.py)와 [정지 WAL 모형](deploy/tools/stopped_wal.py)은 합성 자료용이다. 실제 배포 시에는 [운영 절차](docs/operations.md)의 설치본 검사도 필요하다.
