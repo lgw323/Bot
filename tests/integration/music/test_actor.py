@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from discordbot.music.domain.model import Bounds, LoopMode
-from discordbot.platform.errors import CapacityError, ConflictError, ShutdownError
+from discordbot.platform.errors import CapacityError, ConflictError, ExternalPermanentError, ShutdownError
 from discordbot.platform.tasks import TaskSupervisor
 from .conftest import settle, song
 
@@ -273,3 +273,24 @@ async def test_restore_default_and_persisted_volume_current_before_queue(rig):
     empty = rig[0](200)
     await empty.ask("restore", identity="legacy", data={})
     assert empty.projection().volume == .5
+
+
+@pytest.mark.parametrize("reason", ["auth_required", "http_forbidden", "download_failed"])
+async def test_retry_after_media_acquisition_failure_keeps_track(rig, reason):
+    make, clock, sleeper, _, library, *_ = rig
+    actor = make()
+    acquire = library.acquire.side_effect
+    library.acquire.side_effect = ExternalPermanentError("synthetic", context={"reason": reason})
+    await actor.ask("connect", channel_id=123)
+    await actor.ask("enqueue", tracks=(song(), song(2)))
+    await settle(lambda: any(delay == 3 for delay, _ in sleeper.pending))
+    failed = actor.projection()
+    assert failed.status == "retry" and failed.current == song()
+    library.acquire.side_effect = acquire
+    clock.value += 3
+    sleeper.wake(3)
+    await settle(lambda: actor.projection().status == "playing")
+    recovered = actor.projection()
+    assert recovered.session_id == failed.session_id
+    assert recovered.current == failed.current and recovered.queue == failed.queue
+    assert library.acquire.await_count == 2

@@ -5,13 +5,15 @@ import os
 import re
 import json
 from pathlib import Path
+import subprocess
 import sys
+from types import ModuleType
 import tempfile
 
 from cryptography.fernet import Fernet, InvalidToken
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent if (HERE.parent / "deploy").is_dir() else HERE / ".artifacts/integration/DiscordBot"
+ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "src"))
 from discordbot.storage.adapters.worker_state import LIMITS, collect, restore_new, validate, include, extract, unique
 
@@ -40,17 +42,33 @@ def open_state(payload, key, database):
     return files
 
 
+def local_roundtrip(folder: Path, cipher: bytes, name: str) -> bytes:
+    """Exercise a local Git object write/read with no configured remote or credentials."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file")
+
+    def git(*args: str, data: bytes | None = None) -> bytes:
+        return subprocess.check_output(["git", *args], input=data, cwd=folder, env=env, timeout=10)
+
+    git("init", "--bare", "--template=", "--quiet", ".")
+    blob = git("hash-object", "-w", "--stdin", data=cipher).strip().decode("ascii")
+    tree = git("mktree", data=f"100644 blob {blob}\t{name}\n".encode()).strip().decode("ascii")
+    return git("cat-file", "blob", f"{tree}:{name}")
+
+
 def drill():
     if not __debug__ or not sys.flags.isolated:
         raise RuntimeError("use python3 -IB")
     if len(sys.argv) > 2:
         raise SystemExit("usage: verify_stopped_state.py [personal-services-standards]")
-    standards = Path(sys.argv[1]) if len(sys.argv) == 2 else HERE.parent.parent / "personal-services-standards"
-    tests = standards.resolve(strict=True) / "tests"
-    if not (tests / "test_backup_config.py").is_file():
-        raise SystemExit("supply the path to personal-services-standards")
-    sys.path.insert(0, str(tests))
-    from test_backup_config import roundtrip
+    if len(sys.argv) == 2:
+        tests = Path(sys.argv[1]).resolve(strict=True) / "tests"
+        if not (tests / "test_backup_config.py").is_file():
+            raise SystemExit("supply the path to personal-services-standards")
+        sys.path.insert(0, str(tests))
+        from test_backup_config import roundtrip
+    else:
+        roundtrip = local_roundtrip
     inputs = {
         "guilds.json": b'{"Version":1,"Management":8,"Servers":[{"Guild":7,"Approved":true}]}',
         "admin-incidents.json": b'{"Version":1,"App":9,"Channel":8,"Rows":[]}',
@@ -66,7 +84,13 @@ def drill():
     sql = b"BEGIN TRANSACTION;\nCOMMIT;\n"
     assert extract(include(sql, inputs)) == inputs
     import sqlite3
-    import recovery as kit
+    # Load the reviewed private reader, never a same-named module on sys.path.
+    reader = HERE / ".artifacts/recovery-tools/recovery.py"
+    source = reader.read_bytes()
+    if hashlib.sha256(source).hexdigest() != "2b2f658bc9ab1f234cc842c67c6332f7480faf3d73c6f259fb0647900cc073e7":
+        raise ValueError("unreviewed recovery reader")
+    kit = ModuleType("recovery")
+    exec(compile(source, str(reader), "exec"), kit.__dict__)
     schema = "".join(f"CREATE TABLE {name}(id INTEGER);\n" for name in
                      ("users", "music_settings", "music_play_counts", "watch_sessions", "watch_playlists"))
     schema += "CREATE TABLE favorites(user_id INTEGER,url TEXT,title TEXT,PRIMARY KEY(user_id,url));\n"
