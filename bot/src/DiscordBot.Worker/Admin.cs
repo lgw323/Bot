@@ -5,6 +5,7 @@ namespace DiscordBot.Worker;
 
 internal sealed record Backup(string Result, string Point, string Next, string Retry, string Goal, string Deployment)
 {
+    internal BackupSignal? Signal { get; init; }
     internal long Age { get; init; } = -1;
     internal static Backup Unknown { get; } = new("미확인", "미확인", "미확인", "미확인", "미확인", "미확인");
 
@@ -47,6 +48,7 @@ internal sealed record Backup(string Result, string Point, string Next, string R
                 },
                 _ => "미확인"
             };
+            if (status == "waiting") { result += waiting ? " · 재시도 대기" : " · 재시도 결과 미확인"; }
             string next = _timerActive && _next is > 0 and < 4102444800
                 ? _next > _now ? Stamp(_next.Value) : "예약 시각 경과 · 실행 미확인" : "미확인";
             if (_timerActive && _next > _now && Get("daily").ValueKind is JsonValueKind.False or JsonValueKind.True or JsonValueKind.Undefined)
@@ -61,7 +63,11 @@ internal sealed record Backup(string Result, string Point, string Next, string R
                     status is "success" or "failed" ? "대기 없음" : "미확인",
                 !valid ? "미확인" : _now - data >= 90000 ? "복구 목표 도달 또는 초과" : "목표 이내",
                 !valid ? "미확인" : _now - data < 21600 ? "시간 조건 충족" : "시간 조건 미충족")
-            { Age = valid ? (long)(_now - data) : -1 };
+            {
+                Age = valid ? (long)(_now - data) : -1,
+                Signal = known ? BackupSignal.Read(row, status, phase, (long)attempted, valid ? (long)verified : 0,
+                    valid ? (long)data : 0, waiting ? (long)due : 0) : null
+            };
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
@@ -72,15 +78,29 @@ internal sealed record Backup(string Result, string Point, string Next, string R
 
 internal sealed record BotSnapshot(string Usage, string Version, int Latency, bool Registered, string Recent)
 {
+    internal TimeSpan? Uptime { get; init; }
+    internal double? Cpu { get; init; }
+    internal double? IntervalCpu { get; init; }
+    internal TimeSpan? ProcessorTime { get; init; }
+    internal double? Rss { get; init; }
+    internal DateTimeOffset Observed { get; init; } = DateTimeOffset.UtcNow;
+    internal string Duration => Uptime is { } up ? $"{up.Days}일 {up.Hours}시간 {up.Minutes}분" : "미확인";
+
     internal static BotSnapshot Capture(int _latency, bool _registered, Incident? _latest, string? _release = null)
     {
-        string usage = "미확인";
+        string usage = "CPU · RSS 수집 실패";
+        TimeSpan? uptime = null, processor = null;
+        double? cpu = null, rss = null;
         try
         {
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             var elapsed = DateTime.UtcNow - process.StartTime.ToUniversalTime();
-            double percent = 100 * process.TotalProcessorTime.TotalSeconds / Math.Max(1, elapsed.TotalSeconds);
-            usage = $"CPU 평균 {percent:F1}% (1코어 기준) · RSS {process.WorkingSet64 / 1048576.0:F1} MiB\n가동 {elapsed.Days}일 {elapsed.Hours}시간 {elapsed.Minutes}분";
+            processor = process.TotalProcessorTime;
+            double percent = 100 * processor.Value.TotalSeconds / Math.Max(1, elapsed.TotalSeconds);
+            uptime = elapsed;
+            cpu = percent;
+            rss = process.WorkingSet64 / 1048576.0;
+            usage = $"RSS {rss:F1} MiB\nCPU 평균 {cpu:F1}% · 1코어 기준";
         }
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {
@@ -89,12 +109,18 @@ internal sealed record BotSnapshot(string Usage, string Version, int Latency, bo
         string version = _release == null ? typeof(Panel).Assembly.GetName().Version?.ToString() ?? "미확인" :
             System.Text.RegularExpressions.Regex.IsMatch(_release, @"\Ar-[0-9a-f]{16}-[0-9a-f]{16}\z") ? _release : "미확인";
         return new(usage, version, _latency, _registered,
-            _latest == null ? "미확인" : $"{Admin.Caption(_latest)} · {_latest.Code} · {Admin.Stage(_latest.State)} · {_latest.KoreanTime:MM.dd HH:mm:ss} KST");
+            _latest == null ? "기록 없음" : $"{Admin.Caption(_latest)} · {Admin.Result(_latest)} · {_latest.KoreanTime:MM.dd HH:mm:ss} KST")
+        { Uptime = uptime, ProcessorTime = processor, Cpu = cpu, Rss = rss };
     }
 }
 
-internal sealed record Card(Embed Embed, MessageComponent? Components = null);
-internal static class Admin
+internal sealed record Card(Embed Embed, MessageComponent? Components = null)
+{
+    internal string? Banner { get; init; }
+    internal bool HasTrend { get; init; }
+    internal Picture? Trend { get; init; }
+}
+internal static partial class Admin
 {
     internal const string C_Denied = "이 버튼을 사용할 권한이 없습니다.";
     internal const string C_Expired = "확인이 만료되었거나 이미 처리되었습니다. 제어판에서 다시 확인해 주세요.";
@@ -107,27 +133,33 @@ internal static class Admin
     };
 
     internal static Card Panel(string _key, Backup _backup, bool? _blocked, bool? _pending, bool _connected, bool _simulate = false, string? _nonce = null, string _database = "미확인", string _watch = "미확인",
-        BotSnapshot? _bot = null, string _update = "미확인", string _manual = "미확인", string? _inbox = null, string? _outcome = null)
+        BotSnapshot? _bot = null, string _update = "미확인", string _manual = "미확인", string? _inbox = null, string? _outcome = null, DateTimeOffset? _now = null, bool _restored = false)
     {
         var embed = new EmbedBuilder().WithTitle("Discord Bot · 운영 상태").WithDescription($"**{S_Menu[_key]}**")
             .WithColor(0xf58232).WithFooter((_simulate ? "개발 시험 · 합성 상태 · 모의 요청 전용" : "읽기 전용 제어판") + (_nonce == null ? "" : " · 패널: " + _nonce));
+        string? banner = null;
         switch (_key)
         {
             case "bot":
-                embed.AddField("Discord", _connected ? "연결됨" : "연결 미확인")
-                    .AddField("공유 DB", _database, true).AddField("Watch 초대 정리", _watch, true)
-                    .AddField("검사 범위", "Gateway 연결 · 외부 API와 실제 음성 재생은 별도 확인");
+                bool stale = _bot == null || ((_now ?? _bot.Observed) - _bot.Observed).TotalSeconds is < 0 or > 60;
+                banner = stale ? "pending" : _database == "장애" ? "database" :
+                    !_connected || _database != "정상" || _watch != "정상" || _bot?.Registered != true || _bot.Latency <= 0 ||
+                    _bot.Cpu == null || _bot.Rss == null ? "pending" : _restored ? "restored" : "online";
+                string connection = _bot != null && stale ? "관측 지연 · 재확인 필요" : _connected ? "연결됨" : "연결 미확인";
+                embed.WithColor(banner switch { "database" => 0xff7764u, "pending" => 0xffc16au, "restored" => 0x63e1b2u, _ => 0xff9148u });
+                string recovery = banner == "restored" ? "복구 확인 · " : "";
+                embed.WithDescription($"**{recovery}Discord {connection}** · 가동 {_bot?.Duration ?? "미확인"}\n음악 청취 여부는 별도 확인")
+                    .AddField("서비스", $"공유 DB  {(stale ? "현재 상태 미확인" : _database)}\n명령 등록  {(_bot?.Registered == true ? "확인 완료" : "미확인")}\nWatch 초대 정리  {_watch}");
                 if (_bot != null)
                 {
-                    embed.AddField("Bot 프로세스", _bot.Usage)
-                        .AddField("응답 지연", _connected && _bot.Latency > 0 ? $"{_bot.Latency} ms" : "미확인", true)
-                        .AddField("실행 버전", _bot.Version, true)
-                        .AddField("명령 등록", _bot.Registered ? "정의 확인 완료" : "미확인", true)
-                        .AddField("최근 사건", _bot.Recent);
+                    string latency = _connected && _bot.Latency > 0 ? $"{_bot.Latency} ms" : "미확인";
+                    embed.AddField("Worker", $"Gateway {latency} · {_bot.Usage}")
+                        .AddField("최근 사건", _bot.Recent)
+                        .AddField("릴리스 · 마지막 관측", $"{_bot.Version}\n{_bot.Observed.ToOffset(TimeSpan.FromHours(9)):MM.dd HH:mm:ss} KST · <t:{_bot.Observed.ToUnixTimeSeconds()}:R> · 1분 경과 시 재확인");
                 }
                 break;
             case "backup":
-                embed.AddField("최근 실행", _backup.Result).AddField("최근 복원 가능 시점", _backup.Point)
+                embed.AddField("최근 실행", _backup.Result + (_backup.Signal is { } signal ? "\n" + signal.Summary : "")).AddField("최근 복원 가능 시점", _backup.Point)
                     .AddField("다음 예약", _backup.Next, true).AddField("자동 재시도", _backup.Retry, true)
                     .AddField("복구 목표 · 25시간", _backup.Goal).AddField("배포 전 검증 · 6시간 미만", _backup.Deployment);
                 break;
@@ -153,11 +185,14 @@ internal static class Admin
             select.AddOption(item.Value, item.Key, isDefault: item.Key == _key);
         }
         var components = new ComponentBuilder().WithSelectMenu(select)
-            .WithButton("상태 새로고침", "ops:v2:refresh", row: 1)
-            .WithButton(_simulate ? "재시작 · 모의" : "재시작 · 비활성", "ops:v2:restart", ButtonStyle.Secondary, disabled: !_simulate, row: 1)
-            .WithButton(_simulate ? "업데이트 · 모의" : "업데이트 · 비활성", "ops:v2:update", ButtonStyle.Secondary, disabled: !_simulate, row: 1)
-            .WithButton("백업 · 비활성", "ops:v2:backup", ButtonStyle.Secondary, disabled: true, row: 1);
-        return new(embed.Build(), components.Build());
+            .WithButton("상태 새로고침", "ops:v2:refresh", row: 1);
+        if (_simulate)
+        {
+            components.WithButton("재시작 · 모의", "ops:v2:restart", ButtonStyle.Secondary, row: 1)
+                .WithButton("업데이트 · 모의", "ops:v2:update", ButtonStyle.Secondary, row: 1)
+                .WithButton("백업 · 비활성", "ops:v2:backup", ButtonStyle.Secondary, disabled: true, row: 1);
+        }
+        return new(embed.Build(), components.Build()) { Banner = banner, HasTrend = banner != null };
     }
 
     internal static Card Invite(Room _room, bool _admin, string _origin, ulong _owner, ulong _guild)
@@ -187,14 +222,19 @@ internal static class Admin
             .AddComponent(new TextDisplayBuilder(Detail(_item)))).Build();
 
     internal static string Caption(Incident _item) =>
+        _item.Event == Operation.Admin && _item.Code.StartsWith("backup_", StringComparison.Ordinal) ? "백업" :
         _item.Code == "birthday_mention_denied" ? "생일 전체 멘션 생략 · 채널 권한 부족" :
         (TrialRun.IsSimulated(_item) ? "[모의 장애] " : "") + Feature(_item);
 
     private static string Feature(Incident _item)
     {
-        if (_item.Event != Operation.Audio || _item.Audio != null) { return Feature(_item.Event); }
+        if (_item.Event != Operation.Audio) { return Feature(_item.Event); }
         string code = _item.Code.Split(["_resumed", "_ended", "_stable"], StringSplitOptions.None)[0];
-        if (code is "ffmpeg_exit" or "no_pcm") { return "음원 디코딩"; }
+        if (code == "ffmpeg_exit") { return "FFmpeg 디코딩"; }
+        if (code == "no_pcm") { return "음원 디코딩"; }
+        if (code == "voice_dave_loop") { return "DAVE 협상"; }
+        if (code is "join_saved_channel_first" or "other_voice_channel" or "voice_connect" or "voice_negotiation" or "voice_permission" or "voice_removed" or "voice_lost"
+            or "voice_protocol" or "voice_limit" or "voice_rate_limited" or "voice_terminated" or "voice_cleanup") { return "음성 연결"; }
         if (code.StartsWith("cache_", StringComparison.Ordinal)) { return "음원 캐시"; }
         if (code == "deadline_exceeded") { return "음악 처리"; }
         if (MediaFailure.Reason(code) != null) { return _item.CycleId == null ? "음원 조회" : "음원 확보"; }
@@ -232,6 +272,7 @@ internal static class Admin
         "voice_limit" => "5분간 재접속 2회 소진 · 추가 접속 차단 · 대기열 보존",
         "voice_removed" => "채널 변경 또는 음성 상태 해제 · 이동 주체 미확인 · 자동 재입장 중지",
         "voice_permission" => "송출 권한 또는 서버 사용 조건 미충족 · 자동 재입장 중지",
+        "cache_item_limit" => "음원 크기가 캐시 허용 범위를 벗어났습니다.",
         "internal" or "transport" => "예외 확인 · 근본 원인 미확인",
         var code when MediaFailure.Reason(code) is { } reason => reason,
         _ => $"관측된 오류 코드 {_item.Code} · 근본 원인 별도 확인"
@@ -285,8 +326,8 @@ internal static class Admin
         {
             string policy = a.Halt ? "차단" : _item.State is Recovery.Cancelled or Recovery.Recovered ? "종료" : "제한적 허용";
             chain = $"최초 실패 {a.First} ({Close(a.FirstClose)}) · 작업 {a.FirstWork:N}\n최근 실패 {a.Last} ({Close(a.LastClose)}) · 작업 {a.LastWork:N}\n" +
-                $"자동 재접속 {policy} · 주기 내 Worker 시도 {a.Attempts} / 연결 성공 {a.Successes}\n" +
-                $"현재 시도 첫 로컬 RTP {(a.Sent ? "관측" : "미확인")} · 지속 송출 {(_item.Code.EndsWith("_stable", StringComparison.Ordinal) ? "관측" : "미확인")}\n" + chain;
+                $"자동 재접속 {policy} · 재생 주기 누적 시도 {a.Attempts} / 재접속 성공 {a.Successes}\n" +
+                $"현재 시도 첫 로컬 RTP {(Sent(_item) ? "관측" : "미확인")} · 지속 송출 {(_item.Code.EndsWith("_stable", StringComparison.Ordinal) ? "관측" : "미확인")}\n" + chain;
         }
         string text = notice + $"**{Feature(_item)} · {_item.Event} · {_item.Code}**\n{Diagnosis(_item)}\n발생 {chain}\n처리 {Where(_item.Handler)}\n" +
             $"Correlation ID {_item.CorrelationId:N}\nWork ID {_item.WorkId?.ToString("N") ?? "미확인"}\n재생 주기 {_item.CycleId?.ToString("N") ?? "해당 없음"}\n" +
@@ -305,25 +346,17 @@ internal static class Admin
         _ => "최종 실패"
     };
 
-    internal static MessageComponent Latest() =>
-        new ComponentBuilder().WithButton("최신 제어판", "panel:latest", ButtonStyle.Secondary).Build();
-
-    internal static Card Error(Incident _item, string? _panel = null)
+    // The isolated music trial uses a separate channel without the production log access checks.
+    internal static Card Error(Incident _item)
     {
         var embed = new EmbedBuilder().WithColor(0xf58232).WithTitle($"{Caption(_item)} · {AudioStage(_item)}")
             .WithDescription($"**{_item.Code}** · {Attempt(_item)}{Schedule(_item)}\n{_item.KoreanTime:MM.dd HH:mm:ss} KST")
             .WithFooter($"Correlation ID {_item.CorrelationId:N}");
-        if (_item.Event == Operation.Gateway && _item.Started is { } start && _item.State == Recovery.Recovered)
-        {
-            embed.AddField("연결 중단 구간", $"{start:MM.dd HH:mm:ss} ~ {_item.KoreanTime:MM.dd HH:mm:ss} KST");
-        }
-        var buttons = new ComponentBuilder().WithButton("상세 보기", "detail:" + _item.CorrelationId.ToString("N"));
-        if (_panel != null)
-        {
-            buttons.WithButton("최신 제어판", "panel:latest", ButtonStyle.Secondary);
-        }
-        return new(embed.Build(), buttons.Build());
+        return new(embed.Build(), new ComponentBuilder().WithButton("상세 보기", "detail:" + _item.CorrelationId.ToString("N")).Build());
     }
+
+    internal static MessageComponent Latest() =>
+        new ComponentBuilder().WithButton("최신 제어판", "panel:latest", ButtonStyle.Secondary).Build();
 }
 
 internal sealed class Receipts(TimeProvider _clock)

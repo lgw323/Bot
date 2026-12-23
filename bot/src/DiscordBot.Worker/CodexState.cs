@@ -36,12 +36,16 @@ internal sealed class CodexCase
             if (Pending == null) { return; }
             _action = Pending.Action;
         }
-        // A restored, older snapshot must generate the same lookup key. Edits keep the original key.
+        Pending = new(_action, _action == CodexAction.Edit && History.LastOrDefault() is { } previous
+            ? previous.Receipt : Receipt(_action));
+    }
+
+    // The panel matches reminders against the same deadline-specific key used for delivery.
+    internal string Receipt(CodexAction _action)
+    {
         string stage = Current.Result ? "result" : Current.Kind.ToString();
         string key = FormattableString.Invariant($"{Keys[0]}:{stage}:{_action}:{Current.Deadline?.UtcTicks}");
-        string receipt = _action == CodexAction.Edit && History.LastOrDefault() is { } previous
-            ? previous.Receipt : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 8));
-        Pending = new(_action, receipt);
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 8));
     }
 
     internal void Schedule(DateTimeOffset _now)

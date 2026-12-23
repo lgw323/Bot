@@ -99,15 +99,16 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         return Load();
     }
 
-    internal void SavePanel(CodexPanelId? _expected, CodexPanelId _next)
+    internal void SavePanel(CodexPanelId? _expected, CodexPanelId? _next)
     {
         using var gate = Acquire();
         var state = Load();
-        if (state.Panel != _expected || !_next.Valid) { throw new InvalidDataException(); }
+        if (state.Panel != _expected || _next is { Valid: false } || _next == null && _expected?.Message != null) { throw new InvalidDataException(); }
         state.Panel = _next;
         Save(state);
     }
 
+    internal MonitorSamples Samples { get; } = new();
     internal bool StorageError { get; private set; }
     private CodexFault M_Stage;
     private bool M_Editing;
@@ -132,6 +133,7 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
             now = _clock.GetUtcNow();
             var fault = M_Stage == CodexFault.Http && error is OperationCanceledException or TimeoutException
                 ? CodexFault.Timeout : M_Stage;
+            if (saved.Activity.InFlightFeed.HasValue) { Samples.Record(now, false); }
             saved.Activity.Fail(fault, now);
             if (M_Stage == CodexFault.Delivery)
             {
@@ -181,6 +183,7 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         M_Stage = CodexFault.Judgment;
         state.Apply(snapshot, now);
         state.Activity.Complete(snapshot, now);
+        Samples.Record(now, true);
         M_Stage = CodexFault.Delivery;
         Save(state);
         foreach (var entry in state.Cases.Where(_case => _case.Pending != null &&
@@ -252,19 +255,9 @@ internal sealed class CodexWorker(CodexRoute _route, TimeProvider _clock, Discor
             var discord = new CodexDiscord(_client, _route, _gateway);
             var monitor = new CodexMonitor(_route, _clock, http, discord);
             var health = new Health(_log, Operation.Codex);
-            var publisher = new CodexPublisher(monitor, discord, _clock);
+            using var publisher = new CodexPublisher(monitor, discord, _clock, _log);
             var panelHealth = new Health(_log, Operation.Codex);
-            var clicks = new InteractionTasks(_e => _log.Report(_e, Operation.Codex, Guid.NewGuid()));
             Task editing = Task.CompletedTask;
-            Task ClickAsync(SocketMessageComponent _click)
-            {
-                if (_click.Data.CustomId.StartsWith(CodexPanel.C_Prefix, StringComparison.Ordinal))
-                {
-                    clicks.Submit(() => discord.DetailsAsync(_click, publisher, _stoppingToken));
-                }
-                return Task.CompletedTask;
-            }
-            _client.ButtonExecuted += ClickAsync;
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(65), _clock);
             try
             {
@@ -284,8 +277,7 @@ internal sealed class CodexWorker(CodexRoute _route, TimeProvider _clock, Discor
             }
             finally
             {
-                _client.ButtonExecuted -= ClickAsync;
-                await Task.WhenAll(editing, clicks.DrainAsync());
+                await editing;
             }
         }
         catch (Exception) when (_stoppingToken.IsCancellationRequested) { }

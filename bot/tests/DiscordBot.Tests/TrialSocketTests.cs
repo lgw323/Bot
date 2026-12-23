@@ -41,7 +41,16 @@ public sealed partial class TrialTests
         internal string? Content { get; private set; }
         private ulong Destination => _site.LiveSite ? _site.PanelChannel : Codex ? _site.Codex : _site.AdminChannel;
         internal bool RateLimited { get; private set; }
-        internal bool WrongOwner { get; init; }
+        internal bool WrongOwner { get; set; }
+        internal bool ImagePermission { get; init; }
+        internal bool RejectImage { get; set; }
+        internal bool LosePost { get; set; }
+        private ulong M_AttachmentId = 900000000000000000;
+        internal List<long> FileSizes { get; } = [];
+        internal List<string> Files { get; } = [];
+        internal bool OmitTrend { get; set; }
+        internal int Uploads { get; private set; }
+        internal bool HasPanelImage => M_Rows.Values.Any(_r => _r["embeds"]?[0]?["image"]?["url"]?.ToString().StartsWith("attachment://panel-", StringComparison.Ordinal) == true);
         internal int Creates { get; private set; }
         internal int Edits { get; private set; }
         internal int Deletes { get; private set; }
@@ -90,6 +99,25 @@ public sealed partial class TrialTests
             Assert.True(Samples);
             var path = _endpoint.Split('?')[0];
             var data = JsonNode.Parse(_json)!.AsObject();
+            if (data["attachments"] is JsonArray attachments)
+            {
+                for (int i = 0; i < attachments.Count; i++)
+                {
+                    var file = attachments[i]!;
+                    if (file["filename"] == null)
+                    {
+                        attachments[i] = M_Rows[path]["attachments"]!.AsArray().Single(_a =>
+                            _a!["id"]!.ToString() == file["id"]!.ToString())!.DeepClone();
+                    }
+                    else
+                    {
+                        file["id"] = (++M_AttachmentId).ToString();
+                        file["size"] = 1000;
+                        file["url"] = "https://local.invalid/" + file["filename"];
+                        file["proxy_url"] = file["url"]!.ToString();
+                    }
+                }
+            }
             if (Codex) { Mentions = data["allowed_mentions"]?.DeepClone(); Content = data["content"]?.ToString(); }
             foreach (string key in data.Where(_p => _p.Value == null || _p.Key is "message_reference" or "allowed_mentions").Select(_p => _p.Key).ToArray())
             {
@@ -134,16 +162,43 @@ public sealed partial class TrialTests
                 data["author"] = JsonSerializer.SerializeToNode(User(_site.App));
                 data["timestamp"] = DateTimeOffset.UtcNow;
                 data["type"] = 0;
-                data["attachments"] = new JsonArray();
+                data["attachments"] ??= new JsonArray();
                 data["mentions"] = new JsonArray();
                 data["mention_roles"] = new JsonArray();
             }
             data["id"] = id.ToString();
             M_Rows.Add(path + "/" + id, data);
+            if (LosePost) { LosePost = false; throw new IOException("lost response"); }
             return ReplyAsync(data);
         }
         public Task<RestResponse> SendAsync(string _method, string _endpoint, IReadOnlyDictionary<string, object> _multipartParams,
-            CancellationToken _cancelToken, bool _headerOnly, string _reason, Headers _requestHeaders) => throw new InvalidOperationException("unexpected file send");
+            CancellationToken _cancelToken, bool _headerOnly, string _reason, Headers _requestHeaders)
+        {
+            Assert.StartsWith(PostPath, _endpoint);
+            if (_multipartParams.ContainsKey("files[0]"))
+            {
+                Uploads++;
+                var payload = JsonNode.Parse((string)_multipartParams["payload_json"])!;
+                foreach (var attachment in payload["attachments"]!.AsArray())
+                {
+                    if (attachment!["filename"] is { } name)
+                    {
+                        Assert.DoesNotContain(ChannelRest.C_Keep, name.ToString());
+                        var part = _multipartParams[$"files[{attachment["id"]}]"];
+                        // MultipartFile is internal in the pinned Discord.Net.Rest package.
+                        var stream = Assert.IsAssignableFrom<Stream>(part.GetType().GetProperty("Stream")!.GetValue(part));
+                        FileSizes.Add(stream.Length);
+                        Files.Add(name.ToString());
+                    }
+                }
+                if (RejectImage)
+                {
+                    return Task.FromResult(new RestResponse(HttpStatusCode.Forbidden, [],
+                        new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new { code = 50013, message = "forbidden" }))));
+                }
+            }
+            return SendAsync(_method, _endpoint, (string)_multipartParams["payload_json"], _cancelToken, _headerOnly, _reason, _requestHeaders);
+        }
 
         public Task<RestResponse> SendAsync(string _method, string _endpoint, CancellationToken _cancelToken,
             bool _headerOnly, string _reason, Headers _requestHeaders)
@@ -185,6 +240,12 @@ public sealed partial class TrialTests
                         new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new { code = 10008, message = "Unknown Message" }))));
                 }
                 var result = M_Rows[path].DeepClone();
+                if (OmitTrend)
+                {
+                    var files = result["attachments"]!.AsArray();
+                    foreach (var item in files.Where(_a => _a!["filename"]!.ToString().StartsWith("trend-", StringComparison.Ordinal)).ToList())
+                    { files.Remove(item); }
+                }
                 if (WrongOwner)
                 {
                     result["author"] = JsonSerializer.SerializeToNode(User(_site.App + 1));
@@ -232,7 +293,7 @@ public sealed partial class TrialTests
                 permission_overwrites = new[]
                 {
                     new { id = _site.Guild, type = 0, allow = "0", deny = _site.Run?.Options.Personal == true && !hidden && _id != _site.AdminChannel ? "0" : "1024" },
-                    new { id = _site.App, type = 1, allow = hidden && !_visible ? "0" : Private ? "3263488" : "3230720", deny = "0" },
+                    new { id = _site.App, type = 1, allow = hidden && !_visible ? "0" : Private || _id == _site.AdminChannel && ImagePermission ? "3263488" : "3230720", deny = "0" },
                     new { id = _site.Master, type = 1, allow = "1024", deny = "0" }
                 }
             };
@@ -458,12 +519,12 @@ public sealed partial class TrialTests
     public async Task SdkChannelPermissionsAsync()
     {
         var site = TestServer.Parse(Config());
-        var wire = new Wire(site) { Samples = true };
+        var wire = new Wire(site) { Samples = true, RejectImage = true, ImagePermission = true };
         using var client = new DiscordSocketClient(new DiscordSocketConfig
         {
             GatewayHost = "wss://local.invalid",
             WebSocketProvider = () => wire,
-            RestClientProvider = _ => wire,
+            RestClientProvider = _ => new ChannelRest(wire),
             AlwaysDownloadDefaultStickers = false,
             ConnectionTimeout = 3000,
             GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent | GatewayIntents.GuildVoiceStates
@@ -498,10 +559,14 @@ public sealed partial class TrialTests
             var store = new PanelStore(f.Root, site.AdminChannel);
             Panel Create() => new(client, site, f.Clock, log, gateway, StatusCollector.Synthetic(f.Clock), f.Root);
             using (var first = Create()) { await first.StartAsync(default); }
+            Assert.Equal(1, wire.Uploads);
+            Assert.False(wire.HasPanelImage);
+            wire.RejectImage = false;
             using var panel = Create();
             await panel.StartAsync(default);
             Assert.Equal(1, wire.Creates);
             Assert.Equal(1, wire.Edits);
+            Assert.True(wire.HasPanelImage);
             await client.GetGuild(site.Guild).GetTextChannel(site.AdminChannel).DeleteMessageAsync(store.Read()!.Message!.Value);
             f.Clock.Advance(31);
             await panel.TickAsync(default);
@@ -517,6 +582,34 @@ public sealed partial class TrialTests
             Assert.Equal(3, wire.Creates);
             Assert.Equal(3, wire.Edits);
             log.Changed -= panel.Enqueue;
+            var prior = store.Read()!.Message;
+            var one = log.Report(new IOException(), Operation.Database, Guid.NewGuid(), Recovery.First);
+            panel.Enqueue(one);
+            panel.Enqueue(one with { CorrelationId = Guid.NewGuid() });
+            await panel.TickAsync(default);
+            Assert.Equal(5, wire.Creates);
+            f.Clock.Advance(6);
+            wire.LosePost = true;
+            await Assert.ThrowsAnyAsync<Exception>(() => panel.TickAsync(default));
+            Assert.Equal(prior, store.Read()!.Previous);
+            Assert.Null(store.Read()!.Message);
+            Assert.Equal(1, wire.Deletes);
+            using var restored = Create();
+            await restored.StartAsync(default);
+            Assert.Equal(6, wire.Creates);
+            Assert.Equal(2, wire.Deletes);
+            Assert.Null(store.Read()!.Previous);
+            restored.Enqueue(log.Transition(one, Recovery.Recovered, 2));
+            await restored.TickAsync(default);
+            f.Clock.Advance(31);
+            await restored.TickAsync(default);
+            Assert.Equal(6, wire.Creates);
+            Assert.Equal(2, wire.Deletes);
+            wire.WrongOwner = true;
+            f.Clock.Advance(31);
+            await Assert.ThrowsAsync<InvalidDataException>(() => restored.TickAsync(default));
+            Assert.Equal(2, wire.Deletes);
+            wire.WrongOwner = false;
             await voice.StopAsync(default);
             await wire.FeedAsync(new { op = 0, s = 2, t = "CHANNEL_UPDATE", d = wire.Channel(site.Codex, true) });
             Assert.False(site.Safe(client));

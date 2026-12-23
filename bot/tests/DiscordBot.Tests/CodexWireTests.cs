@@ -55,7 +55,17 @@ public sealed partial class TrialTests
             Assert.True(wire.Mentions!["users"]?.AsArray().Count is null or 0);
             Assert.Equal(saved, await channel.LocateAsync(null, default));
             Assert.Equal(saved, await channel.LocateAsync(saved, default));
+            var message = (IUserMessage)await client.GetGuild(site.Guild).GetTextChannel(site.Codex).GetMessageAsync(panelId);
+            var legacy = new ComponentBuilder()
+                .WithButton("내 사용량 확인", style: ButtonStyle.Link, url: CodexMessage.C_Usage)
+                .WithButton("Codex Reset", style: ButtonStyle.Link, url: CodexSource.C_Site)
+                .WithButton("상세 기록", CodexPanel.C_Prefix + saved.Nonce, ButtonStyle.Secondary).Build();
+            await message.ModifyAsync(_p => _p.Components = legacy);
+            await Assert.ThrowsAsync<InvalidDataException>(() => channel.LocateAsync(saved, default));
+            await message.ModifyAsync(_p => _p.Embed = panel.Embed.ToEmbedBuilder().WithFooter("KST · Data: codex-reset.com").Build());
+            Assert.Equal(saved, await channel.LocateAsync(saved, default));
             Assert.Equal(panelId, await channel.PutAsync(panelId, panel, default));
+            Assert.Equal(saved, await channel.LocateAsync(saved, default));
             Assert.True(wire.Mentions!["parse"]?.AsArray().Count is null or 0);
             Assert.True(wire.Mentions["users"]?.AsArray().Count is null or 0);
             await Assert.ThrowsAsync<InvalidDataException>(() => channel.LocateAsync(saved with { Message = id }, default));

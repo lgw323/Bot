@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using Discord;
 using Discord.Rest;
-using Discord.WebSocket;
 
 namespace DiscordBot.Worker;
 
@@ -13,21 +12,24 @@ internal interface ICodexPanelChannel
     Task PinAsync(ulong _id, CancellationToken _token);
 }
 
-internal sealed class CodexPublisher(CodexMonitor _monitor, ICodexPanelChannel _channel, TimeProvider _clock)
+internal sealed class CodexPublisher(CodexMonitor _monitor, ICodexPanelChannel _channel, TimeProvider _clock, Diagnostics? _log = null) : IDisposable
 {
+    private CardArt? M_Art;
+    public void Dispose() => M_Art?.Dispose();
+
+    private readonly TrendCache M_Trend = new(15);
     private string? M_Priority;
     private DateTimeOffset M_Last;
     private long M_Connection = -1;
-    internal bool StorageError => _monitor.StorageError;
-    internal CodexState? Current { get; private set; }
+    private CodexState? M_Current;
 
     internal async Task RefreshAsync(long _connection, CancellationToken _token)
     {
         var now = _clock.GetUtcNow();
         bool error = _monitor.StorageError;
-        var state = error ? Current ?? throw new InvalidDataException() : _monitor.Snapshot();
+        var state = error ? M_Current ?? throw new InvalidDataException() : _monitor.Snapshot();
         string priority = error ? "storage" : CodexPanel.Priority(state, now);
-        Current = state;
+        M_Current = state;
         if (M_Connection == _connection && priority == M_Priority && now < M_Last.AddSeconds(125)) { return; }
         await _channel.ValidateAsync(_token);
         var expected = state.Panel;
@@ -43,8 +45,28 @@ internal sealed class CodexPublisher(CodexMonitor _monitor, ICodexPanelChannel _
         }
         var nonce = found?.Nonce ?? expected!.Nonce;
         var card = CodexPanel.Build(state, nonce, now, _storage: error);
-        ulong id = await _channel.PutAsync(found?.Message, card, _token);
+        var graph = await M_Trend.ReadAsync(now, () =>
+        {
+            using var canvas = new CardCanvas(M_Art ??= new CardArt(), [], _token);
+            var a = state.Activity;
+            DateTimeOffset? latest = new[] { a.Feed.Attempt, a.Forecast.Attempt }.Max();
+            return canvas.ActivityImage(_monitor.Samples.Read(a, now), now, latest);
+        }, _log, _token);
+        card = card with { Trend = graph };
+        ulong id;
+        try { id = await _channel.PutAsync(found?.Message, card, _token); }
+        catch (Exception failure) when (found == null && (failure is UnauthorizedAccessException or Discord.Net.RateLimitedException ||
+            failure is Discord.Net.HttpException http && (int)http.HttpCode is 400 or 403 or 413 or 429))
+        {
+            // Only a definitive rejection can release this generation. Timeouts still require history reconciliation.
+            _monitor.SavePanel(expected, state.Panel);
+            throw;
+        }
         var published = new CodexPanelId(nonce, id);
+        if (found == null && await _channel.LocateAsync(published, _token) != published)
+        {
+            throw new InvalidDataException("panel readback");
+        }
         if (found != null && published != found) { throw new InvalidDataException(); }
         if (expected != published) { _monitor.SavePanel(expected, published); }
         state.Panel = published;
@@ -65,12 +87,18 @@ internal sealed partial class CodexDiscord : ICodexPanelChannel
         var buttons = _message.Components.OfType<ActionRowComponent>().SelectMany(_r => _r.Components).OfType<ButtonComponent>().ToArray();
         var ids = buttons.Select(_b => _b.CustomId).Where(_id => _id?.StartsWith(CodexPanel.C_Prefix, StringComparison.Ordinal) == true).ToArray();
         if (ids.Length == 0 && !_message.Embeds.Any(_e => _e.Title == CodexPanel.C_Title)) { return null; }
-        if (ids.Length != 1 || _message.Embeds.Count != 1 || _message.Embeds.Single().Title != CodexPanel.C_Title ||
-            !buttons.Any(_b => _b.Url == CodexMessage.C_Usage) || !buttons.Any(_b => _b.Url == CodexSource.C_Site))
+        var body = ChannelMessage.Body(_message);
+        if (body?.Title != CodexPanel.C_Title || !buttons.Any(_b => _b.Url == CodexMessage.C_Usage) ||
+            !buttons.Any(_b => _b.Url == CodexSource.C_Site)) { throw new InvalidDataException(); }
+        // Only the previous panel generation used a history button. Do not accept conflicting identifiers.
+        string? footer = PanelStore.Generation(body.Footer?.Text);
+        string nonce = ids.Length switch
         {
-            throw new InvalidDataException();
-        }
-        var panel = new CodexPanelId(ids[0][CodexPanel.C_Prefix.Length..], _message.Id);
+            0 when footer != null && buttons.All(_b => _b.Style == ButtonStyle.Link) => footer,
+            1 when footer == null => ids[0][CodexPanel.C_Prefix.Length..],
+            _ => throw new InvalidDataException()
+        };
+        var panel = new CodexPanelId(nonce, _message.Id);
         return panel.Valid ? panel : throw new InvalidDataException();
     }
 
@@ -112,21 +140,9 @@ internal sealed partial class CodexDiscord : ICodexPanelChannel
     public async Task<ulong> PutAsync(ulong? _id, Card _card, CancellationToken _token)
     {
         var channel = Channel();
-        if (_id == null)
-        {
-            M_Panel = await channel.SendMessageAsync(embed: _card.Embed, components: _card.Components,
-                allowedMentions: AllowedMentions.None, options: Options(_token));
-        }
-        else
-        {
-            if (M_Panel == null || M_Panel.Id != _id) { throw new InvalidDataException(); }
-            await M_Panel.ModifyAsync(_p =>
-            {
-                _p.Embed = _card.Embed;
-                _p.Components = _card.Components!;
-                _p.AllowedMentions = AllowedMentions.None;
-            }, Options(_token));
-        }
+        if (_id != null && M_Panel?.Id != _id) { throw new InvalidDataException(); }
+        M_Panel = await ChannelMessage.WriteAsync(channel, _id == null ? null : M_Panel, _card,
+            channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles, Options(_token));
         return M_Panel.Id;
     }
 
@@ -137,19 +153,5 @@ internal sealed partial class CodexDiscord : ICodexPanelChannel
         {
             await message.PinAsync(Options(_token));
         }
-    }
-
-    internal async Task DetailsAsync(SocketMessageComponent _click, CodexPublisher _publisher, CancellationToken _token)
-    {
-        bool Allowed(CodexState? _state) => _state?.Panel is { } panel && panel.Message == _click.Message.Id &&
-            _route.Allows(_click.GuildId ?? 0, _click.ChannelId ?? 0, _click.User.Id, _click.User.IsBot, _click.Channel is SocketTextChannel) &&
-            _click.Data.CustomId == CodexPanel.C_Prefix + panel.Nonce && Identify(_click.Message, _client.CurrentUser.Id, _route.Channel) == panel;
-        if (!Allowed(_publisher.Current)) { return; }
-        await _click.DeferAsync(ephemeral: true, options: Options(_token));
-        await ValidateAsync(_token);
-        var state = _publisher.Current;
-        if (state?.Panel == null || !Allowed(state)) { return; }
-        var card = CodexPanel.Build(state, state.Panel.Nonce, DateTimeOffset.UtcNow, true, _publisher.StorageError);
-        await _click.FollowupAsync(embed: card.Embed, ephemeral: true, allowedMentions: AllowedMentions.None, options: Options(_token));
     }
 }

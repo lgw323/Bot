@@ -110,6 +110,14 @@ internal sealed class PanelStore(DirectoryInfo _root, ulong _channel)
         return Write(new(Guid.NewGuid().ToString("N")[..24], null, DateTimeOffset.UtcNow, _expected.Message));
     }
 
+    internal void Rejected(Entry _claim, Entry? _original)
+    {
+        using var gate = Acquire();
+        if (_claim.Message != null || Read() != _claim) { throw new InvalidOperationException("panel changed"); }
+        if (_original != null) { Write(_original); }
+        else { File.Delete(FileName); }
+    }
+
     internal Entry Retire(Entry _expected)
     {
         using var gate = Acquire();

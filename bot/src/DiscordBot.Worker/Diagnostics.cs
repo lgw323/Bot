@@ -27,7 +27,7 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
         {
             return null;
         }
-        return new(file[1..], _line, _method, Path.GetFileNameWithoutExtension(file));
+        return new(file[1..], _line, _method);
     }
 
     private static Location? FindOrigin(StackTrace _trace, string? _file = null)
@@ -36,6 +36,11 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
         {
             var method = frame.GetMethod();
             var type = method?.DeclaringType;
+            // Do not attribute a throw in another source file to the Worker that awaited it.
+            if (_file == null && type?.Assembly != typeof(Diagnostics).Assembly && frame.GetFileLineNumber() > 0)
+            {
+                return null;
+            }
             if (type?.Assembly != typeof(Diagnostics).Assembly || _file != null && frame.GetFileName() != _file)
             {
                 continue;
@@ -79,8 +84,10 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
         }
         if (_error is VoiceFault voice)
         {
-            causes = [causes.Count > 1 ? causes[1] with { Origin = causes[0].Origin ?? causes[1].Origin }
-                : new("VoiceFault", causes[0].Origin), new(voice.Gateway + "_" + voice.Decoder, null), new(voice.Rtp, null)];
+            // The journal has three slots. Keep the inner exception at its own site and the wrapper site with the gateway evidence.
+            var outer = new Cause("VoiceFault", causes[0].Origin);
+            var nested = causes.Count > 1 ? causes[1] : null;
+            causes = [nested ?? outer, new(voice.Gateway + "_" + voice.Decoder, nested == null ? null : outer.Origin), new(voice.Rtp, null)];
         }
         string code = (_error is AggregateException { InnerException: { } inner } ? inner : _error) switch
         {
@@ -106,10 +113,11 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
             _ => "internal"
         };
         var handler = GetLocation(_file, _line, _method);
-        if (handler != null && FindOrigin(new StackTrace(1, true), _file) is { } site)
+        if (handler != null && FindOrigin(new StackTrace(1, true), _file) is { } site && site.Method == _method)
         {
             handler = handler with { Class = site.Class };
         }
+        else { handler = null; }
         Incident incident = new(_event, code, _correlation, _attempt, _limit, _state,
             _clock.GetUtcNow().ToOffset(TimeSpan.FromHours(9)), handler, causes, _work, _cycle, Audio: _audio);
         return Publish(incident);

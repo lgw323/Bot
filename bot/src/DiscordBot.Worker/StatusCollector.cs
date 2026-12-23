@@ -82,6 +82,8 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
             data = Time(report, "data"),
             due = Time(report, "due"),
             phase = Text(report, "phase"),
+            reason = Text(report, "reason"),
+            attempt = Get(report, "attempt") is { ValueKind: JsonValueKind.Number } count && count.TryGetInt32(out int n) ? n : (int?)null,
             daily = Get(report, "daily").ValueKind == JsonValueKind.True
         });
         var timers = JsonSerializer.Serialize(new[] { new { unit = "discordbot-backup.timer", next = Time(backup, "next") * 1000000 } });
@@ -171,9 +173,10 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
             data = start - 115,
             verified = start - 110,
             status = "success",
-            daily = false
+            daily = true
         });
-        var timers = JsonSerializer.Serialize(new[] { new { unit = "discordbot-backup.timer", next = (start + 1800) * 1000000 } });
+        long next = (start + 18000) / 86400 * 86400 + 86400 - 18000;
+        var timers = JsonSerializer.Serialize(new[] { new { unit = "discordbot-backup.timer", next = next * 1000000 } });
         return new(_time, () => new(_time.GetUtcNow().ToUnixTimeSeconds(), summary, timers, true, true, true, []));
     }
 
@@ -185,19 +188,19 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
             var sample = _read();
             if (now - sample.Observed is < 0 or > 60)
             {
-                return new(Backup.Unknown, null, null);
+                return new(Backup.Unknown with { Result = "오래된 관측 또는 시각 불일치" }, null, null);
             }
             var backup = Backup.Read(sample.Summary, sample.Observed, now, Next(sample.Timers), sample.Active);
             var job = sample.Jobs.Where(_x => (_x.Unit is "discordbot-backup.service" or "discordbot-backup-retry.service" or
                 "discordbot-backup-daily.service") && _x.Result != "exec-condition" && _x.Finished > 0 && _x.Finished <= sample.Observed)
                 .MaxBy(_x => _x.Finished);
-            if (job?.Result is "failed" or "exit-code" or "timeout" or "oom-kill" or "signal" or "core-dump" && sample.Summary.Length <= 4096)
+            if (backup.Signal?.Waiting != true && job?.Result is "failed" or "exit-code" or "timeout" or "oom-kill" or "signal" or "core-dump" && sample.Summary.Length <= 4096)
             {
                 using var doc = JsonDocument.Parse(sample.Summary, new JsonDocumentOptions { AllowDuplicateProperties = false });
                 if (!doc.RootElement.TryGetProperty("data", out var point) || point.ValueKind != JsonValueKind.Number ||
                     job.Finished > point.GetDouble())
                 {
-                    backup = backup with { Result = "백업 서비스 실패" };
+                    backup = backup with { Result = "백업 서비스 실패", Signal = backup.Signal is { Success: true } ? null : backup.Signal };
                 }
             }
             return new(backup, sample.Protected, sample.Pending, sample.Update, sample.Manual, sample.Inbox);
