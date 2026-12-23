@@ -6,12 +6,16 @@
 
 | 대상 | 실행 경로와 확인 방법 |
 |---|---|
-| discord-bot.service | C# Worker, .NET 10 ARM64. /opt/discordbot/current의 manifest를 검사한 뒤 --production으로 실행한다. 9010의 준비 응답으로 Gateway·명령·음악·DB를 확인한다. Worker 소스 146b44e, 승인 릴리스 r-4e1a84ac450d9cd4-87117c98238f8c1f. 직전 C# 복귀판은 bb43a43, r-43790f612733223b-87117c98238f8c1f다. |
+| discord-bot.service | C# Worker, .NET 10 ARM64. /opt/discordbot/current의 manifest를 검사한 뒤 --production으로 실행한다. 9010의 준비 응답으로 Gateway·명령·음악·DB를 확인한다. Worker 소스 8b7842c, 승인 릴리스 r-c11088227bb60ee4-87117c98238f8c1f. 직전 C# 복귀판은 146b44e, r-4e1a84ac450d9cd4-87117c98238f8c1f다. |
 | watch-web.service | ASP.NET Core 10 ARM64 독립판. 9000 공개, 9001 서명 제어, 9011 상태. 서버당 4방·전체 8방. /opt/watch-relay/active.json의 current와 직전 C# 압축본을 대조한다. |
 | discordbot-backup | 독립 Python 런타임과 rotation-v1. 매일 04:00 KST, discordbot-backup.timer가 discordbot-backup-daily.service를 실행한다. 수동 실행은 discordbot-backup.service, 재시도는 별도 타이머이다. |
 | 운영 관측 | pi-status와 상태판에서 서비스·예약·최근 결과·시각을 따로 본다. Discord 관리자 채널은 봇 관련 사건만 다룬다. |
 
-2026-12-23 KST에 146b44e 전환 전 암호화 사본을 만들고 14:38:36에 원격 격리 복원, 14:38:42에 순환을 확인했다. 14:39:54에 Worker가 기동했다. 정지 요청부터 준비 확인까지 83.614초였다. 이전 실행판 격리 복원과 타이머 재개가 끝났으나 마지막 Discord 재조회가 실패했다. 영수증의 deployed와 success를 함께 확인한다. 실제 두 채널에 배너와 그래프가 표시됐지만 #로그의 수치 편집마다 같은 파일의 ID가 바뀌었다. 이 판으로 복귀하면 첨부 재업로드에 유의한다.
+2026-12-23 KST에 수정판 8b7842c로 전환하기 전 운영 데이터의 암호화 백업을 15:16:44에 원격 격리 복원하고 15:16:51에 순환을 마쳤다. Worker는 15:18:03에 기동했고 정지 요청부터 준비 확인까지 81.657초가 걸렸다. 직전판의 격리 복원, 타이머 재개와 Discord 재조회까지 완료했다. 영수증의 단계가 complete이고 deployed·restored·success가 모두 참인지 확인한다.
+
+실제 #로그는 15:19:13과 15:19:44 사이, #사용량은 당일 조회 성공 846회에서 848회로 바뀌는 동안 같은 메시지와 배너·그래프 ID를 유지했다. 최근 100건에서 각 상태창의 중복을 검사했다. 재기동으로 #사용량 그래프 내용이 바뀌었을 때는 그래프의 ID만 바뀌고 배너 ID는 유지됐다.
+
+직전판 146b44e는 원격 복원과 전환에는 성공했으나 마지막 재조회가 실패했다. 정지 요청부터 준비 확인까지 83.614초였다. 이 판으로 복귀하면 두 임베드를 그대로 읽을 수 있지만 일반 수치 편집에도 이미지를 다시 올리므로 첨부 ID를 재점검한다.
 
 Windows에서는 소스를 관리하고 Pi에서는 검토된 릴리스만 실행한다. 시작 전에 중앙 등록표의 PC·GitHub·Pi 참조, 고정된 SSH 호스트 키, 서비스 사용자와 적용된 유닛을 대조한다. 다음 조회는 Pi 로컬에서 수행한다. 원문 로그나 사용자 정보를 외부로 보내지 않는다.
 
