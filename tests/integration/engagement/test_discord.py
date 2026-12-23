@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -289,3 +291,25 @@ async def test_mention_help_explains_actual_seven_commands_and_visibility(servic
         assert len(card) < 6000 and len(card.fields) <= 25
     finally:
         await bot.close()
+
+
+@pytest.mark.asyncio
+async def test_birthday_commands_recover_after_busy_writer(service, database):
+    cog = EngagementCog(service)
+    target = member()
+    for command, args, expected in (
+        (cog.register_birthday, (target, 2, 29), 1),
+        (cog.delete_birthday, (target,), 0),
+    ):
+        with closing(sqlite3.connect(database.config.path, isolation_level=None)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            failed = interaction(42)
+            await command.callback(cog, failed, *args)
+            assert failed.followup.send.call_args.kwargs["ephemeral"] is True
+            assert len(await service.birthdays(100)) == 1 - expected
+            writer.rollback()
+
+        retried = interaction(42)
+        await command.callback(cog, retried, *args)
+        assert retried.followup.send.call_args.kwargs["ephemeral"] is True
+        assert len(await service.birthdays(100)) == expected

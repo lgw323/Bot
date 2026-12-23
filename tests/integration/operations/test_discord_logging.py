@@ -177,3 +177,40 @@ async def test_follow_callback_receives_confirmed_discord_message_id():
     await owner.deliver_one()
     assert delivered == [991]
     await owner.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delay", [-1, 31, float("inf"), float("nan")])
+async def test_invalid_rate_limit_delay_does_not_requeue(delay):
+    owner, _, channel = fixture()
+    try:
+        channel.send.side_effect = discord.RateLimited(delay)
+        owner.enqueue(Notice("synthetic", "safe", 0))
+        await owner.deliver_one()
+        assert not owner.queue and owner.failures == 1
+        channel.send.assert_awaited_once()
+    finally:
+        await owner.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sdk", [True, False])
+async def test_rejected_notice_reuses_nonce_only_when_retry_is_due(sdk):
+    owner, now, channel = fixture()
+    try:
+        rejection = discord.RateLimited(10) if sdk else discord.HTTPException(
+            SimpleNamespace(status=429, reason="Synthetic"), {"message": "synthetic", "code": 0})
+        channel.send.side_effect = [rejection, None]
+        owner.enqueue(Notice("synthetic", "safe", 0))
+        await owner.deliver_one()
+        due = 10 if sdk else 5
+        now[0] = due - 0.1
+        await owner.deliver_one()
+        channel.send.assert_awaited_once()
+        now[0] = due
+        await owner.deliver_one()
+        first, second = channel.send.await_args_list
+        assert first.kwargs["nonce"] == second.kwargs["nonce"]
+        assert not owner.queue and owner.delivered == 1
+    finally:
+        await owner.stop()
