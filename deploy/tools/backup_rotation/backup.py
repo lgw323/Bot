@@ -107,6 +107,7 @@ def failure_code(error):
     if not isinstance(error, ConflictError):
         return type(error).__name__
     codes = {
+        "worker state changed during snapshot": "worker_state_changed",
         "another operation owns the lock": "operation_lock",
         "preserved backup artifact capacity reached": "local_capacity",
         "backup artifact capacity reached; inspect failed publications": "local_capacity",

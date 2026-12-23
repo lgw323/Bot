@@ -55,6 +55,24 @@ class StatusTests(unittest.TestCase):
             archive.write_bytes(b"changed")
             self.assertIsNone(read(root))
 
+    def test_conflict_is_correlated_and_filtered(self):
+        row = self.sample["backups"]["discordbot"]
+        row.update(attempt=1, phase="snapshot")
+        report = dict(status="waiting", phase="snapshot", attempt=1, attempted=self.now.timestamp(),
+                      reason="ConflictError/worker_state_changed")
+        adapter["correlate"](self.sample, report)
+        def result():
+            return project(self.sample, now=self.now)["extensions"]["backups"]["discordbot"]
+        self.assertEqual(result()["reason"], report["reason"])
+        self.assertEqual(result()["attempt"], 1)
+        for change in [dict(attempt=2), dict(phase="publish"), dict(attempted=1), dict(status="failed")]:
+            row.pop("reason", None)
+            adapter["correlate"](self.sample, report | change)
+            self.assertNotIn("reason", result())
+        row.update(reason="ConflictError/private", attempt=True)
+        self.assertNotIn("reason", result())
+        self.assertNotIn("attempt", result())
+
     def test_bad_results_and_age(self):
         for value in (False, "exec-condition ", [], "private"):
             self.sample["timers"]["discordbot-manual.timer"]["result"] = value

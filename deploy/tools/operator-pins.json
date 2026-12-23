@@ -14,11 +14,11 @@
   },
   "backup": {
     "99-rotation-v1.conf": "b53a66d2175d69de0d7476423d892e4b7be8886b39674aa4dbe2e76d9d2954d2",
-    "backup.py": "99a309ea9c51d7935c7fd879c849f01d2d496ca0de4d43dbe0ad0d2b2370a96f",
+    "backup.py": "5ca18623436758b19dbc30fc876455f430255f66d981c455df5769f256ef407d",
     "discordbot-backup-retry.service": "745abecdedf712244b3865d8fe4407d91d206276555c8d3987da8750840f02ce",
     "discordbot-backup-retry.timer": "85d77308b397ee1cd888af0b28be9872e243e79f84518bc54ffc90a9b7a90fbf",
     "preserve.patch": "2bb6cd8f88c7f7d91a4bd1829071ce5c0da8e8647f5d772b2b74dafc1b366d1d",
-    "retry.py": "373f13f497c5ef832f60b5fb417c5f34198e77edee303a72f2607deff8e81b91",
+    "retry.py": "01b1757e9c59539a37b2eefbe8b2fb91bc8caa334ca87adecacd66fc1de0ed2e",
     "rotation.py": "17ab0f81ae5b128db4b65719d5d6baf18c1eb2faeea27a1894a312a704a77ccb"
   },
   "base": {
@@ -55,7 +55,7 @@
     "discordbot-backup-state@.service": "a7913d57e39cd61c9736b48a2ea07642e90a0201ae17c4283c91043f48a7d3a6",
     "discordbot-panel-status.service": "d93f6c0df8200fcf177821de22ee518ecfec8403bb441d1dfc9b88acea0d3cd7",
     "discordbot-panel-status.timer": "9f90f3ac8ef86b087aa1c30c5ea91afa569d063c218b12022d46e7b2a74e837d",
-    "project_status.py": "b2a65cf6dc84776a6bc9ce43beee74aa81c3d0ff37d2d0635fe40b203399e792",
+    "project_status.py": "082028bb7906fade216df8feb68d22379dc9658eccd310882b79fd785f9c2f04",
     "worker_release.py": "6a007781784ebd695fd5a4ba58b6bda30b90f35ba252e2983caa27f69d294926"
   }
 }

@@ -303,9 +303,50 @@ async def test_end_to_end(backup,store,tmp_path):
     assert await isolated.restore(tmp_path/'alt.db',RELEASE,candidates=(alternate,))==alternate
 
 
+@pytest.mark.parametrize('reason, waits', [
+    ('worker state changed during snapshot', [300, 900, 0]),
+    ('another operation owns the lock', [0]), ('private error', [0])])
+def test_snapshot_failure_does_not_publish(tmp_path, monkeypatch, reason, waits):
+    from types import SimpleNamespace
+    import retry
+    (tmp_path / 'remote-work').mkdir()
+    journal = retry.Journal(tmp_path)
+    now = 1798000000
+    monkeypatch.setattr(r, 'marker', lambda _: {'identity': 'prior'})
+    monkeypatch.setattr(r, 'precheck', lambda *_: ['prior'])
+    monkeypatch.setattr(r, 'sha', lambda _: 'hash')
+    monkeypatch.setattr(retry, 'remote_view', lambda *_: ('head', ['prior']))
+    create = AsyncMock(side_effect=ConflictError(reason))
+    monkeypatch.setattr(retry, 'create', create)
+    store = AsyncMock()
+    for attempt, wait in enumerate(waits):
+        with pytest.raises(ConflictError):
+            retry.run(SimpleNamespace(backups=tmp_path, state=tmp_path, backup_remote=None),
+                      None, RELEASE, None, None, failure_code, r.POLICY,
+                      mode='retry' if attempt else '', journal=journal, clock=lambda: now,
+                      make_store=lambda _: store)
+        report = read_json(journal.status)
+        assert report['attempt'] == attempt and report['phase'] == 'snapshot'
+        assert 'private' not in report['reason']
+        assert report['status'] == ('waiting' if wait else 'failed')
+        assert report['due'] == (now + wait if wait else 0)
+        now += wait
+    assert journal.load() is None
+    assert create.call_count == len(waits)
+    store.publish.assert_not_called()
+
+
 def test_retry_bounds_and_reconciliation(tmp_path):
     from retry import plan, run_due
     lock = ExclusiveLock(tmp_path / "retry.lock")
+    code = failure_code(ConflictError("worker state changed during snapshot"))
+    assert code == "ConflictError/worker_state_changed"
+    assert plan(0, 0, code, "snapshot").due == 300
+    assert plan(0, 1, code, "snapshot").due == 900
+    assert plan(0, 2, code, "snapshot") is None
+    assert plan(0, 0, code, "snapshot", identity="written") is None
+    assert plan(0, 0, code, "publish") is None
+    assert plan(0, 0, "ConflictError/unknown", "snapshot") is None
     assert plan(0, 0, "sqlite/busy", "snapshot").due == 300
     assert plan(301, 1, "sqlite/locked", "snapshot").due == 1201
     assert plan(1201, 2, "sqlite/busy", "snapshot") is None
