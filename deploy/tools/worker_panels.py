@@ -77,6 +77,25 @@ def request(route, data=None):
         conn.close()
 
 
+def images(item):
+    # Discord may remove embedded files from attachments while keeping their signed CDN URLs.
+    files = {f['filename']: f['id'] for f in item['attachments']}
+    require(len(item['embeds']) == 2 and len(files) == len(item['attachments']))
+    channel = item['channel_id']
+    for embed, prefix in zip(item['embeds'], ('panel-', 'trend-')):
+        image = embed['image']
+        url = image['url'].split('?')[0]
+        match = re.fullmatch(r'https://(?:cdn\.discordapp\.com|media\.discordapp\.net)/attachments/'
+                             + re.escape(channel) + r'/([1-9][0-9]*)/(' + prefix + r'[A-Za-z0-9_-]+\.png)', url)
+        if match:
+            ident, filename = match.groups()
+            require(files.setdefault(filename, ident) == ident)
+        else:
+            require(url.startswith('attachment://' + prefix) and url.removeprefix('attachment://') in files)
+    require(len(files) == len(set(files.values())) == 2)
+    return files
+
+
 def inspect(mode):
     pin = read(Path('/etc/discordbot/csharp-approved.json'))
     log = read(STATE / 'operations-panel.json')
@@ -106,24 +125,36 @@ def inspect(mode):
             continue
         body = item['embeds'][-1]
         require(body['title'] == TITLES[kind])
-        if mode == 'before':
+        if mode == 'before' and len(item['embeds']) == 1:
             require(legacy(item, kind, nonce) is None)
             continue
         require(body['footer']['text'].endswith(' · 패널: ' + nonce) and len(item['embeds']) == 2)
         require('ops:v2:refresh' in controls(item) if kind == 'Log' else not controls(item))
-        files = {f['filename']: f['id'] for f in item['attachments']}
-        require(len(files) == 2 and all(any(f.startswith(prefix) and e['image']['url'].split('?')[0].endswith('/' + f)
-                                           for f in files) for e, prefix in zip(item['embeds'], ('panel-', 'trend-'))))
+        files = images(item)
         page = request(f'{channel}/messages?limit=100')
         require(not any(m['author']['id'] == str(pin['App']) and m['id'] != str(mid)
                         and any(e.get('title') == TITLES[kind] for e in m['embeds']) for m in page))
-        if kind == 'Log':
-            time.sleep(36)
-            again = fetch()
-            require(again.get('edited_timestamp') != item.get('edited_timestamp') and
-                    {f['filename']: f['id'] for f in again['attachments']} == files)
+        if kind == 'Log' and mode == 'after':
+            # One interval may cross a graph refresh. A changed ID for the same file is never valid.
+            for _ in range(2):
+                time.sleep(36)
+                again = fetch()
+                updated = images(again)
+                require(all(updated[name] == files[name] for name in files.keys() & updated.keys()))
+                if updated == files and again.get('edited_timestamp') != item.get('edited_timestamp'):
+                    break
+                files, item = updated, again
+            else:
+                raise ValueError('no stable edit')
 
 
 if __name__ == '__main__':
     require(os.geteuid() != 0 and sys.argv[1:] in (['before'], ['after'], ['legacy']))
-    inspect(sys.argv[1])
+    try:
+        inspect(sys.argv[1])
+    except Exception as error:
+        import traceback
+        frames = traceback.extract_tb(error.__traceback__)
+        line = next(frame.lineno for frame in reversed(frames) if frame.filename == __file__ and frame.name != 'require')
+        print(f'panel_check_{line}', flush=True)
+        sys.exit(1)

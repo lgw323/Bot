@@ -63,12 +63,17 @@ def quiescent(ctl):
 
 def panels(folder, mode):
     # Only the service UID receives the existing systemd credential. No Gateway session.
-    subprocess.run(['/usr/bin/systemd-run', '--quiet', '--wait', '--collect', '--pipe',
+    result = subprocess.run(['/usr/bin/systemd-run', '--quiet', '--wait', '--collect', '--pipe',
                     '-p', 'User=discordbot', '-p', 'Group=discordbot', '-p', 'ProtectSystem=strict',
                     '-p', 'NoNewPrivileges=yes', '-p', 'ProtectHome=yes', '-p', 'PrivateTmp=yes',
                     '-p', 'LoadCredential=discord_token:/etc/discordbot/secrets/discord_token',
                     '-p', 'RuntimeMaxSec=150', '/usr/bin/python3', '-IB', '-', mode],
-                   input=(folder / 'worker_panels.py').read_bytes(), capture_output=True, timeout=165, check=True)
+                   input=(folder / 'worker_panels.py').read_bytes(), capture_output=True, timeout=165)
+    if result.returncode:
+        reason = result.stdout.strip()
+        if re.fullmatch(rb'panel_check_[0-9]{1,4}', reason):
+            raise RuntimeError(reason.decode('ascii'))
+        raise RuntimeError('panel_service')
 
 
 def service(args, user='discordbot'):
@@ -166,11 +171,12 @@ def promote(folder, spec, report):
             super().stop(recovering=recovering)
 
         def restart(self, target):
-            if target == old and (rollback or self.started_candidate):
+            # Only the last single-embed release needs conversion. Its successor reads current cards.
+            if target == old == '43790f612733223be37c2415e4a03ad65e7ea759' and (rollback or self.started_candidate):
                 report('legacy_cards')
                 try:
                     panels(folder, 'legacy')
-                except subprocess.SubprocessError:
+                except (subprocess.SubprocessError, RuntimeError):
                     report('legacy_readback_failed', cards=False)
             self.started_candidate |= target == new
             super().restart(target)

@@ -38,7 +38,7 @@ curl -fsS http://127.0.0.1:9011/health/ready
 
 ## 배포와 독립 복귀
 
-C# 단독 승격과 복귀에는 [통합 실행 절차](../deploy/runbooks/approved-operators.md#current-c-worker-on-independent-watch)를 사용한다. 비관리자 준비 후 한 번의 대화형 sudo로 등록과 전환을 실행한다. 연결이 끊겨도 같은 영수증의 작업 ID로 조회한다. 배포 완료와 Discord 재조회 성공을 구분한다. 구판으로 복귀하면 저장된 세대·채널·작성 봇을 확인하고 단일 임베드와 구판 조작부로 환원한다. 메시지 ID와 발송 영수증은 유지한다.
+C# 단독 승격과 복귀에는 [통합 실행 절차](../deploy/runbooks/approved-operators.md#current-c-worker-on-independent-watch)를 사용한다. 비관리자 준비 후 한 번의 대화형 sudo로 등록과 전환을 실행한다. 연결이 끊겨도 같은 영수증의 작업 ID로 조회한다. 배포 완료와 Discord 재조회 성공을 구분한다. 두 임베드를 지원하는 버전 간에는 카드를 그대로 둔다. 단일 임베드 구판으로 복귀하면 저장된 세대·채널·작성 봇을 확인하고 단일 임베드와 구판 조작부로 환원한다. 메시지 ID와 발송 영수증은 유지한다.
 
 1. [승인 도구 절차](../deploy/runbooks/approved-operators.md)의 버전별 조건을 확인한다. 원격 main의 검토한 SHA와 직전 비공개 승인 번들에서 새 번들을 작성한다. 공개 소스, 비공개 승인 커밋, ARM64 파일 목록 해시, manifest 해시는 서로 다르다. 기존 Git 이력과 직전 압축본을 보존한다.
 2. [Watch 절차](../deploy/runbooks/watch-independent.md)로 별도 승격한다. 방·목록·초대·작업을 확인한다. 교체 중 Bot PID를 유지한다. 이전 C# 압축본의 파일 목록과 복원, 대기 거래 없음, 외부 준비 응답을 확인한다. Python 복귀판이 필요한 상태에서는 Bot을 교체하지 않는다.
