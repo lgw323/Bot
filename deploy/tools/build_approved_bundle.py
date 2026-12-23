@@ -115,7 +115,7 @@ def retain_equivalent_python(source: Path, release: Path, current: dict[bytes, b
     return retained
 
 
-def build(source: Path, previous: Path, candidate: str, output: Path) -> dict[str, str | int]:
+def build(source: Path, previous: Path, candidate: str, output: Path, *, worker: bool = False) -> dict[str, str | int]:
     if not FULL_SHA.fullmatch(candidate) or git(source, 'cat-file', '-t', candidate).strip() != b'commit':
         raise ValueError('candidate must be the full SHA of an existing local commit')
     previous = previous.resolve(strict=True)
@@ -132,7 +132,9 @@ def build(source: Path, previous: Path, candidate: str, output: Path) -> dict[st
         retained = retain_equivalent_python(source, repo, current, old)
         report = {'source': candidate, 'previous': parent, 'approved': parent, 'status': 'unchanged',
                   'retained_python_eol': retained}
-        if current == old:
+        # A Worker-only release still needs a distinct, source-bound approval.
+        if current == old and (not worker or git(repo, 'show', '-s', '--format=%s', parent).strip()
+                               == f'Approved source {candidate}'.encode()):
             return report
 
         # Borrow only blobs referenced by the selected index entries. No public
@@ -142,7 +144,8 @@ def build(source: Path, previous: Path, candidate: str, output: Path) -> dict[st
         git(repo, 'read-tree', parent)
         changes = [b'0 ' + b'0' * 40 + b'\t' + name for name in sorted(old.keys() - current.keys())]
         changes.extend(current[name] + b'\t' + name for name in sorted(current) if old.get(name) != current[name])
-        git(repo, 'update-index', '-z', '--index-info', input_bytes=b'\0'.join(changes) + b'\0', env=alternate)
+        if changes:
+            git(repo, 'update-index', '-z', '--index-info', input_bytes=b'\0'.join(changes) + b'\0', env=alternate)
         tree = git(repo, 'write-tree', env=alternate).decode('ascii').strip()
         # Given the same two commits, produce the same reviewed release identity.
         stamp = max(int(git(source, 'show', '-s', '--format=%ct', candidate)),
@@ -173,9 +176,10 @@ def main() -> int:
     parser.add_argument('--previous', type=Path, required=True, help='previous standalone approved release bundle')
     parser.add_argument('--candidate', required=True, help='full 40-character reviewed source commit')
     parser.add_argument('--output', type=Path, required=True, help='new local bundle filename; unused when unchanged')
+    parser.add_argument('--worker', action='store_true', help='bind an independently reviewed Worker payload')
     args = parser.parse_args()
     try:
-        report = build(args.repo, args.previous, args.candidate, args.output)
+        report = build(args.repo, args.previous, args.candidate, args.output, worker=args.worker)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(f'Bundle preparation stopped: {error}', file=sys.stderr)
         return 1

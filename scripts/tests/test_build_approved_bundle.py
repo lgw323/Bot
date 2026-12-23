@@ -78,6 +78,18 @@ def test_changed_payload_uses_only_previous_history_and_committed_files(tmp_path
         builder.build(public, previous, sha, output)
 
 
+def test_worker_binds_source_without_altering_python_tree(tmp_path, histories):
+    old, public, previous = histories
+    change(public, 'bot/src/Worker.cs', 'fixture')
+    sha = commit(public, 'worker')
+    out = tmp_path / 'worker.bundle'
+    assert builder.build(public, previous, sha, out)['status'] == 'unchanged'
+    report = builder.build(public, previous, sha, out, worker=True)
+    assert report['tree'] == git(old, 'rev-parse', 'HEAD^{tree}')
+    assert report['approved'] != report['previous']
+    assert builder.build(public, out, sha, tmp_path / 'repeat.bundle', worker=True)['status'] == 'unchanged'
+
+
 def test_docs_tooling_and_excluded_tests_do_not_create_a_release(tmp_path, histories):
     old, public, previous = histories
     root = tool.parents[2]

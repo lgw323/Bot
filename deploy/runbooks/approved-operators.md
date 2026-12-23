@@ -65,6 +65,23 @@ Install the independent writer's pinned worker_state overlay from preserve.patch
 
 Install project_status.py beside the launcher and enable discordbot-panel-status.timer. Its --installed mode runs the local observer every 30 seconds. Pending or invalid Watch evidence must remain unknown. For offline checks use `bot/project_status.py` with a fresh v2 collector observation on stdin and an existing private output directory. Missing evidence remains unknown. Check the service, backup publisher and collector together before changing the two daily triggers to one 04:00 trigger. Confirm the first scheduled remote restore before retiring the prior recovery paths.
 
+## Current C# Worker on independent Watch
+
+Use the [Worker operator](../tools/worker_deploy.py) with the verified SSH alias bot and the existing private bundle. Verify the reviewed public tree against remote main, run the Windows and Pi isolated checks, and compare the exact payload inventory (including approved Linux libdave.so). Keep the new bundle, receipt and result outside tracked files. Use a fresh receipt path. For the same Python tree, --worker binds the separately reviewed ARM64 build to a new approval without changing the Python files.
+
+```powershell
+python -IB deploy/tools/build_approved_bundle.py --worker --previous $PriorBundle --candidate $PublicSHA --output $Bundle
+python -IB deploy/tools/worker_deploy.py stage --arm $Arm --bundle $Bundle --previous $PreviousApproval --source $PublicSHA --receipt $Receipt
+python -IB deploy/tools/worker_deploy.py submit --receipt $Receipt
+python -IB deploy/tools/worker_deploy.py observe --receipt $Receipt
+```
+
+Stage validates uploaded bytes before authentication. Submit once in an interactive terminal. The reviewed loader copies only verified bytes into a private job and submits one transient systemd unit. A lost connection does not authorize a second submission. Observe uses the job ID in the same receipt. A missing or interrupted result needs reconciliation against pi-status releases, the controller transaction, service readiness and timers. A failure during readback can leave a healthy release deployed. Inspect that release before any further action.
+
+The [host transaction](../tools/worker_transaction.py) verifies installed pins and the previous archive under controller.lock. It registers the writer and projection under operations.lock, checks the native candidate as the service user, and uses the existing promotion controller for backup, switch, recovery and finalization. Failure before stopping must leave the old service active. Unknown ownership, voice activity, pending publication or mismatched code blocks admission. Check the fresh independent restore, readiness, previous archive, unchanged Watch identity and all timers. Preserve diagnostic evidence on failure.
+
+For an authorized reversal after a settled deployment, use stage with --mode rollback, the same approval pair and a new receipt, then submit and observe once. The stopped-service [panel adapter](../tools/worker_panels.py) restores one embed and the old controls only on owned messages with matching receipts and generation. It removes the new attachments and restores pending incident controls without replaying notifications. Check cards separately if Discord is unavailable. Do not revert live data. The legacy controller below remains for non-Worker promotions and interrupted transaction recovery.
+
 ## Approved code promotion and rollback
 
 1. Compare the active manifest and health of both services with the approved bundle ref, wheel lock, predecessor receipt and timer source. Check the backup service uses the independent rotation entry point. Prepare a new standalone bundle with `build_approved_bundle.py --previous <prior-bundle> --candidate <reviewed-public-commit> --output <new-bundle>`. An unchanged projection needs no promotion. Check the resulting private approved ref and digest independently.
