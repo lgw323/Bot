@@ -17,5 +17,6 @@ deploy/tools/backup_rotation/** text eol=lf
 bot/src/DiscordBot.Worker/CardFonts/*.txt -text -whitespace
 bot/src/DiscordBot.Worker/Schema5.txt text eol=lf
 bot/assets/music/*.svg text eol=lf
+deploy/tools/worker_*.py text eol=lf
 bot/*.py text eol=lf
 bot/99-worker.conf text eol=lf

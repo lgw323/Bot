@@ -99,7 +99,7 @@ public sealed class AdminIntegrationTests
         Assert.Contains("최종 실패", fields);
         Assert.DoesNotContain("private", fields);
         f.Clock.Advance(61);
-        Assert.Equal(Backup.Unknown, collector.Read().Backup);
+        Assert.Contains("오래된 관측", collector.Read().Backup.Result);
         Assert.Equal("미확인", collector.Read().Manual);
         File.WriteAllText(path.FullName, "{");
         Assert.Null(collector.Read().Blocked);

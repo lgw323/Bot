@@ -1,0 +1,334 @@
+using Discord;
+using System.Text.Json;
+
+namespace DiscordBot.Tests;
+
+public sealed class ConsoleTests
+{
+    private static string Body(Card _card) => _card.Embed.Title + _card.Embed.Description +
+        string.Join("\n", _card.Embed.Fields.Select(_f => _f.Value));
+
+    [Fact]
+    public async Task RateLimitIsNotAnUnknownSendAndImageFailureLeavesTextAsync()
+    {
+        using var f = new Fixture();
+        var store = new IncidentStore(f.Root, 1, 2, f.Clock);
+        var item = f.Log.Report(new IOException(), Operation.Database, Guid.NewGuid());
+        store.Record(item);
+        await Assert.ThrowsAsync<Discord.Net.RateLimitedException>(() => store.DeliverAsync(store.Snapshot().Single(),
+            _ => throw new Discord.Net.RateLimitedException(null!)));
+        var row = store.Snapshot().Single();
+        Assert.False(row.Searching);
+        Assert.True(row.Retry > f.Clock.Now);
+        f.Clock.Advance(31);
+        await store.DeliverAsync(row, _ => Task.FromResult<ulong?>(90));
+        Assert.Equal(90UL, store.Snapshot().Single().Message);
+        var panels = new PanelStore(f.Root, 2);
+        var active = panels.Published(panels.Claim().Nonce, 100);
+        var claim = panels.Rotate(active);
+        panels.Rejected(claim, active);
+        Assert.Equal(active, panels.Read());
+        Assert.Throws<InvalidOperationException>(() => panels.Rejected(claim, active));
+        Assert.Null(await PanelSamples.RenderAsync(() => throw new InvalidDataException("private"), f.Log, default));
+        var card = Admin.Panel("bot", Backup.Unknown, null, null, false, _bot: BotSnapshot.Capture(-1, false, item));
+        Assert.Contains("연결 미확인", Body(card));
+        Assert.NotNull(card.Components);
+        Assert.Null(card.Embed.Image);
+    }
+
+    [Fact]
+    public void BoundedSamplesDoNotConnectMissingOrOldMeasurements()
+    {
+        var samples = new PanelSamples();
+        var clock = new Clock();
+        BotSnapshot Push(double? _cpu) => new("시험", "시험", -1, false, "기록 없음") { Observed = clock.Now, Cpu = _cpu };
+        string State(BotSnapshot[] _points) => PanelSamples.Condition(_points, _b => _b.Cpu, clock.Now);
+        Assert.Equal("표본 부족", State(samples.Read(Push(0))));
+        Assert.Single(samples.Read(Push(3)));
+        clock.Advance(30);
+        var points = samples.Read(Push(null));
+        Assert.Equal("수집 실패", State(points));
+        clock.Advance(61);
+        Assert.Equal("오래된 표본", State(points));
+        Assert.Equal("표본 부족", State(samples.Read(Push(1))));
+        clock.Advance(90);
+        Assert.Equal("관측 공백", State(samples.Read(Push(1))));
+        for (int i = 0; i < 200; i++)
+        {
+            clock.Advance(30);
+            points = samples.Read(Push(i));
+        }
+        Assert.Equal(61, points.Length);
+        Assert.Equal("", State(points));
+        using var art = new CardArt();
+        using var canvas = new CardCanvas(art, [], default);
+        var bytes = canvas.ConsoleImage(points, true, clock.Now);
+        Assert.InRange(bytes.Length, 1000, 500000);
+    }
+
+    [Fact]
+    public async Task ProjectedWorkerConflictReachesIncidentAsync()
+    {
+        using var f = new Fixture();
+        var now = DateTimeOffset.UtcNow;
+        f.Clock.Now = now;
+        string source = Environment.GetEnvironmentVariable("BOT_REFERENCE_SRC")!;
+        var info = new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("BOT_PYTHON")!)
+        {
+            RedirectStandardInput = true,
+            UseShellExecute = false,
+            ArgumentList = { "-IB", Path.Combine(source, "..", "bot", "project_status.py"), f.Root.FullName }
+        };
+        var sample = new
+        {
+            version = 2,
+            time = now,
+            backups = new
+            {
+                discordbot = new
+                {
+                    status = "waiting",
+                    attempted = now,
+                    attempt = 1,
+                    reason = "ConflictError/worker_state_changed",
+                    phase = "snapshot",
+                    due = now.AddMinutes(15),
+                    daily = true
+                }
+            }
+        };
+        using var process = System.Diagnostics.Process.Start(info)!;
+        await process.StandardInput.WriteAsync(JsonSerializer.Serialize(sample));
+        process.StandardInput.Close();
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(0, process.ExitCode);
+        var result = StatusCollector.FromFile(f.Clock, new FileInfo(Path.Combine(f.Root.FullName, "bot-status.json"))).Read();
+        var item = result.Backup.Signal!.Change(null)!;
+        Assert.Equal(2, item.Attempt);
+        Assert.Equal(Recovery.Scheduled, item.State);
+        string card = Body(Admin.Error(item, "latest"));
+        Assert.Contains("스냅샷 중 Worker 상태 변경", card);
+        Assert.Contains("원격 게시 미실행", card);
+    }
+
+    [Fact]
+    public async Task BackupConflictWaitsForNewVerifiedEvidenceAsync()
+    {
+        using var f = new Fixture();
+        IncidentStore Open() => new(f.Root, 11, 22, f.Clock);
+        var store = Open();
+        long start = f.Clock.Now.ToUnixTimeSeconds();
+        BackupSignal Sample(string _state, long _verified, string _reason = "ConflictError/remote_readback")
+        {
+            long now = f.Clock.Now.ToUnixTimeSeconds();
+            string json = JsonSerializer.Serialize(new
+            {
+                status = _state,
+                attempted = now - 2,
+                attempt = 1,
+                reason = _reason,
+                phase = "publish",
+                data = _verified - 15,
+                verified = _verified,
+                daily = true,
+                due = now + 90
+            });
+            return Backup.Read(json, now, now, null, false).Signal!;
+        }
+        var failure = Sample("failed", start - 100);
+        var first = failure.Change(null)!;
+        Assert.Contains("원격 기준 변경", Body(Admin.Error(first, "latest")));
+        Assert.Null(failure.Change(first));
+        Assert.Null(Sample("success", start - 100));
+        store.Record(first);
+        await store.DeliverAsync(store.Snapshot().Single(), _ => Task.FromResult<ulong?>(333));
+        f.Clock.Advance(30);
+        var retry = Sample("waiting", start - 100).Change(first)!;
+        store.Record(retry);
+        Assert.Equal(Recovery.Scheduled, retry.State);
+        Assert.NotNull(retry.Next);
+        f.Clock.Advance(30);
+        var last = Sample("failed", start - 100).Change(retry)!;
+        store.Record(last);
+        Assert.Equal(Recovery.Failed, last.State);
+        Assert.DoesNotContain("private", Sample("failed", start - 100, "@everyone/private").Summary);
+        f.Clock.Advance(120);
+        var success = Sample("success", start + 180);
+        store = Open();
+        store.Record(success.Change(store.Snapshot().Single().Item)!);
+        var row = Open().Snapshot().Single();
+        Assert.Equal(333UL, row.Message);
+        Assert.Equal(first.KoreanTime, row.Item.Started);
+        Assert.Equal(Recovery.Recovered, row.Item.State);
+        Assert.Contains("원격 게시 확인", Body(Admin.Error(row.Item, "latest")));
+        Assert.Null(success.Change(row.Item));
+    }
+
+    [Fact]
+    public void SeparateCyclesAndBoundDiagnosticsWithoutDroppingIdentifiers()
+    {
+        using var f = new Fixture();
+        var store = new IncidentStore(f.Root, 1, 2, f.Clock);
+        var first = f.Log.Report(new MediaFailure("unavailable_reported", new IOException("@everyone https://private/")),
+            Operation.Audio, Guid.NewGuid(), Recovery.First, 1, 3, Guid.NewGuid(), Guid.NewGuid());
+        var next = first with { CorrelationId = Guid.NewGuid(), CycleId = Guid.NewGuid() };
+        store.Record(first);
+        store.Record(next);
+        store.Record(first with { CycleId = next.CycleId, State = Recovery.Recovered });
+        var site = new Location("bot/MusicPlayer.cs", 45, new string('A', 128), new string('B', 128));
+        for (int i = 0; i < 14; i++)
+        {
+            f.Clock.Advance(1);
+            store.Record(first with
+            {
+                State = i == 13 ? Recovery.Failed : i % 2 == 0 ? Recovery.Scheduled : Recovery.Retrying,
+                KoreanTime = f.Clock.Now,
+                Attempt = i == 13 ? 3 : 2,
+                Handler = site,
+                WorkId = Guid.NewGuid(),
+                Causes = Enumerable.Repeat(new Cause("InvalidOperationException", site), 3).ToList()
+            });
+        }
+        store.Record(next with { State = Recovery.Recovered });
+        var row = store.Snapshot().Single(_r => _r.Item.CorrelationId == first.CorrelationId);
+        var card = Admin.Error(row.Item, "latest", row.Trail);
+        Assert.Equal(Recovery.Failed, row.Item.State);
+        Assert.Contains("3회 소진", card.Embed.Title);
+        string text = Body(card);
+        Assert.Contains("생략", text);
+        var restarted = Admin.Error(row.Item, "latest", [], card.Embed);
+        Assert.Contains(first.WorkId!.Value.ToString("N"), Body(restarted));
+        Assert.Contains(first.WorkId!.Value.ToString("N"), text);
+        Assert.Contains(row.Item.WorkId!.Value.ToString("N"), text);
+        Assert.Contains(first.CycleId!.Value.ToString("N"), text);
+        Assert.DoesNotContain(next.CorrelationId.ToString("N"), text);
+        Assert.DoesNotContain("private", text);
+        Assert.True(card.Embed.Length <= 6000);
+        Assert.All(card.Embed.Fields, _f => Assert.InRange(_f.Value.Length, 1, 1024));
+        Assert.DoesNotContain(card.Components!.Components.OfType<ActionRowComponent>().SelectMany(_a => _a.Components)
+            .OfType<ButtonComponent>(), _b => _b.CustomId.StartsWith("detail:", StringComparison.Ordinal));
+        var invalid = first with
+        {
+            Code = "secret",
+            Handler = new("C:/private/foo.cs", 3, "secret", "secret"),
+            Causes = [new("gw_private_4021_1_1_1_1_1_unknown", null), new("secret", null)]
+        };
+        string safe = Body(Admin.Error(invalid, "latest"));
+        Assert.DoesNotContain("secret", safe);
+        Assert.DoesNotContain("private", safe);
+    }
+
+    internal static async Task<IncidentStore.Row> PlaybackAsync(string _scenario)
+    {
+        using var fixture = new Fixture();
+        using var cache = new MediaCache(fixture.Root);
+        var log = fixture.Log;
+        var journal = new IncidentStore(fixture.Root, 1, 2, fixture.Clock);
+        var recovery = new VoiceRecovery(fixture.Clock);
+        var ready = new TaskCompletionSource<IncidentStore.Row>(TaskCreationOptions.RunContinuationsAsynchronously);
+        log.Changed += _item =>
+        {
+            journal.Record(_item);
+            if (_item.State == Recovery.Failed || _item.Code.EndsWith("_resumed", StringComparison.Ordinal))
+            { ready.TrySetResult(journal.Snapshot().Single()); }
+        };
+        async Task PlayAsync(Playing _state, Func<byte[], CancellationToken, Task> _send, CancellationToken _ct)
+        {
+            if (_scenario == "cache")
+            {
+                await cache.UseAsync("fixture", _ => Task.FromResult(Array.Empty<byte>()), (_, _) => Task.CompletedTask, _ct);
+                return;
+            }
+            if (_scenario == "source") { throw new MediaFailure("unavailable_reported"); }
+            Assert.True(recovery.Admit());
+            if (_state.Attempt == 1)
+            {
+                recovery.Lost();
+                throw new VoiceFault("voice_lost", "gw_Disconnected_4006_1_0_0_0_0", "rtp_0_0_0_0_0_0_0_0") { Close = 4006 };
+            }
+            recovery.Connected();
+            await _send(new byte[3840], _ct);
+            await Task.Delay(-1, _ct);
+        }
+        var saved = MusicTests.S_Empty with { Voice = 11, Current = MusicTests.S_Song, Session = "test" };
+        await using var player = new MusicPlayer(saved, new(fixture.Db), log, (_, _, _, _) => throw new InvalidOperationException(),
+            PlayAsync, (_, _) => Task.CompletedTask, (_wait, _) =>
+            {
+                fixture.Clock.Advance((int)_wait.TotalSeconds);
+                return Task.CompletedTask;
+            }, _recovery: recovery);
+        return await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task PlaybackEvidenceMatchesCurrentAttemptAsync()
+    {
+        var row = await PlaybackAsync("resume");
+        Assert.True(row.Item.Audio!.Sent);
+        Assert.Equal(1, row.Item.Audio.Successes);
+        var card = Admin.Error(row.Item, "latest", row.Trail);
+        string current = Body(card);
+        Assert.Contains("현재 시도 2회차 · 첫 로컬 RTP 확인", current);
+        Assert.Contains("종료 4006", card.Embed.Fields.Single(_f => _f.Name == "최초 실패 당시").Value);
+        Assert.Contains("자동 재접속 1회 · 성공 1회", current);
+        Assert.DoesNotContain("현재 시도 첫 RTP 미확인", current);
+        var mixed = row.Item with { Audio = row.Item.Audio with { Sent = false, Successes = 0 } };
+        var text = Body(Admin.Error(mixed, "latest"));
+        Assert.Contains("현재 시도 2회차 · 첫 로컬 RTP 확인", text);
+        Assert.Contains("자동 재접속 1회 · 성공 기록 없음", text);
+        Assert.DoesNotContain("연결 성공 0회", text);
+        var source = await PlaybackAsync("source");
+        var failure = Body(Admin.Error(source.Item, "latest", source.Trail));
+        Assert.Contains("음원 확보 실패", failure);
+        Assert.Contains("MediaFailure · 발생 미확인", failure);
+        Assert.DoesNotContain("VoiceFault", failure);
+        var cache = await PlaybackAsync("cache");
+        var trace = Body(Admin.Error(cache.Item, "latest", cache.Trail));
+        Assert.Contains("캐시 허용 범위", trace);
+        Assert.Contains("MediaCache.PinAsync", trace);
+        Assert.Contains("MusicPlayer.CycleAsync", trace);
+        Assert.Contains("MediaTools.cs L", trace);
+        Assert.Contains("MusicPlayer.cs L", trace);
+    }
+
+    [Theory]
+    [InlineData("voice_connect", "음성 연결")]
+    [InlineData("voice_write", "음성 송출")]
+    [InlineData("voice_dave_loop", "DAVE")]
+    [InlineData("ffmpeg_exit", "FFmpeg")]
+    public void FailureStageUsesReportedCode(string _code, string _stage)
+    {
+        using var f = new Fixture();
+        Exception error = _code == "ffmpeg_exit" ? new ToolFailure(false, "ffmpeg") :
+            new VoiceFault(_code, "gw_Disconnected_0_1_0_0_0_0", "rtp_0_0_0_0_0_0_0_0", new IOException("private"));
+        var item = f.Log.Report(error, Operation.Audio, Guid.NewGuid(), _cycle: Guid.NewGuid());
+        var card = Admin.Error(item, "latest");
+        Assert.Contains(_stage, card.Embed.Title);
+        Assert.Contains(_code == "ffmpeg_exit" ? "ToolFailure" : "VoiceFault", Body(card));
+        if (error is VoiceFault) { Assert.Contains("IOException", Body(card)); }
+        Assert.DoesNotContain("private", Body(card));
+    }
+
+    [Fact]
+    public void VoiceStagesSeparateCurrentAttemptFromFirstMeasurements()
+    {
+        using var f = new Fixture();
+        var id = Guid.NewGuid();
+        var fault = new VoiceFault("voice_rate_limited", "gw_Disconnected_4021_1_3_0_17_21_30_30_1_1_2_0", "rtp_18_56_20_21_24_34_0_1")
+        { Decoder = "running" };
+        var blocked = f.Log.Report(fault, Operation.Audio, Guid.NewGuid(), Recovery.Failed, 1, 3, id, Guid.NewGuid(),
+            new("voice_rate_limited", 4021, id, "voice_rate_limited", 4021, id, 0, 0, true));
+        var text = Body(Admin.Error(blocked, "latest"));
+        foreach (var key in new[] { "4021", "차단", "DAVE", "RTP", "FFmpeg", "청취 미확인" }) { Assert.Contains(key, text); }
+        var resumed = blocked with
+        {
+            State = Recovery.Retrying,
+            Code = "voice_lost_resumed",
+            Attempt = 2,
+            Audio = blocked.Audio! with { Halt = false, Attempts = 1, Successes = 1, Sent = true }
+        };
+        Assert.Contains("첫 로컬 RTP", Body(Admin.Error(resumed, "latest")));
+        Assert.Contains("30초 지속", Body(Admin.Error(resumed with { Code = "voice_lost_stable", State = Recovery.Recovered }, "latest")));
+        Assert.Contains("사용자 취소", Body(Admin.Error(resumed with { State = Recovery.Cancelled, Audio = resumed.Audio! with { User = true } }, "latest")));
+    }
+}

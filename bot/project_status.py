@@ -49,6 +49,22 @@ def protected(receipt):
     return None
 
 
+CONFLICTS = tuple("ConflictError/" + name for name in (
+    "worker_state_changed", "operation_lock", "local_capacity", "remote_capacity",
+    "remote_identity", "remote_readback", "restore_download", "restore_target", "unknown"))
+
+
+def correlate(sample, summary):
+    """The shared observer drops conflict codes. Match its exact attempt before enrichment."""
+    report = obj(obj(obj(sample).get("backups")).get("discordbot"))
+    started = obj(summary).get("attempted")
+    if (type(started) in (int, float) and 0 < started < 4102444800
+            and datetime.fromtimestamp(started, timezone.utc) == stamp(report.get("attempted"))
+            and type(summary.get("attempt")) is int
+            and all(summary.get(k) == report.get(k) for k in ("status", "phase", "attempt"))):
+        report["reason"] = allowed(summary.get("reason"), CONFLICTS)
+
+
 def project(sample, *, receipt=None, now=None):
     now = now or datetime.now(timezone.utc)
     observed = stamp(obj(sample).get("time"))
@@ -75,6 +91,12 @@ def project(sample, *, receipt=None, now=None):
     if allowed(report.get("status"), ("waiting", "running", "failed", "success")):
         backup.update(status=report["status"], daily=report.get("daily") is True,
                       phase=allowed(report.get("phase"), ("snapshot", "publish", "verify", "rotation")))
+        attempt = report.get("attempt")
+        if type(attempt) is int and 0 <= attempt <= 2:
+            backup["attempt"] = attempt
+        reason = allowed(report.get("reason"), CONFLICTS)
+        if reason and report["status"] in ("waiting", "failed"):
+            backup["reason"] = reason
         for field in ("attempted", "data", "verified", "due"):
             value = stamp(report.get(field))
             if value and (field == "due" or value <= observed):
@@ -138,6 +160,16 @@ def installed():
     if len(raw) > 32768:
         raise ValueError("observation too large")
     sample = json.loads(raw, object_pairs_hook=unique)
+    if obj(obj(obj(sample).get("backups")).get("discordbot")).get("status") in ("waiting", "failed"):
+        try:
+            path = "/var/lib/discordbot-backup-health/summary.json"
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+                body = stream.read(4097)
+            if len(body) <= 4096:
+                correlate(sample, json.loads(body, object_pairs_hook=unique))
+        except (OSError, ValueError, RecursionError):
+            # Optional evidence cannot invalidate the primary observation.
+            pass
     receipt = checked_receipt(Path("/opt/watch-relay"))
     publish(sample, Path("/var/lib/discordbot/state"), receipt=receipt)
 

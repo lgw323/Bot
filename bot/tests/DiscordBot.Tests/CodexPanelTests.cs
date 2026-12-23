@@ -10,6 +10,7 @@ public sealed partial class CodexTests
     {
         internal CodexPanelId? Row { get; set; }
         internal bool Deny { get; set; }
+        internal bool Limited { get; set; }
         internal bool Timeout { get; set; }
         internal int Posts { get; private set; }
         internal int Edits { get; private set; }
@@ -18,10 +19,13 @@ public sealed partial class CodexTests
         public Task PinAsync(ulong _id, CancellationToken _token) => Task.CompletedTask;
         public Task<ulong> PutAsync(ulong? _id, Card _card, CancellationToken _token)
         {
+            if (Limited) { throw new Discord.Net.RateLimitedException(null!); }
             var buttons = _card.Components!.Components.OfType<ActionRowComponent>().Single().Components.OfType<ButtonComponent>();
-            string key = buttons.Single(_b => _b.Style != ButtonStyle.Link).CustomId;
+            Assert.All(buttons, _b => Assert.Equal(ButtonStyle.Link, _b.Style));
+            string key = PanelStore.Generation(_card.Embed.Footer?.Text)!;
+            Assert.NotNull(key);
             if (_id.HasValue) { Edits++; }
-            Row = new(key[CodexPanel.C_Prefix.Length..], _id ?? (ulong)++Posts);
+            Row = new(key, _id ?? (ulong)++Posts);
             return Timeout ? throw new TimeoutException() : Task.FromResult(Row.Message ?? throw new InvalidDataException());
         }
     }
@@ -38,14 +42,20 @@ public sealed partial class CodexTests
         await monitor.TickAsync(default);
         var board = new Board { Timeout = true };
         CodexPublisher Restart() => new(monitor, board, f.Clock);
-        await Assert.ThrowsAsync<TimeoutException>(() => Restart().RefreshAsync(1, default));
+        using var initial = Restart();
+        board.Limited = true;
+        await Assert.ThrowsAsync<Discord.Net.RateLimitedException>(() => initial.RefreshAsync(1, default));
+        Assert.Null(monitor.Snapshot().Panel);
+        board.Limited = false;
+        await Assert.ThrowsAsync<TimeoutException>(() => initial.RefreshAsync(1, default));
         Assert.Null(monitor.Snapshot().Panel!.Message);
         var posted = board.Row;
         board.Row = null;
         board.Timeout = false;
-        await Assert.ThrowsAsync<InvalidDataException>(() => Restart().RefreshAsync(1, default));
+        using var uncertain = Restart();
+        await Assert.ThrowsAsync<InvalidDataException>(() => uncertain.RefreshAsync(1, default));
         board.Row = posted;
-        var publisher = Restart();
+        using var publisher = Restart();
         await publisher.RefreshAsync(1, default);
         Assert.Equal(posted, monitor.Snapshot().Panel);
         await publisher.RefreshAsync(1, default);
@@ -134,6 +144,46 @@ public sealed partial class CodexTests
     }
 
     [Fact]
+    public void CurrentReminderAndPastReceiptRemainSeparate()
+    {
+        var state = Empty();
+        state.Activity.Feed.Success = state.Activity.Forecast.Success = S_Start;
+        var older = new CodexCase { Current = new("past", CodexKind.Boost, S_Start.AddHours(-4), "", null), Keys = ["past"] };
+        older.History.Add(new(S_Start.AddHours(-4), CodexAction.Notify, "past", 1));
+        older.History.Add(new(S_Start.AddHours(-3), CodexAction.Edit, "edit", 1));
+        older.History.Add(new(S_Start.AddHours(-2), CodexAction.Notify, "unknown", null));
+        var watch = new CodexCase { Current = Watch(), Keys = ["event"] };
+        watch.Queue(CodexAction.Notify);
+        watch.Finish(S_Start, 2);
+        watch.Schedule(S_Start);
+        state.Cases.AddRange([older, watch]);
+        Card Build() => CodexPanel.Build(state, new string('a', 24), S_Start);
+        var view = Build();
+        Assert.Contains("최초 발송", view.Embed.Description);
+        var buttons = view.Components!.Components.OfType<ActionRowComponent>().SelectMany(_r => _r.Components).OfType<ButtonComponent>().ToArray();
+        Assert.All(buttons, _b => Assert.Equal(ButtonStyle.Link, _b.Style));
+        Assert.Contains(buttons, _b => _b.Url == CodexMessage.C_Usage);
+        Assert.Contains(buttons, _b => _b.Url == CodexSource.C_Site);
+        var past = view.Embed.Fields.Single(_f => _f.Name == "이전 이벤트 · 마지막 발송").Value;
+        Assert.Contains("한도 확대", past);
+        Assert.Contains(S_Start.AddHours(-4).ToUnixTimeSeconds().ToString(), past);
+        Assert.DoesNotContain(S_Start.AddHours(-3).ToUnixTimeSeconds().ToString(), past);
+        Assert.DoesNotContain(S_Start.ToUnixTimeSeconds().ToString(), past);
+        watch.Queue(CodexAction.SixHours);
+        watch.Finish(S_Start, 3);
+        watch.NextHours = 1;
+        Assert.Contains("6시간 전 발송", Build().Embed.Description);
+        watch.Current = watch.Current with { Deadline = S_Start.AddHours(4) };
+        Assert.DoesNotContain("6시간 전 발송", Build().Embed.Description);
+        state.Activity.DeliveryBlocked = true;
+        Assert.Contains("정상 감시 중", Build().Embed.Description);
+        Assert.Contains("알림 전달 실패", Build().Embed.Description);
+        state.Activity.Feed.Consecutive = 3;
+        Assert.Contains("감시 장애", Build().Embed.Description);
+        Assert.DoesNotContain("예고가 없습니다", Build().Embed.Description);
+    }
+
+    [Fact]
     public void BoundedPrivateProjection()
     {
         var state = Empty();
@@ -152,9 +202,9 @@ public sealed partial class CodexTests
         }
         state.Activity.Feed.Consecutive = 3;
         Assert.Contains("장애", CodexPanel.Status(state, S_Start));
-        foreach (bool detail in new[] { true, false })
+        foreach (bool storage in new[] { true, false })
         {
-            var view = CodexPanel.Build(state, new string('a', 24), S_Start, detail);
+            var view = CodexPanel.Build(state, new string('a', 24), S_Start, _storage: storage);
             Assert.True(view.Embed.Length <= 6000);
             Assert.True(view.Embed.Fields.Length <= 25);
             Assert.All(view.Embed.Fields, _f => Assert.True(_f.Value.Length <= 1024));

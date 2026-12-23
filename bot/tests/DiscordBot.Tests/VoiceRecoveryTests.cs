@@ -135,7 +135,7 @@ public sealed class VoiceRecoveryTests
         Assert.NotEqual(last.WorkId, last.Audio!.FirstWork);
         Assert.True(last.Audio.Sent);
         Assert.Equal(_user, last.Audio.User);
-        Assert.Contains("시도 1 / 연결 성공 1", Admin.Detail(last));
+        Assert.Contains("재생 주기 누적 시도 1 / 재접속 성공 1", Admin.Detail(last));
         Assert.Contains(_user ? "사용자 취소" : "시스템 취소", Admin.Detail(last));
     }
 

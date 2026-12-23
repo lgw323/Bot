@@ -58,6 +58,8 @@ internal static class Program
                 AlwaysDownloadUsers = false
             };
             _trialTransport?.Invoke(config);
+            var rest = config.RestClientProvider;
+            config.RestClientProvider = _url => new ChannelRest(rest(_url));
             var udp = config.UdpSocketProvider;
             config.UdpSocketProvider = () => new MeteredUdp(udp(), gateway.Connecting);
             var provider = config.WebSocketProvider;

@@ -163,7 +163,7 @@ public sealed partial class TrialTests
         Assert.Equal("미확인", collector.Read().Backup.Next);
         f.Clock.Advance(61);
         Assert.Null(collector.Read().Blocked);
-        Assert.Equal(Backup.Unknown, collector.Read().Backup);
+        Assert.Contains("오래된 관측", collector.Read().Backup.Result);
     }
 
     private sealed class Datagram : IUdpSocket

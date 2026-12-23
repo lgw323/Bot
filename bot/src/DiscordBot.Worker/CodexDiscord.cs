@@ -44,20 +44,20 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
         var (title, body, color) = item.Kind switch
         {
             CodexKind.Watch when _job.Action == CodexAction.Change => ("사용량 리셋 기한 변경", "예고 기한 정보가 바뀌었습니다.", 0x939BA8u),
-            CodexKind.Watch when urgent => ("사용량 리셋 임박", "남은 사용량을 확인하세요.", 0xED4245u),
-            CodexKind.Watch => ("사용량 리셋 예고", "사용량 초기화가 예고됐습니다.", 0xF58B37u),
+            CodexKind.Watch when urgent => ("사용량 리셋 임박", "남은 사용량을 확인하세요.", 0xFF7764u),
+            CodexKind.Watch => ("사용량 리셋 예고", "사용량 초기화가 예고됐습니다.", 0xFF9148u),
             CodexKind.Closed => ("리셋 예고 종료", "예고가 만료되었거나 더 이상 유효하지 않습니다. 남은 알림을 취소했습니다.", 0x939BA8u),
-            CodexKind.Statement => ("사용량 리셋 완료 발언", "관계자가 리셋 완료를 알렸습니다. 외부 관측은 아직 없습니다.", 0x35B77Cu),
+            CodexKind.Statement => ("사용량 리셋 완료 발언", "관계자가 리셋 완료를 알렸습니다. 외부 관측은 아직 없습니다.", 0x63E1B2u),
             CodexKind.Pending => ("리셋 진행 소식", "관계자 발언이 있습니다. 외부 확인을 기다리고 있습니다.", 0xF58B37u),
-            CodexKind.Observed => ("사용량 리셋 관측", "외부 계정에서 사용량 초기화가 관측됐습니다.", 0x35B77Cu),
-            CodexKind.Confirmed => ("사용량 리셋 완료 발표", "리셋 완료 소식이 확인됐습니다.", 0x35B77Cu),
-            CodexKind.Verified => ("사용량 리셋 확인", "Codex Reset이 리셋으로 분류했습니다.", 0x35B77Cu),
-            CodexKind.BankAnnounced => ("Banked Reset 예고", "저장해 두고 쓸 수 있는 리셋 지급이 예고됐습니다.", 0xE4B340u),
-            CodexKind.BankArriving => ("Banked Reset 지급 중", "저장형 리셋이 순차 지급 중입니다.", 0xE4B340u),
-            CodexKind.BankAvailable => ("Banked Reset 사용 가능", "저장형 리셋이 사용 가능 상태로 확인됐습니다.", 0xE4B340u),
-            CodexKind.Boost => ("사용량 한도 확대", "추가 사용량 혜택이 등록됐습니다.", 0xE4B340u),
-            CodexKind.Unlock => ("추가 혜택 공개", "새로운 이용 혜택이 등록됐습니다.", 0xE4B340u),
-            _ => ("추가 크레딧", "크레딧 혜택이 등록됐습니다.", 0xE4B340u)
+            CodexKind.Observed => ("사용량 리셋 관측", "외부 계정에서 사용량 초기화가 관측됐습니다.", 0x63E1B2u),
+            CodexKind.Confirmed => ("사용량 리셋 완료 발표", "리셋 완료 소식이 확인됐습니다.", 0x63E1B2u),
+            CodexKind.Verified => ("사용량 리셋 확인", "Codex Reset이 리셋으로 분류했습니다.", 0x63E1B2u),
+            CodexKind.BankAnnounced => ("Banked Reset 예고", "저장해 두고 쓸 수 있는 리셋 지급이 예고됐습니다.", 0xFFC16Au),
+            CodexKind.BankArriving => ("Banked Reset 지급 중", "저장형 리셋이 순차 지급 중입니다.", 0xFFC16Au),
+            CodexKind.BankAvailable => ("Banked Reset 사용 가능", "저장형 리셋이 사용 가능 상태로 확인됐습니다.", 0xFFC16Au),
+            CodexKind.Boost => ("사용량 한도 확대", "추가 사용량 혜택이 등록됐습니다.", 0xFFC16Au),
+            CodexKind.Unlock => ("추가 혜택 공개", "새로운 이용 혜택이 등록됐습니다.", 0xFFC16Au),
+            _ => ("추가 크레딧", "크레딧 혜택이 등록됐습니다.", 0xFFC16Au)
         };
         var embed = new EmbedBuilder().WithTitle("Codex " + title).WithColor(color)
             .WithDescription(body + "\n" + source)
@@ -84,8 +84,8 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
         if ((!item.Reset || item.Kind == CodexKind.Pending) && Plain(item.Summary) is { Length: > 0 } detail) { embed.AddField(item.Reset ? "발언 발췌" : "혜택과 대상 · 원문 발췌", detail); }
         var buttons = new ComponentBuilder();
         if (url != null) { buttons.WithButton("원문 확인", style: ButtonStyle.Link, url: url); }
-        buttons.WithButton("사용량 확인", style: ButtonStyle.Link, url: C_Usage)
-            .WithButton("Data: codex-reset.com", style: ButtonStyle.Link, url: CodexSource.C_Site);
+        buttons.WithButton("내 사용량 확인", style: ButtonStyle.Link, url: C_Usage)
+            .WithButton("Codex Reset", style: ButtonStyle.Link, url: CodexSource.C_Site);
         if (_panel != null) { buttons.WithButton("감시 상태", style: ButtonStyle.Link, url: _panel); }
         bool silent = _job.Action == CodexAction.Edit || item.Kind == CodexKind.BankArriving;
         return new(silent ? "" : $"<@{_owner}>", silent ? AllowedMentions.None : new AllowedMentions(null) { UserIds = [_owner] },

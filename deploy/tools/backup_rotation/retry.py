@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 DELAYS = (300, 900)
+STATE_CHANGED = "ConflictError/worker_state_changed"
 
 
 @dataclass(frozen=True)
@@ -16,7 +17,7 @@ def plan(failed_at, attempt, code, phase, *, identity=None, reconcile=None):
     """Use absolute UTC seconds across restarts. Never repeat a write on an ambiguous result."""
     if attempt not in range(len(DELAYS)):
         return None
-    if phase == "snapshot" and identity is None and code in {"sqlite/busy", "sqlite/locked"}:
+    if phase == "snapshot" and identity is None and code in {"sqlite/busy", "sqlite/locked", STATE_CHANGED}:
         action = "snapshot"
     elif phase == "publish" and identity and reconcile:
         # The reader must compare the expected parent and both blob IDs.
@@ -340,7 +341,8 @@ def run(settings, audit, release, verify, archives, classify, policy, *, mode=''
         journal.close()
     except Exception as exc:
         code = classify(exc)
-        transient = (code == 'sqlite/busy' and not job.get('identity') or
+        transient = (code in ('sqlite/busy', STATE_CHANGED) and job.get('phase') == 'snapshot'
+                     and job.get('identity') is None or
                      code in ('network/temporary','network/timeout'))
         attempt = job['attempt']
         wait = DELAYS[attempt] if transient and attempt < len(DELAYS) else 0

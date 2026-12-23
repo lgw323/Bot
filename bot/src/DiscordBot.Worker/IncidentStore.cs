@@ -7,7 +7,11 @@ namespace DiscordBot.Worker;
 // A single Host owns this directory. Reserve a send before calling Discord, never blindly replay it.
 internal sealed class IncidentStore(DirectoryInfo _root, ulong _app, ulong _channel, TimeProvider _clock)
 {
-    internal sealed record Row(Incident Item, ulong? Message = null, bool Pending = true, bool Searching = false, DateTimeOffset? Retry = null, Incident? Initial = null);
+    internal sealed record Row(Incident Item, ulong? Message = null, bool Pending = true, bool Searching = false, DateTimeOffset? Retry = null, Incident? Initial = null)
+    {
+        // Keep a short timeline in RAM. The persisted first timestamp, current evidence and receipt stay v1.
+        [JsonIgnore] internal Incident[] Trail { get; init; } = [];
+    }
     private sealed record Journal(int Version, ulong App, ulong Channel, Row[] Rows);
     private readonly Lock M_Gate = new();
     private Dictionary<Guid, Row>? M_Items;
@@ -101,15 +105,20 @@ internal sealed class IncidentStore(DirectoryInfo _root, ulong _app, ulong _chan
             if (Read().TryGetValue(_item.CorrelationId, out var old))
             {
                 var previous = old.Item;
+                bool backup = previous.Event == Operation.Admin && previous.Code.StartsWith("backup_", StringComparison.Ordinal);
                 if (previous.CycleId != _item.CycleId || previous.Event != _item.Event ||
-                    previous.Attempt > _item.Attempt || previous.KoreanTime > _item.KoreanTime ||
-                    previous.State is Recovery.Recovered or Recovery.Cancelled or Recovery.Failed ||
-                    previous.State == _item.State && previous.Attempt == _item.Attempt && previous.Code == _item.Code)
+                    previous.KoreanTime > _item.KoreanTime || previous.State is Recovery.Recovered or Recovery.Cancelled ||
+                    !backup && (previous.Attempt > _item.Attempt || previous.State == Recovery.Failed ||
+                        previous.State == _item.State && previous.Attempt == _item.Attempt && previous.Code == _item.Code))
                 {
                     return;
                 }
+                var trail = old.Trail;
+                if (trail.Length == 0 && old.Initial != null) { trail = [old.Initial]; }
+                if (trail.Length == 10) { trail = [trail[0], .. trail[^7..]]; }
                 Save(old with
                 {
+                    Trail = [.. trail, previous],
                     Initial = !old.Message.HasValue && !old.Searching ? old.Initial ?? previous : old.Initial,
                     Item = _item with { Started = previous.Started ?? previous.KoreanTime },
                     Pending = true
@@ -150,8 +159,9 @@ internal sealed class IncidentStore(DirectoryInfo _root, ulong _app, ulong _chan
         // If a failure and its recovery both arrived offline, show the failure once and then update it.
         var sent = _row.Searching ? _row.Item : _row.Initial ?? _row.Item;
         try { message = await _deliver(_row with { Item = sent }); }
-        catch (Discord.Net.HttpException error) when (!_row.Searching && !_row.Message.HasValue &&
-            error.HttpCode is System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.Forbidden)
+        catch (Exception error) when (!_row.Searching && !_row.Message.HasValue &&
+            (error is Discord.Net.RateLimitedException or UnauthorizedAccessException ||
+            error is Discord.Net.HttpException http && (int)http.HttpCode is 400 or 403 or 429))
         {
             lock (M_Gate)
             {

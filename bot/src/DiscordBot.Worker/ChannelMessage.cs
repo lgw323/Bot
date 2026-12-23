@@ -1,0 +1,127 @@
+using Discord;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+
+namespace DiscordBot.Worker;
+
+internal sealed record Picture(string Name, byte[] Bytes)
+{
+    private static readonly ConcurrentDictionary<string, Picture> S_Banners = new();
+
+    internal static Picture Banner(string _key) => S_Banners.GetOrAdd(_key, _name =>
+    {
+        using var file = typeof(Picture).Assembly.GetManifestResourceStream($"ChannelArt.{_name}.png")
+            ?? throw new InvalidDataException("panel asset");
+        using var buffer = new MemoryStream();
+        file.CopyTo(buffer);
+        return new($"panel-{_name}-v1.png", buffer.ToArray());
+    });
+
+    internal static Picture Graph(byte[] _png) =>
+        new($"trend-{Convert.ToHexStringLower(SHA256.HashData(_png).AsSpan(0, 12))}.png", _png);
+}
+
+internal static class ChannelMessage
+{
+    internal static IEmbed? Body(IMessage _message) => _message.Embeds.ToArray() switch
+    {
+        [var single] => single,
+        [{ Title: null, Description: null, Footer: null, Fields.Length: 0, Image: not null }, var body] => body,
+        _ => null
+    };
+
+    private static IEnumerable<string> Controls(IEnumerable<IMessageComponent> _rows) =>
+        _rows.OfType<ActionRowComponent>().SelectMany(_r => _r.Components).Select(_c => _c switch
+        {
+            ButtonComponent b => $"{b.CustomId}|{b.Label}|{b.Style}|{b.IsDisabled}|{b.Url}",
+            SelectMenuComponent m => $"{m.CustomId}|{m.Placeholder}|{m.IsDisabled}|" +
+                string.Join("|", m.Options.Select(_o => $"{_o.Label}:{_o.Value}:{_o.IsDefault}")),
+            _ => "unknown"
+        });
+
+    private static bool Same(IUserMessage _message, Card _card, string? _banner, string? _trend)
+    {
+        var old = Body(_message);
+        var current = _card.Embed;
+        static bool Image(string? _url, string? _file) => _file == null ? _url == null :
+            _url?.Split('?')[0].EndsWith("/" + _file, StringComparison.Ordinal) == true;
+        return old != null && old.Title == current.Title && old.Description == current.Description &&
+            old.Color == current.Color && old.Footer?.Text == current.Footer?.Text &&
+            old.Fields.SequenceEqual(current.Fields) && Image(old.Image?.Url, _trend) &&
+            (_banner == null ? _message.Embeds.Count == 1 : _message.Embeds.Count == 2 && Image(_message.Embeds.First().Image?.Url, _banner)) &&
+            Controls(_message.Components).SequenceEqual(Controls(_card.Components!.Components));
+    }
+
+    internal static async Task<IUserMessage> WriteAsync(IMessageChannel _channel, IUserMessage? _old, Card _card,
+        bool _canAttach, RequestOptions _options)
+    {
+        var previous = _old?.Attachments.ToArray() ?? [];
+        Picture? art = null;
+        if (_card.Banner != null)
+        {
+            try { art = Picture.Banner(_card.Banner); }
+            catch (Exception error) when (error is IOException or InvalidDataException)
+            {
+                // Packaging failures must not suppress the diagnostic or its controls.
+                art = null;
+            }
+        }
+        var graph = _card.Trend;
+        async Task<IUserMessage> SendAsync(bool _upload)
+        {
+            var add = new List<Picture>();
+            var keep = new List<IAttachment>();
+            string? Include(Picture? _file)
+            {
+                if (_file == null) { return null; }
+                var found = previous.FirstOrDefault(_a => _a.Filename == _file.Name);
+                if (found != null) { keep.Add(found); }
+                else if (_upload) { add.Add(_file); }
+                else { return null; }
+                return _file.Name;
+            }
+            string? banner = Include(art);
+            string? trend = Include(graph);
+            if (_card.HasTrend && trend == null &&
+                previous.FirstOrDefault(_a => _a.Filename.StartsWith("trend-", StringComparison.Ordinal)) is { } prior)
+            {
+                keep.Add(prior);
+                trend = prior.Filename;
+            }
+            bool replace = add.Count > 0 || keep.Count != previous.Length;
+            if (_old != null && !replace && Same(_old, _card, banner, trend)) { return _old; }
+            var body = trend == null ? _card.Embed : _card.Embed.ToEmbedBuilder().WithImageUrl("attachment://" + trend).Build();
+            Embed[] embeds = banner == null ? [body] :
+                [new EmbedBuilder().WithImageUrl("attachment://" + banner).Build(), body];
+            var files = add.Select(_p => new FileAttachment(new MemoryStream(_p.Bytes, false), _p.Name)).ToList();
+            try
+            {
+                if (_old == null)
+                {
+                    return files.Count == 0
+                        ? await _channel.SendMessageAsync(embeds: embeds, components: _card.Components, allowedMentions: AllowedMentions.None, options: _options)
+                        : await _channel.SendFilesAsync(files, embeds: embeds, components: _card.Components, allowedMentions: AllowedMentions.None, options: _options);
+                }
+                if (replace)
+                {
+                    files.AddRange(keep.Select(_a => new FileAttachment(Stream.Null, ChannelRest.C_Keep + _a.Id)));
+                }
+                await _old.ModifyAsync(_p =>
+                {
+                    _p.Embeds = embeds;
+                    _p.Components = _card.Components!;
+                    _p.AllowedMentions = AllowedMentions.None;
+                    if (replace) { _p.Attachments = files; }
+                }, _options);
+                return _old;
+            }
+            finally { foreach (var file in files) { file.Dispose(); } }
+        }
+        try { return await SendAsync(_canAttach); }
+        catch (Discord.Net.HttpException error) when (_canAttach && (int)error.HttpCode is 400 or 403 or 413 &&
+            new[] { art, graph }.Any(_p => _p != null && !previous.Any(_a => _a.Filename == _p.Name)))
+        {
+            return await SendAsync(false);
+        }
+    }
+}

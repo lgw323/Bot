@@ -43,7 +43,6 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
     }
     private Incident? M_Example;
     private readonly Registration M_Registration = new();
-    private bool M_Rotate = _site.Rotate;
 
     internal static bool Authorized(ulong _actor, ulong _master, ulong _channel, ulong _target, ulong _author, ulong _bot,
         ulong _message, ulong _expected, DateTimeOffset _now, DateTimeOffset _until) =>
@@ -98,16 +97,66 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         }
     }
 
-    private Card Current()
+    private readonly PanelSamples M_Samples = new();
+    private CardArt? M_Art;
+    private readonly TrendCache M_Trend = new(5);
+    private bool M_Degraded;
+    private DateTimeOffset M_RecoveryUntil;
+    private ulong M_LastNotice;
+    private DateTimeOffset? M_MoveAt;
+    private DateTimeOffset M_MoveBy;
+    private DateTimeOffset M_NextBackup;
+
+    private void Notice(ulong _id)
+    {
+        if (_id <= M_LastNotice || _id <= M_Panel?.Id) { return; }
+        var now = _clock.GetUtcNow();
+        if (M_MoveAt == null) { M_MoveBy = now.AddSeconds(15); }
+        M_MoveAt = now.AddSeconds(5) < M_MoveBy ? now.AddSeconds(5) : M_MoveBy;
+        M_LastNotice = _id;
+    }
+
+    private async Task<IUserMessage> DisplayAsync(IUserMessage? _existing, string _nonce, CancellationToken _token)
     {
         var evidence = _collector.Read();
-        return Admin.Panel(M_Selection, evidence.Backup, evidence.Blocked, evidence.Pending, _gateway.Live, Simulating, M_Nonce, DatabaseHealth.Status, M_WatchHealth.Status,
-            BotSnapshot.Capture(_client.Latency, _site.CommandsReady, History().FirstOrDefault()?.Item, _site.LiveSite ? _site.Release : null), evidence.Update, evidence.Manual, evidence.Inbox, M_Outcome?.Summary);
+        var now = _clock.GetUtcNow();
+        bool live = _gateway.Live;
+        var snapshot = BotSnapshot.Capture(live ? _client.Latency : -1, _site.CommandsReady, History().FirstOrDefault()?.Item,
+            _site.LiveSite ? _site.Release : null) with
+        { Observed = now };
+        var points = M_Samples.Read(snapshot);
+        // A burst of interactions shares the last observation and its image.
+        snapshot = points[^1] with { Recent = snapshot.Recent, Registered = snapshot.Registered };
+        string database = DatabaseHealth.Status;
+        if (database == "정상" && now.ToUnixTimeSeconds() - _site.LastProbe is < 0 or >= 15) { database = "관측 지연"; }
+        bool restored = now < M_RecoveryUntil || M_Degraded;
+        var card = Admin.Panel(M_Selection, evidence.Backup, evidence.Blocked, evidence.Pending, live, Simulating, _nonce,
+            database, M_WatchHealth.Status, snapshot, evidence.Update, evidence.Manual, evidence.Inbox, M_Outcome?.Summary,
+            now, restored);
+        if (card.Banner == "database" || database == "관측 지연" || M_WatchHealth.Status == "장애") { M_Degraded = true; }
+        else if (M_Degraded && card.Banner is "online" or "restored")
+        {
+            M_RecoveryUntil = now.AddMinutes(5);
+            M_Degraded = false;
+        }
+        var channel = ChannelForAdmin();
+        if (card.HasTrend && channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles)
+        {
+            var graph = await M_Trend.ReadAsync(now, () =>
+            {
+                using var canvas = new CardCanvas(M_Art ??= new CardArt(), [], _token);
+                return canvas.ConsoleImage(points, live, now);
+            }, _log, _token);
+            card = card with { Trend = graph };
+        }
+        channel = ChannelForAdmin();
+        return await ChannelMessage.WriteAsync(channel, _existing, card, channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles, Options(_token));
     }
 
     internal static bool IsPanel(ulong _author, ulong _bot, string? _title, IEnumerable<string> _ids) =>
         _author == _bot && _title == "Discord Bot · 운영 상태" &&
-        _ids.Order().SequenceEqual(new[] { "ops:v2:backup", "ops:v2:refresh", "ops:v2:restart", "ops:v2:service", "ops:v2:update" });
+        _ids.Order().ToArray() is ["ops:v2:refresh", "ops:v2:service"] or
+            ["ops:v2:backup", "ops:v2:refresh", "ops:v2:restart", "ops:v2:service", "ops:v2:update"];
 
     // The installed Python predecessor has a nine-service menu. Never discover one by title alone.
     internal static bool IsPreviousPanel(ulong _author, ulong _bot, string? _title, IReadOnlyCollection<IMessageComponent> _rows)
@@ -129,98 +178,122 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         var entry = M_Store.Read();
         IUserMessage[] messages = M_Panel != null && entry?.Message == M_Panel.Id ? [] :
             (await _channel.GetMessagesAsync(100, options: Options(_token)).FlattenAsync()).OfType<IUserMessage>().ToArray();
-        static string? Nonce(IUserMessage _message) => PanelStore.Generation(_message.Embeds.FirstOrDefault()?.Footer?.Text);
-        bool Owns(IUserMessage _message) => _message.Channel.Id == _site.PanelChannel && _message.Embeds.Count == 1 &&
-            IsPanel(_message.Author.Id, _site.App, _message.Embeds.Single().Title, _message.Components.OfType<ActionRowComponent>()
+        static string? Nonce(IUserMessage _message) => PanelStore.Generation(ChannelMessage.Body(_message)?.Footer?.Text);
+        bool Owns(IUserMessage _message) => _message.Channel.Id == _site.PanelChannel && ChannelMessage.Body(_message) is { } body &&
+            IsPanel(_message.Author.Id, _site.App, body.Title, _message.Components.OfType<ActionRowComponent>()
                 .SelectMany(_row => _row.Components).Select(_c => _c switch
                 {
                     ButtonComponent button => button.CustomId,
                     SelectMenuComponent menu => menu.CustomId,
                     _ => ""
                 }));
+        bool NoticeAfter(IUserMessage _message, ulong _id)
+        {
+            if (_message.Id <= _id || _message.Author.Id != _site.App || _message.Channel.Id != _site.PanelChannel ||
+                ChannelMessage.Body(_message) is not { } body || _site.Run?.Owns(_message) == false) { return false; }
+            var footer = body.Footer?.Text ?? "";
+            return (footer == Admin.C_IncidentFooter || footer.StartsWith("작업 기록 버전 ", StringComparison.Ordinal) ||
+                System.Text.RegularExpressions.Regex.IsMatch(footer, @"\ACorrelation ID [a-f0-9]{32}\z")) &&
+                _message.Components.OfType<ActionRowComponent>().SelectMany(_r => _r.Components)
+                    .OfType<ButtonComponent>().Any(_b => _b.CustomId == "panel:latest" || _b.CustomId?.StartsWith("detail:", StringComparison.Ordinal) == true);
+        }
+        async Task<IUserMessage?> FetchAsync(ulong _id)
+        {
+            var found = await ChannelForAdmin().GetMessageAsync(_id, Options(_token));
+            if (found == null) { return null; }
+            if (found is not IUserMessage message || message.Id != _id || message.Channel.Id != _site.PanelChannel ||
+                message.Author.Id != _site.App || _site.Run?.Owns(message) == false) { throw new InvalidDataException("panel ownership"); }
+            return message;
+        }
+        var original = entry;
         if (entry?.Message is ulong stored)
         {
-            var found = await ((IMessageChannel)_channel).GetMessageAsync(stored, CacheMode.AllowDownload, Options(_token)) as IUserMessage;
+            var found = await FetchAsync(stored);
             if (found == null)
             {
                 entry = M_Store.ReplaceDeleted(entry);
                 M_Panel = null;
                 M_Nonce = null;
             }
-            else if (found.Id != stored || found.Channel.Id != _site.PanelChannel || Nonce(found) != entry.Nonce ||
-                !Owns(found) && !(found.Embeds.Count == 1 && IsPreviousPanel(found.Author.Id, _site.App,
-                    found.Embeds.Single().Title, found.Components)))
+            else
             {
-                throw new InvalidDataException("panel ownership");
-            }
-            else { M_Panel = found; }
-            if (M_Panel != null && M_Rotate && entry.Previous == null)
-            {
-                M_Rotate = false;
-                entry = M_Store.Rotate(entry);
-                M_Nonce = null;
-                M_Panel = null;
+                if (Nonce(found) != entry.Nonce || !Owns(found) && !(found.Embeds.Count == 1 &&
+                    IsPreviousPanel(found.Author.Id, _site.App, found.Embeds.Single().Title, found.Components)))
+                { throw new InvalidDataException("panel ownership"); }
+                M_Panel = found;
+                M_Nonce = entry.Nonce;
+                bool due = M_MoveAt <= _clock.GetUtcNow() && M_LastNotice > stored;
+                if (due && messages.Length == 0)
+                {
+                    messages = (await _channel.GetMessagesAsync(100, options: Options(_token)).FlattenAsync()).OfType<IUserMessage>().ToArray();
+                }
+                bool displaced = messages.Any(_m => NoticeAfter(_m, stored));
+                if (due && !displaced) { M_MoveAt = null; }
+                if (entry.Previous == null && Owns(found) && displaced)
+                {
+                    entry = M_Store.Rotate(entry);
+                }
             }
         }
         else
         {
-            var match = _site.Run != null ? null : messages.Where(_m => Owns(_m) && Nonce(_m) != null && (entry == null || Nonce(_m) == entry.Nonce)).SingleOrDefault();
+            var match = messages.Where(_m => Owns(_m) && Nonce(_m) != null && _site.Run?.Owns(_m) != false &&
+                (entry == null || Nonce(_m) == entry.Nonce)).SingleOrDefault();
             if (match != null)
             {
-                entry = entry == null ? M_Store.Claim(Nonce(match), match.Id) : M_Store.Published(entry.Nonce, match.Id);
-                M_Panel = match;
+                var confirmed = await FetchAsync(match.Id);
+                if (confirmed == null || !Owns(confirmed) || Nonce(confirmed) != Nonce(match)) { throw new InvalidDataException("panel reconciliation"); }
+                entry = entry == null ? M_Store.Claim(Nonce(confirmed), confirmed.Id) : M_Store.Published(entry.Nonce, confirmed.Id);
+                M_Panel = confirmed;
+                foreach (var newer in messages.Where(_m => NoticeAfter(_m, confirmed.Id))) { Notice(newer.Id); }
             }
             else if (entry != null)
             {
-                // An uncertain send must be reconciled with the same generation, never re-sent.
+                M_MoveAt = null;
+                // The POST may have succeeded. Keep the previous verified screen usable, never repeat this generation.
+                if (entry.Previous is ulong old && await FetchAsync(old) is { } fallback && Owns(fallback) && Nonce(fallback) is { } generation)
+                {
+                    M_Panel = await DisplayAsync(fallback, generation, _token);
+                    M_Nonce = generation;
+                }
                 return;
             }
         }
-        M_Rotate = false;
         if (entry?.Message == null)
         {
             entry ??= M_Store.Claim();
-            M_Nonce = entry.Nonce;
-            var card = Current();
-            var sent = await ChannelForAdmin().SendMessageAsync(embed: card.Embed, components: card.Components,
-                allowedMentions: AllowedMentions.None, options: Options(_token));
+            IUserMessage sent;
+            try { sent = await DisplayAsync(null, entry.Nonce, _token); }
+            catch (Exception error) when (error is Discord.Net.RateLimitedException or UnauthorizedAccessException ||
+                error is Discord.Net.HttpException http && (int)http.HttpCode is 400 or 403 or 413 or 429)
+            {
+                M_Store.Rejected(entry, original);
+                throw;
+            }
             _site.Run?.Own(sent);
-            entry = M_Store.Published(M_Nonce, sent.Id);
-            M_Panel = sent;
+            var confirmed = await FetchAsync(sent.Id);
+            if (confirmed == null || !Owns(confirmed) || Nonce(confirmed) != entry.Nonce) { throw new InvalidDataException("panel readback"); }
+            entry = M_Store.Published(entry.Nonce, confirmed.Id);
+            M_Panel = confirmed;
+            M_Nonce = entry.Nonce;
         }
         else
         {
             M_Nonce = entry.Nonce;
-            var update = Current();
-            ChannelForAdmin();
-            await M_Panel!.ModifyAsync(_x => { _x.Embed = update.Embed; _x.Components = update.Components; }, Options(_token));
+            await DisplayAsync(M_Panel, entry.Nonce, _token);
         }
+        if (entry.Message >= M_LastNotice) { M_MoveAt = null; }
+        else if (M_MoveAt <= _clock.GetUtcNow()) { M_MoveAt = _clock.GetUtcNow().AddSeconds(30); }
         if (entry.Previous is ulong previous)
         {
-            var older = await ((IMessageChannel)ChannelForAdmin()).GetMessageAsync(previous, CacheMode.AllowDownload, Options(_token)) as IUserMessage;
-            var target = M_Panel.GetJumpUrl();
-            if (older == null)
+            var older = await FetchAsync(previous);
+            if (older != null)
             {
-                M_Store.Retire(entry);
-                return;
-            }
-            if (older.Author.Id != _site.App || older.Channel.Id != _site.PanelChannel)
-            {
-                throw new InvalidDataException("previous owner");
-            }
-            const string C_Retired = "이전 시험 제어판";
-            if (Owns(older) && Nonce(older) != null && Nonce(older) != entry.Nonce)
-            {
+                if (!Owns(older) || Nonce(older) == null || Nonce(older) == entry.Nonce ||
+                    original?.Message == previous && Nonce(older) != original.Nonce || M_Store.Read() != entry)
+                { throw new InvalidDataException("previous panel"); }
                 ChannelForAdmin();
-                await older.ModifyAsync(_x =>
-                {
-                    _x.Embed = new EmbedBuilder().WithTitle(C_Retired).WithUrl(target).WithColor(0xf58232).Build();
-                    _x.Components = Admin.Latest();
-                }, Options(_token));
-            }
-            else if (older.Embeds.SingleOrDefault() is not { Title: C_Retired } retired || retired.Url != target)
-            {
-                throw new InvalidDataException("previous panel");
+                await older.DeleteAsync(Options(_token));
             }
             M_Store.Retire(entry);
         }
@@ -304,20 +377,38 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         {
             try
             {
-                await M_Outcome.PollAsync((_card, _ct) => ChannelForAdmin().SendMessageAsync(embed: _card,
-                    components: Admin.Latest(), allowedMentions: AllowedMentions.None, options: Options(_ct)), _token);
+                await M_Outcome.PollAsync(async (_card, _ct) =>
+                {
+                    var sent = await ChannelForAdmin().SendMessageAsync(embed: _card,
+                        components: Admin.Latest(), allowedMentions: AllowedMentions.None, options: Options(_ct));
+                    Notice(sent.Id);
+                }, _token);
             }
             catch (Exception error) when (!_token.IsCancellationRequested)
             {
                 _log.Report(error, Operation.Admin, Guid.NewGuid(), Recovery.Uncertain);
             }
         }
-        if (_clock.GetUtcNow() >= M_NextRefresh && await M_Edit.WaitAsync(0, _token))
+        var now = _clock.GetUtcNow();
+        if (_site.LiveSite && now >= M_NextBackup)
+        {
+            M_NextBackup = now.AddSeconds(30);
+            if (_collector.Read().Backup.Signal is { } signal && signal.Attempted > now.AddDays(-7).ToUnixTimeSeconds() &&
+                signal.Change(History().FirstOrDefault(_row => _row.Item.Event == Operation.Admin &&
+                    _row.Item.Code.StartsWith("backup_", StringComparison.Ordinal))?.Item) is { } change)
+            { M_Incidents.Record(change); }
+        }
+        if ((now >= M_NextRefresh || M_MoveAt <= now) && await M_Edit.WaitAsync(0, _token))
         {
             try
             {
-                M_NextRefresh = _clock.GetUtcNow().AddSeconds(30);
+                M_NextRefresh = now.AddSeconds(30);
                 await RestoreAsync(channel, _token);
+            }
+            catch
+            {
+                if (M_MoveAt <= now) { M_MoveAt = M_NextRefresh; }
+                throw;
             }
             finally { M_Edit.Release(); }
         }
@@ -333,15 +424,15 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
             {
                 var channel = ChannelForAdmin();
                 var item = _entry.Item;
-                var card = Admin.Error(item, M_Panel?.GetJumpUrl());
-                if (_site.Run != null)
+                bool Matches(IUserMessage _message)
                 {
-                    card = card with { Embed = card.Embed.ToEmbedBuilder().WithTitle("[시험] " + card.Embed.Title).Build() };
+                    if (_message.Author.Id != _site.App || _message.Channel.Id != channel.Id || ChannelMessage.Body(_message) is not { } embed) { return false; }
+                    var buttons = _message.Components.OfType<ActionRowComponent>().SelectMany(_r => _r.Components).OfType<ButtonComponent>();
+                    return embed.Footer?.Text == $"Correlation ID {item.CorrelationId:N}" &&
+                        buttons.Any(_b => _b.CustomId == $"detail:{item.CorrelationId:N}") ||
+                        embed.Footer?.Text == Admin.C_IncidentFooter && buttons.Any(_b => _b.CustomId == "panel:latest") &&
+                        embed.Fields.Any(_f => _f.Name == "식별자" && _f.Value.Split('\n').Take(2).SequenceEqual(Admin.Identity(item.CorrelationId).Split('\n')));
                 }
-                bool Matches(IUserMessage _message) => _message.Author.Id == _site.App && _message.Channel.Id == channel.Id &&
-                    _message.Embeds.Count == 1 && _message.Embeds.Single().Footer?.Text == $"Correlation ID {item.CorrelationId:N}" &&
-                    _message.Components.OfType<ActionRowComponent>().SelectMany(_action => _action.Components)
-                        .OfType<ButtonComponent>().Any(_button => _button.CustomId == $"detail:{item.CorrelationId:N}");
                 IUserMessage? existing = null;
                 if (_entry.Message is ulong id)
                 {
@@ -355,23 +446,19 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                     existing = recent.OfType<IUserMessage>().SingleOrDefault(Matches);
                     if (existing == null) { return null; }
                 }
-                ChannelForAdmin();
-                if (existing == null)
+                var card = Admin.Error(item, "panel:latest", _entry.Trail, existing == null ? null : ChannelMessage.Body(existing));
+                if (_site.Run != null)
                 {
-                    var sent = await channel.SendMessageAsync(embed: card.Embed, components: card.Components,
-                        allowedMentions: AllowedMentions.None, options: Options(_token));
-                    _site.Run?.Own(sent);
-                    return sent.Id;
+                    card = card with { Embed = card.Embed.ToEmbedBuilder().WithTitle("[시험] " + card.Embed.Title).Build() };
                 }
-                if (_site.Run?.Owns(existing) == false) { throw new UnauthorizedAccessException(); }
-                await existing.ModifyAsync(_x =>
-                {
-                    _x.Embed = card.Embed;
-                    _x.Components = card.Components;
-                    _x.AllowedMentions = AllowedMentions.None;
-                }, Options(_token));
-                _site.Run?.Mark("incident.edit");
-                return existing.Id;
+                channel = ChannelForAdmin();
+                if (existing != null && _site.Run?.Owns(existing) == false) { throw new UnauthorizedAccessException(); }
+                var sent = await ChannelMessage.WriteAsync(channel, existing, card,
+                    channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles, Options(_token));
+                if (existing == null) { _site.Run?.Own(sent); }
+                else { _site.Run?.Mark("incident.edit"); }
+                if (existing == null || _entry.Searching) { Notice(sent.Id); }
+                return sent.Id;
             });
         }
         M_Example = M_Example?.State switch
@@ -496,7 +583,8 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         if (action == "panel:latest")
         {
             var latest = M_Store.Read();
-            if (latest?.Message is ulong idNow && M_Panel?.Id == idNow && latest.Nonce == M_Nonce)
+            if (M_Panel != null && latest != null && (latest.Message == M_Panel.Id && latest.Nonce == M_Nonce ||
+                latest.Message == null && latest.Previous == M_Panel.Id))
             {
                 await _click.RespondAsync(components: new ComponentBuilder().WithButton("최신 제어판 열기",
                     style: ButtonStyle.Link, url: M_Panel.GetJumpUrl()).Build(), ephemeral: true, options: Options(_token));
@@ -505,7 +593,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
             return;
         }
         if (action.StartsWith("ops:v2:") && (M_Nonce == null ||
-            PanelStore.Generation(_click.Message.Embeds.FirstOrDefault()?.Footer?.Text) != M_Nonce))
+            PanelStore.Generation(ChannelMessage.Body(_click.Message)?.Footer?.Text) != M_Nonce))
         {
             await _click.RespondAsync(Admin.C_Expired, ephemeral: true, options: Options(_token));
             return;
@@ -555,9 +643,13 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                 string? key = action == "ops:v2:service" ? _click.Data.Values.SingleOrDefault() : M_Selection;
                 if (key != null && Admin.S_Menu.ContainsKey(key) && Valid(M_Panel?.Id ?? 0, _click.CreatedAt.AddSeconds(3)))
                 {
+                    await _click.DeferAsync(options: Options(_token));
+                    if (M_Nonce == null || M_Panel == null || M_Store.Read() is not { } saved ||
+                        !(saved.Message == M_Panel.Id && saved.Nonce == M_Nonce ||
+                            saved.Message == null && saved.Previous == M_Panel.Id) ||
+                        !Valid(M_Panel.Id, _click.CreatedAt.AddMinutes(1))) { return; }
                     M_Selection = key;
-                    var card = Current();
-                    await _click.UpdateAsync(_x => { _x.Embed = card.Embed; _x.Components = card.Components; }, Options(_token));
+                    await DisplayAsync(M_Panel, M_Nonce, _token);
                     return;
                 }
             }
@@ -581,6 +673,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
 
     public void Dispose()
     {
+        M_Art?.Dispose();
         M_Edit.Dispose();
         M_Probe.Dispose();
         M_Watch?.Dispose();
