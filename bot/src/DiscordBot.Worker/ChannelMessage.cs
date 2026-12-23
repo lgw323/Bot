@@ -52,10 +52,31 @@ internal static class ChannelMessage
             Controls(_message.Components).SequenceEqual(Controls(_card.Components!.Components));
     }
 
+    private sealed record Existing(ulong Id, string Filename);
+
+    // Discord can omit embedded files from attachments. Only recover our own channel's CDN paths.
+    private static List<Existing> Files(IUserMessage? _message)
+    {
+        if (_message == null) { return []; }
+        var files = _message.Attachments.Select(_a => new Existing(_a.Id, _a.Filename)).ToList();
+        foreach (var embed in _message.Embeds)
+        {
+            if (!Uri.TryCreate(embed.Image?.Url, UriKind.Absolute, out var url) || url.Scheme != "https" ||
+                url.Host is not ("cdn.discordapp.com" or "media.discordapp.net") ||
+                url.AbsolutePath.Split('/') is not ["", "attachments", var channel, var file, var name] ||
+                !ulong.TryParse(channel, out ulong owner) || owner != _message.Channel.Id ||
+                !ulong.TryParse(file, out ulong id) || id == 0 || !name.EndsWith(".png", StringComparison.Ordinal) ||
+                !(name.StartsWith("panel-", StringComparison.Ordinal) || name.StartsWith("trend-", StringComparison.Ordinal)) ||
+                files.Any(_f => _f.Id == id || _f.Filename == name)) { continue; }
+            files.Add(new(id, name));
+        }
+        return files;
+    }
+
     internal static async Task<IUserMessage> WriteAsync(IMessageChannel _channel, IUserMessage? _old, Card _card,
         bool _canAttach, RequestOptions _options)
     {
-        var previous = _old?.Attachments.ToArray() ?? [];
+        var previous = Files(_old);
         Picture? art = null;
         if (_card.Banner != null)
         {
@@ -70,7 +91,7 @@ internal static class ChannelMessage
         async Task<IUserMessage> SendAsync(bool _upload)
         {
             var add = new List<Picture>();
-            var keep = new List<IAttachment>();
+            var keep = new List<Existing>();
             string? Include(Picture? _file)
             {
                 if (_file == null) { return null; }
@@ -88,7 +109,7 @@ internal static class ChannelMessage
                 keep.Add(prior);
                 trend = prior.Filename;
             }
-            bool replace = add.Count > 0 || keep.Count != previous.Length;
+            bool replace = add.Count > 0 || keep.Count != previous.Count;
             if (_old != null && !replace && Same(_old, _card, banner, trend)) { return _old; }
             var body = trend == null ? _card.Embed : _card.Embed.ToEmbedBuilder().WithImageUrl("attachment://" + trend).Build();
             Embed[] embeds = banner == null ? [body] :
@@ -102,7 +123,8 @@ internal static class ChannelMessage
                         ? await _channel.SendMessageAsync(embeds: embeds, components: _card.Components, allowedMentions: AllowedMentions.None, options: _options)
                         : await _channel.SendFilesAsync(files, embeds: embeds, components: _card.Components, allowedMentions: AllowedMentions.None, options: _options);
                 }
-                if (replace)
+                bool retain = replace || previous.Count != _old.Attachments.Count;
+                if (retain)
                 {
                     files.AddRange(keep.Select(_a => new FileAttachment(Stream.Null, ChannelRest.C_Keep + _a.Id)));
                 }
@@ -111,7 +133,7 @@ internal static class ChannelMessage
                     _p.Embeds = embeds;
                     _p.Components = _card.Components!;
                     _p.AllowedMentions = AllowedMentions.None;
-                    if (replace) { _p.Attachments = files; }
+                    if (retain) { _p.Attachments = files; }
                 }, _options);
                 return _old;
             }

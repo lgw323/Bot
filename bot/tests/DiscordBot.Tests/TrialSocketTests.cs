@@ -48,6 +48,7 @@ public sealed partial class TrialTests
         private ulong M_AttachmentId = 900000000000000000;
         internal List<long> FileSizes { get; } = [];
         internal List<string> Files { get; } = [];
+        internal bool EmbeddedOnly { get; set; }
         internal bool OmitTrend { get; set; }
         internal int Uploads { get; private set; }
         internal bool HasPanelImage => M_Rows.Values.Any(_r => _r["embeds"]?[0]?["image"]?["url"]?.ToString().StartsWith("attachment://panel-", StringComparison.Ordinal) == true);
@@ -240,6 +241,18 @@ public sealed partial class TrialTests
                         new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new { code = 10008, message = "Unknown Message" }))));
                 }
                 var result = M_Rows[path].DeepClone();
+                if (EmbeddedOnly)
+                {
+                    var files = result["attachments"]!.AsArray();
+                    foreach (var embed in result["embeds"]!.AsArray())
+                    {
+                        var image = embed!["image"]!;
+                        var name = image["url"]!.ToString().Split('/').Last();
+                        var id = files.Single(_f => _f!["filename"]!.ToString() == name)!["id"];
+                        image["url"] = $"https://cdn.discordapp.com/attachments/{Destination}/{id}/{name}?ex=test";
+                    }
+                    files.Clear();
+                }
                 if (OmitTrend)
                 {
                     var files = result["attachments"]!.AsArray();

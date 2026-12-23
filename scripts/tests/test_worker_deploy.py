@@ -70,3 +70,52 @@ def test_old_proof_cannot_admit_cutover(tmp_path, monkeypatch):
     for previous in ('first', 'different'):
         with pytest.raises(RuntimeError, match='restore_proof'):
             verify(previous)
+
+
+def test_embedded_attachments_survive_discord_omission():
+    files = {'panel-online-v1.png': '11', 'trend-abc.png': '12'}
+    embeds = [dict(image=dict(url=f'https://cdn.discordapp.com/attachments/3/{i}/{n}?ex=test'))
+              for n, i in files.items()]
+    item = dict(channel_id='3', attachments=[], embeds=embeds)
+    assert panel['images'](item) == files
+    with pytest.raises(ValueError):
+        panel['images'](item | dict(channel_id='4'))
+    with pytest.raises(ValueError):
+        panel['images'](item | dict(attachments=[dict(filename='trend-abc.png', id='13')]))
+    listed = [dict(filename=n, id=i) for n, i in files.items()]
+    assert panel['images'](item | dict(attachments=listed, embeds=[
+        dict(image=dict(url='attachment://' + n)) for n in files])) == files
+
+
+def test_readback_recognizes_current_cards_and_detects_reupload(monkeypatch):
+    inspect = panel['inspect']
+    source = inspect.__globals__
+    monkeypatch.setitem(source, 'read', lambda path: {
+        'csharp-approved.json': dict(App=1, Management=2, Log=3, Codex=4, Owner=5),
+        'operations-panel.json': dict(channel=3, message=6, nonce='a' * 24),
+        'codex-alerts.json': dict(Destination='2/4/5', Panel=dict(Message=7, Nonce='b' * 24))}[path.name])
+    monkeypatch.setitem(source, 'time', type('Clock', (), {'sleep': lambda _: None}))
+    calls = []
+    reupload = False
+
+    def request(route):
+        calls.append(route)
+        log = route.startswith('3/')
+        channel, mid, nonce, kind = ('3', '6', 'a', 'Log') if log else ('4', '7', 'b', 'Codex')
+        ident = len(calls) if reupload else 8
+        base = 'https://cdn.discordapp.com/attachments/' + channel + '/'
+        item = dict(channel_id=channel, id=mid, author=dict(id='1', bot=True), attachments=[],
+                    edited_timestamp=str(len(calls)), embeds=[
+                        dict(image=dict(url=base + str(ident) + '/panel-online-v1.png')),
+                        dict(title=panel['TITLES'][kind], footer=dict(text='KST · 패널: ' + nonce * 24),
+                             image=dict(url=base + '9/trend-abc.png'))],
+                    components=[dict(components=[dict(custom_id='ops:v2:refresh')])] if log else [])
+        return [item] if '?' in route else item
+
+    monkeypatch.setitem(source, 'request', request)
+    inspect('before')
+    inspect('after')
+    assert calls.count('3/messages/6') == 3 and calls.count('4/messages/7') == 2
+    reupload = True
+    with pytest.raises(ValueError):
+        inspect('after')

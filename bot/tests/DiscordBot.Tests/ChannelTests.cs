@@ -61,6 +61,17 @@ public sealed partial class TrialTests
             var sent = await WriteAsync(null, card);
             long bannerBytes = Picture.Banner(card.Banner!).Bytes.Length;
             Assert.Equal(new long[] { bannerBytes, card.Trend!.Bytes.Length }, wire.FileSizes);
+            async Task<IUserMessage> EmbeddedAsync()
+            {
+                wire.EmbeddedOnly = true;
+                var result = (IUserMessage)await channel.GetMessageAsync(sent.Id);
+                wire.EmbeddedOnly = false;
+                Assert.Empty(result.Attachments);
+                return result;
+            }
+            sent = await EmbeddedAsync();
+            await WriteAsync(sent, card);
+            Assert.Equal(0, wire.Edits);
             for (int i = 1; i <= 100; i++)
             {
                 card = Build(i) with { Trend = await RenderAsync(now.AddSeconds(i)) };
@@ -71,6 +82,7 @@ public sealed partial class TrialTests
             Assert.Equal(1, renders);
             Assert.Equal(2, wire.Files.Count);
             var next = now.AddMinutes(_usage ? 15 : 5);
+            sent = await EmbeddedAsync();
             card = card with { Trend = await RenderAsync(next) };
             await WriteAsync(sent, card);
             Assert.Equal(2, renders);
