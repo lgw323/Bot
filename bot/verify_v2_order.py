@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent if (HERE.parent / "deploy").is_dir() else HERE / ".artifacts/integration/DiscordBot"
+ROOT = HERE.parent
 
 
 def replace_once(source, old, new):

@@ -10,7 +10,7 @@ import tempfile
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent if (HERE.parent / "deploy").is_dir() else HERE / ".artifacts/integration/DiscordBot"
+ROOT = HERE.parent
 sys.path[:0] = [str(HERE), str(ROOT), str(ROOT / "src")]
 import worker_release as worker
 from deploy.tools import prepare_approved_fix as prepare, release_archive, watch_slot as watch
@@ -74,12 +74,21 @@ def relay(base):
     root.mkdir()
     host = Host(base / "fixture.db")
     slots = host.slots = watch.Slots(root, host, BOT)
-    old = watch.inventory(HERE / ".artifacts/relay")
-    shutil.copytree(HERE / ".artifacts/relay", root / old)
+    current = HERE / ".artifacts/watch10-arm"
+    previous = HERE / ".artifacts/relay"
+    if not previous.exists():
+        # A fresh checkout has one publish. Give its temporary predecessor a distinct
+        # inventory without altering executable code or the reviewed input.
+        previous = base / "synthetic-relay"
+        shutil.copytree(current, previous)
+        with (previous / "WatchRelay.deps.json").open("ab") as manifest:
+            manifest.write(b"\n")
+    old = watch.inventory(previous)
+    shutil.copytree(previous, root / old)
     watch.publish(slots.active, dict(current=old, previous=dict(release=BOT, legacy=True)))
     refused(lambda: worker.independent(slots))
     package = base / "relay.tar.gz"
-    new = watch.pack(HERE / ".artifacts/watch10-arm", package)
+    new = watch.pack(current, package)
     assert old != new["release"]
     def switch():
         return slots.change(old, package, new["sha256"])
