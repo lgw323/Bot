@@ -126,7 +126,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         { Observed = now };
         var points = M_Samples.Read(snapshot);
         // A burst of interactions shares the last observation and its image.
-        snapshot = points[^1] with { Recent = snapshot.Recent, Registered = snapshot.Registered };
+        snapshot = points[^1] with { Recent = snapshot.Recent, Registered = snapshot.Registered, MusicReady = _site.MusicReady };
         string database = DatabaseHealth.Status;
         if (database == "정상" && now.ToUnixTimeSeconds() - _site.LastProbe is < 0 or >= 15) { database = "관측 지연"; }
         bool restored = now < M_RecoveryUntil || M_Degraded;
@@ -178,10 +178,10 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         var entry = M_Store.Read();
         IUserMessage[] messages = M_Panel != null && entry?.Message == M_Panel.Id ? [] :
             (await _channel.GetMessagesAsync(100, options: Options(_token)).FlattenAsync()).OfType<IUserMessage>().ToArray();
-        static string? Nonce(IUserMessage _message) => PanelStore.Generation(ChannelMessage.Body(_message)?.Footer?.Text);
-        bool Owns(IUserMessage _message) => _message.Channel.Id == _site.PanelChannel && ChannelMessage.Body(_message) is { } body &&
-            IsPanel(_message.Author.Id, _site.App, body.Title, _message.Components.OfType<ActionRowComponent>()
-                .SelectMany(_row => _row.Components).Select(_c => _c switch
+        static string? Nonce(IUserMessage _message) => PanelStore.Generation(PanelLayout.Footer(_message, PanelLayout.C_Title) ??
+            PanelLayout.Footer(_message, "🛠️ 서비스 상태 제어판"));
+        bool Owns(IUserMessage _message) => _message.Channel.Id == _site.PanelChannel && PanelLayout.Footer(_message, PanelLayout.C_Title) != null &&
+            IsPanel(_message.Author.Id, _site.App, PanelLayout.C_Title, PanelLayout.Controls(PanelLayout.Rows(_message)).Select(_c => _c switch
                 {
                     ButtonComponent button => button.CustomId,
                     SelectMenuComponent menu => menu.CustomId,
@@ -593,7 +593,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
             return;
         }
         if (action.StartsWith("ops:v2:") && (M_Nonce == null ||
-            PanelStore.Generation(ChannelMessage.Body(_click.Message)?.Footer?.Text) != M_Nonce))
+            PanelStore.Generation(PanelLayout.Footer(_click.Message, PanelLayout.C_Title)) != M_Nonce))
         {
             await _click.RespondAsync(Admin.C_Expired, ephemeral: true, options: Options(_token));
             return;

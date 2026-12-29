@@ -57,9 +57,11 @@ class StatusTests(unittest.TestCase):
             file = review / 'approved.json'
             file.write_text(json.dumps(dict(approved=a, source=c, secret='private')))
             self.assertEqual(status()['source'], c[:12])
+            self.assertEqual(status()['source_full'], c)
             self.assertNotIn('private', json.dumps(status()))
             file.write_text(json.dumps(dict(approved=b, source=c)))
             self.assertNotIn('source', status())
+            self.assertNotIn('source_full', status())
             (root / 'pending.json').touch()
             self.assertEqual(status(), {'transaction': 'in_progress'})
 

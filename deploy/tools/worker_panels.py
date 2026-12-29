@@ -133,15 +133,18 @@ def legacy(message, kind, nonce):
                 components=rows, attachments=[], allowed_mentions={'parse': []})
 
 
-def request(route, data=None):
+def request(route, data=None, *, retire=False):
     token = (Path(os.environ['CREDENTIALS_DIRECTORY']) / 'discord_token').read_text().strip()
     conn = http.client.HTTPSConnection('discord.com', timeout=8)
     try:
-        conn.request('GET' if data is None else 'PATCH', '/api/v10/channels/' + route,
+        conn.request('DELETE' if retire else 'GET' if data is None else 'PATCH', '/api/v10/channels/' + route,
                      None if data is None else json.dumps(data).encode(),
                      {'Authorization': 'Bot ' + token, 'Content-Type': 'application/json',
                       'User-Agent': 'DiscordBot (https://github.com/lgw323/Bot, 1.0)'})
         response = conn.getresponse()
+        if retire:
+            require(response.status == 204)
+            return
         require(response.status == 200)
         raw = response.read(4194305)
         require(len(raw) <= 4194304)
@@ -150,8 +153,38 @@ def request(route, data=None):
         conn.close()
 
 
+def container(item):
+    parts = item.get('components', [])
+    return parts[0]['components'] if len(parts) == 1 and parts[0].get('type') == 17 else []
+
+
+def panel_marker(item, kind):
+    prefix = '-# ' + TITLES[kind] + ' · '
+    return [c['content'] for c in container(item) if c.get('type') == 10 and c['content'].startswith(prefix)]
+
+
+def check_panel(item, kind, nonce):
+    require(item.get('flags', 0) & 32768 and not item.get('embeds') and not item.get('content'))
+    markers = panel_marker(item, kind)
+    require(len(markers) == 1 and re.fullmatch('[a-f0-9]{24}', nonce)
+            and markers[0].endswith(' · 패널: ' + nonce))
+    parts = container(item)
+    rows = [part['components'] for part in parts if part['type'] == 1]
+    accessories = [part['accessory'] for part in parts if part['type'] == 9]
+    require(len(rows) == 1)
+    if kind == 'Log':
+        require(len(rows[0]) == 1 and rows[0][0].get('custom_id') == 'ops:v2:service'
+                and [o['value'] for o in rows[0][0]['options']] == ['bot', 'backup', 'update', 'manual']
+                and sum(bool(o.get('default')) for o in rows[0][0]['options']) == 1
+                and len(accessories) == 1 and accessories[0].get('custom_id') == 'ops:v2:refresh')
+    else:
+        require(not accessories and len(rows[0]) in (2, 3) and all(b['style'] == 5 for b in rows[0])
+                and {b['url'].rstrip('/') for b in rows[0]} >=
+                {'https://chatgpt.com/codex/settings/usage', 'https://codex-reset.com'})
+
+
 def submenu(item):
-    keys = [o['value'] for row in item.get('components', []) for c in row['components']
+    keys = [o['value'] for row in container(item) or item.get('components', []) for c in row.get('components', [])
             if c.get('custom_id') == 'ops:v2:service' for o in c.get('options', []) if o.get('default')]
     return {'backup': 'vault', 'update': 'module', 'manual': 'console'}.get(keys[0]) if len(keys) == 1 else None
 
@@ -159,14 +192,18 @@ def submenu(item):
 def images(item):
     # Discord may remove embedded files from attachments while keeping their signed CDN URLs.
     files = {f['filename']: f['id'] for f in item['attachments']}
-    require(len(item['embeds']) == 2 and len(files) == len(item['attachments']))
+    require(len(files) == len(item['attachments']))
     channel = item['channel_id']
     menu = submenu(item)
-    if menu:
-        require(not item['embeds'][1].get('image'))
     prefixes = ('panel-' + menu + '-',) if menu else ('panel-', 'trend-')
-    for embed, prefix in zip(item['embeds'], prefixes):
-        image = embed['image']
+    if container(item):
+        media = [i['media'] for part in container(item) if part['type'] == 12 for i in part['items']]
+        require(len(media) == len(prefixes))
+    else:
+        require(len(item['embeds']) == 2 and (not menu or not item['embeds'][1].get('image')))
+        media = [e['image'] for e in item['embeds'] if e.get('image')]
+        require(len(media) == len(prefixes))
+    for image, prefix in zip(media, prefixes):
         url = image['url'].split('?')[0]
         match = re.fullmatch(r'https://(?:cdn\.discordapp\.com|media\.discordapp\.net)/attachments/'
                              + re.escape(channel) + r'/([1-9][0-9]*)/(' + prefix + r'[A-Za-z0-9_-]+\.png)', url)
@@ -208,26 +245,39 @@ def inspect(mode):
                 request(route, patch)
                 require(legacy(fetch(), kind, nonce) is None)
             continue
-        body = item['embeds'][-1]
-        require(body['title'] == TITLES[kind])
-        if mode == 'before' and len(item['embeds']) == 1:
-            if kind == 'Log' and submenu(item):
-                require(body['footer']['text'].endswith(' · 패널: ' + nonce)
-                        and controls(item) == ['ops:v2:service', 'ops:v2:refresh'])
-            else:
-                require(legacy(item, kind, nonce) is None)
-            continue
-        require(body['footer']['text'].endswith(' · 패널: ' + nonce) and len(item['embeds']) == 2)
-        require('ops:v2:refresh' in controls(item) if kind == 'Log' else not controls(item))
+        if container(item):
+            check_panel(item, kind, nonce)
+            if mode == 'retire':
+                # V2 cannot be cleared. The previous Worker replaces these two known missing receipts.
+                require(kind != 'Log' or not log.get('previous'))
+                request(route, retire=True)
+                continue
+        else:
+            require(mode in ('before', 'retire'))
+            body = item['embeds'][-1]
+            require(body['title'] == TITLES[kind])
+            if mode == 'before' and len(item['embeds']) == 1:
+                if kind == 'Log' and submenu(item):
+                    require(body['footer']['text'].endswith(' · 패널: ' + nonce)
+                            and controls(item) == ['ops:v2:service', 'ops:v2:refresh'])
+                else:
+                    require(legacy(item, kind, nonce) is None)
+                continue
+            require(body['footer']['text'].endswith(' · 패널: ' + nonce) and len(item['embeds']) == 2)
+            require('ops:v2:refresh' in controls(item) if kind == 'Log' else not controls(item))
+            if mode == 'retire':
+                continue
         files = images(item)
         page = request(f'{channel}/messages?limit=100')
         require(not any(m['author']['id'] == str(pin['App']) and m['id'] != str(mid)
-                        and any(e.get('title') == TITLES[kind] for e in m['embeds']) for m in page))
+                        and (panel_marker(m, kind) or any(e.get('title') == TITLES[kind] for e in m.get('embeds', [])))
+                        for m in page))
         if kind == 'Log' and mode == 'after':
             # One interval may cross a graph refresh. A changed ID for the same file is never valid.
             for _ in range(2):
                 time.sleep(36)
                 again = fetch()
+                check_panel(again, kind, nonce)
                 updated = images(again)
                 require(all(updated[name] == files[name] for name in files.keys() & updated.keys()))
                 if updated == files and again.get('edited_timestamp') != item.get('edited_timestamp'):
@@ -238,7 +288,7 @@ def inspect(mode):
 
 
 if __name__ == '__main__':
-    require(os.geteuid() != 0 and sys.argv[1:] in (['before'], ['after'], ['legacy'], ['previous']))
+    require(os.geteuid() != 0 and sys.argv[1:] in (['before'], ['after'], ['legacy'], ['previous'], ['retire']))
     try:
         inspect(sys.argv[1])
     except Exception as error:

@@ -84,14 +84,15 @@ internal sealed partial class CodexDiscord : ICodexPanelChannel
     internal static CodexPanelId? Identify(IMessage _message, ulong _bot, ulong _channel)
     {
         if (_message.Author.Id != _bot || _message.Channel.Id != _channel) { return null; }
-        var buttons = _message.Components.OfType<ActionRowComponent>().SelectMany(_r => _r.Components).OfType<ButtonComponent>().ToArray();
+        var buttons = PanelLayout.Rows(_message).OfType<ActionRowComponent>().SelectMany(_r => _r.Components).OfType<ButtonComponent>().ToArray();
         var ids = buttons.Select(_b => _b.CustomId).Where(_id => _id?.StartsWith(CodexPanel.C_Prefix, StringComparison.Ordinal) == true).ToArray();
-        if (ids.Length == 0 && !_message.Embeds.Any(_e => _e.Title == CodexPanel.C_Title)) { return null; }
-        var body = ChannelMessage.Body(_message);
-        if (body?.Title != CodexPanel.C_Title || !buttons.Any(_b => _b.Url == CodexMessage.C_Usage) ||
+        var marker = PanelLayout.Footer(_message, CodexPanel.C_Title);
+        if (ids.Length == 0 && marker == null && !_message.Embeds.Any(_e => _e.Title == CodexPanel.C_Title)) { return null; }
+        if ((marker == null && ChannelMessage.Body(_message)?.Title != CodexPanel.C_Title) ||
+            !buttons.Any(_b => _b.Url == CodexMessage.C_Usage) ||
             !buttons.Any(_b => _b.Url == CodexSource.C_Site)) { throw new InvalidDataException(); }
         // Only the previous panel generation used a history button. Do not accept conflicting identifiers.
-        string? footer = PanelStore.Generation(body.Footer?.Text);
+        string? footer = PanelStore.Generation(marker);
         string nonce = ids.Length switch
         {
             0 when footer != null && buttons.All(_b => _b.Style == ButtonStyle.Link) => footer,

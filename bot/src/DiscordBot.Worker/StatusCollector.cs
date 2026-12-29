@@ -93,7 +93,7 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
         var timers = JsonSerializer.Serialize(new[] { new { unit = "discordbot-backup.timer", next = Time(backup, "next") * 1000000 } });
         var release = Get(extensions, "release");
         var status = new ReleaseStatus(Text(release, "current"), Text(release, "previous"),
-            Text(release, "source"), Text(release, "transaction"),
+            Text(release, "source_full") ?? Text(release, "source"), Text(release, "transaction"),
             Time(release, "completed") is long done && done <= observed ? DateTimeOffset.FromUnixTimeSeconds(done) : null);
         var manual = Timer("manual");
         bool? pending = Flag("manual_pending");
@@ -210,7 +210,12 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
                 if (!doc.RootElement.TryGetProperty("data", out var point) || point.ValueKind != JsonValueKind.Number ||
                     job.Finished > point.GetDouble())
                 {
-                    backup = backup with { Result = "백업 서비스 실패", Signal = backup.Signal is { Success: true } ? null : backup.Signal };
+                    backup = backup with
+                    {
+                        Result = "백업 서비스 실패",
+                        Steps = backup.Signal is { Success: false } ? backup.Steps : Backup.Unknown.Steps,
+                        Signal = backup.Signal is { Success: true } ? null : backup.Signal
+                    };
                 }
             }
             return new(backup, sample.Protected, sample.Pending, sample.Update, sample.Manual, sample.Inbox, sample.Release, DateTimeOffset.FromUnixTimeSeconds(sample.Observed));

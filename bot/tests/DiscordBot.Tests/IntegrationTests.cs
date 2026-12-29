@@ -178,8 +178,9 @@ public sealed partial class TrialTests
                 Assert.Equal(1400000000000000999UL, saved.Message);
                 var channel = (IMessageChannel)client.GetChannel(site.PanelChannel);
                 var panel = (IUserMessage)(await channel.GetMessageAsync(saved.Message.GetValueOrDefault()))!;
-                Assert.Equal("Discord Bot · 운영 상태", panel.Embeds.Single().Title);
-                Assert.Equal(saved.Nonce, PanelStore.Generation(panel.Embeds.Single().Footer?.Text));
+                Assert.Empty(panel.Embeds);
+                Assert.NotNull(PanelLayout.Box(panel));
+                Assert.Equal(saved.Nonce, PanelStore.Generation(PanelLayout.Footer(panel, "Discord Bot · 운영 상태")));
             }
             Assert.Equal(8, (await client.Rest.GetGuildApplicationCommands(site.Guild)).Count);
             Assert.Empty(await client.Rest.GetGlobalApplicationCommands());

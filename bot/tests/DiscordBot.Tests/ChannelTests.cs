@@ -116,7 +116,7 @@ public sealed partial class TrialTests
             var newer = card with { Trend = await RenderAsync(next.AddMinutes(16)), Embed = Build(120).Embed };
             await WriteAsync(moved, newer);
             Assert.Contains(moved.Attachments, _a => _a.Filename == card.Trend.Name);
-            Assert.Equal(newer.Embed.Fields[1].Value, ChannelMessage.Body(moved)!.Fields[1].Value);
+            Assert.Contains(PanelLayout.Box(moved)!.Components.OfType<TextDisplayComponent>(), _t => _t.Content.Contains(newer.Embed.Fields[1].Value));
             if (_usage)
             {
                 Assert.True(wire.Mentions!["users"]?.AsArray().Count is null or 0);
@@ -133,7 +133,7 @@ public sealed partial class TrialTests
                     await WriteAsync(moved, page);
                     Assert.Equal(before + 1, wire.Files.Count);
                     Assert.Equal(Picture.Banner(page.Banner!).Name, Assert.Single(moved.Attachments).Filename);
-                    Assert.Null(ChannelMessage.Body(moved)!.Image);
+                    Assert.Single(PanelLayout.Images(PanelLayout.Box(moved)!));
                 }
                 await WriteAsync(moved, card, false);
                 Assert.Empty(moved.Attachments);

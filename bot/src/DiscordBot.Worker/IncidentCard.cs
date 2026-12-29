@@ -158,7 +158,8 @@ internal static partial class Admin
         var embed = new EmbedBuilder().WithTitle(prefix + impact)
             .WithColor(verified ? 0x42bd87u : failed ? 0xef6059u : cancelled || ended ? 0x98a3b0u : 0xff973eu)
             .WithFooter(C_IncidentFooter);
-        string header = $"**{progress}**{summary}\n**조치**  {action}\n";
+        string diagnosis = failed && !backup && item.Audio?.Halt != true ? $"\n**진단**  {Diagnosis(item)}" : "";
+        string header = $"**{progress}**{summary}{diagnosis}\n**권장 조치**  {action}\n\n";
         var known = ReadIds(_previous, item) ?? [];
         var work = known.Concat(prior.Select(_p => _p.WorkId).Append(item.Audio?.FirstWork).Append(item.Audio?.LastWork)
             .Append(item.WorkId).OfType<Guid>()).Where(_id => _id != Guid.Empty).Distinct().ToArray();

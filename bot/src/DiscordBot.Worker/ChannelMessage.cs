@@ -30,8 +30,8 @@ internal static class ChannelMessage
         _ => null
     };
 
-    private static IEnumerable<string> Controls(IEnumerable<IMessageComponent> _rows) =>
-        _rows.OfType<ActionRowComponent>().SelectMany(_r => _r.Components).Select(_c => _c switch
+    internal static IEnumerable<string> Controls(IEnumerable<IMessageComponent> _rows) =>
+        PanelLayout.Controls(_rows).Select(_c => _c switch
         {
             ButtonComponent b => $"{b.CustomId}|{b.Label}|{b.Style}|{b.IsDisabled}|{b.Url}",
             SelectMenuComponent m => $"{m.CustomId}|{m.Placeholder}|{m.IsDisabled}|" +
@@ -59,9 +59,10 @@ internal static class ChannelMessage
     {
         if (_message == null) { return []; }
         var files = _message.Attachments.Select(_a => new Existing(_a.Id, _a.Filename)).ToList();
-        foreach (var embed in _message.Embeds)
+        var links = PanelLayout.Box(_message) is { } box ? PanelLayout.Images(box) : _message.Embeds.Select(_e => _e.Image?.Url);
+        foreach (var link in links)
         {
-            if (!Uri.TryCreate(embed.Image?.Url, UriKind.Absolute, out var url) || url.Scheme != "https" ||
+            if (!Uri.TryCreate(link, UriKind.Absolute, out var url) || url.Scheme != "https" ||
                 url.Host is not ("cdn.discordapp.com" or "media.discordapp.net") ||
                 url.AbsolutePath.Split('/') is not ["", "attachments", var channel, var file, var name] ||
                 !ulong.TryParse(channel, out ulong owner) || owner != _message.Channel.Id ||
@@ -110,28 +111,32 @@ internal static class ChannelMessage
                 trend = prior.Filename;
             }
             bool replace = add.Count > 0 || keep.Count != previous.Count;
-            if (_old != null && !replace && Same(_old, _card, banner, trend)) { return _old; }
+            var components = _card.Panel ? PanelLayout.Build(_card, banner, trend) : _card.Components!;
+            if (_old != null && !replace && (_card.Panel
+                ? PanelLayout.Box(_old) is { } old && PanelLayout.Same(old, components)
+                : Same(_old, _card, banner, trend))) { return _old; }
             var body = trend == null ? _card.Embed : _card.Embed.ToEmbedBuilder().WithImageUrl("attachment://" + trend).Build();
-            Embed[] embeds = banner == null ? [body] :
-                [new EmbedBuilder().WithImageUrl("attachment://" + banner).Build(), body];
+            Embed[] embeds = _card.Panel ? [] : banner == null ? [body] :
+                [new EmbedBuilder().WithColor(body.Color ?? new Color(0xf58232)).WithImageUrl("attachment://" + banner).Build(), body];
             var files = add.Select(_p => new FileAttachment(new MemoryStream(_p.Bytes, false), _p.Name)).ToList();
             try
             {
                 if (_old == null)
                 {
                     return files.Count == 0
-                        ? await _channel.SendMessageAsync(embeds: embeds, components: _card.Components, allowedMentions: AllowedMentions.None, options: _options)
-                        : await _channel.SendFilesAsync(files, embeds: embeds, components: _card.Components, allowedMentions: AllowedMentions.None, options: _options);
+                        ? await _channel.SendMessageAsync(embeds: embeds, components: components, allowedMentions: AllowedMentions.None, options: _options)
+                        : await _channel.SendFilesAsync(files, embeds: embeds, components: components, allowedMentions: AllowedMentions.None, options: _options);
                 }
-                bool retain = replace || previous.Count != _old.Attachments.Count;
+                bool retain = replace || _card.Panel && keep.Count > 0 || previous.Count != _old.Attachments.Count;
                 if (retain)
                 {
-                    files.AddRange(keep.Select(_a => new FileAttachment(Stream.Null, ChannelRest.C_Keep + _a.Id)));
+                    files.AddRange(keep.Select(_a => new FileAttachment(Stream.Null, ChannelRest.C_Keep + _a.Id + "_" + _a.Filename)));
                 }
                 await _old.ModifyAsync(_p =>
                 {
                     _p.Embeds = embeds;
-                    _p.Components = _card.Components!;
+                    _p.Components = components;
+                    if (_card.Panel) { _p.Flags = MessageFlags.ComponentsV2; }
                     _p.AllowedMentions = AllowedMentions.None;
                     if (retain) { _p.Attachments = files; }
                 }, _options);
