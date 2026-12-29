@@ -55,7 +55,7 @@
     "discordbot-backup-state@.service": "a7913d57e39cd61c9736b48a2ea07642e90a0201ae17c4283c91043f48a7d3a6",
     "discordbot-panel-status.service": "d93f6c0df8200fcf177821de22ee518ecfec8403bb441d1dfc9b88acea0d3cd7",
     "discordbot-panel-status.timer": "9f90f3ac8ef86b087aa1c30c5ea91afa569d063c218b12022d46e7b2a74e837d",
-    "project_status.py": "082028bb7906fade216df8feb68d22379dc9658eccd310882b79fd785f9c2f04",
+    "project_status.py": "75dcff322bf65ff8825c810a72b2a22e519b790cfd881b8e92400bbb0e9646c8",
     "worker_release.py": "6a007781784ebd695fd5a4ba58b6bda30b90f35ba252e2983caa27f69d294926"
   }
 }

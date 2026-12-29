@@ -132,7 +132,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         bool restored = now < M_RecoveryUntil || M_Degraded;
         var card = Admin.Panel(M_Selection, evidence.Backup, evidence.Blocked, evidence.Pending, live, Simulating, _nonce,
             database, M_WatchHealth.Status, snapshot, evidence.Update, evidence.Manual, evidence.Inbox, M_Outcome?.Summary,
-            now, restored);
+            now, restored, evidence.Release, evidence.Observed);
         if (card.Banner == "database" || database == "관측 지연" || M_WatchHealth.Status == "장애") { M_Degraded = true; }
         else if (M_Degraded && card.Banner is "online" or "restored")
         {

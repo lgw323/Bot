@@ -136,3 +136,18 @@ def test_previous_incident_work_list_and_cycle():
     assert patch['embeds'][0]['fields'] == [dict(name='식별자', value=(
         'Correlation ID\n`' + cid + '`\nWork ID · 시도 순\n`' + work + '`\n재생 주기 ID\n`' + cycle + '`'))]
     assert convert(msg | patch, row) is None
+
+
+def test_submenu_has_its_own_banner_and_no_trend():
+    url = 'https://cdn.discordapp.com/attachments/3/11/panel-vault-v1.png'
+    card = dict(channel_id='3', attachments=[], embeds=[dict(image=dict(url=url)), {}],
+                components=[dict(components=[dict(custom_id='ops:v2:service',
+                                                   options=[dict(value='backup', default=True)])])])
+    assert panel['images'](card) == {'panel-vault-v1.png': '11'}
+    card['embeds'][1]['image'] = dict(url=url)
+    with pytest.raises(ValueError):
+        panel['images'](card)
+    card['embeds'][1] = {}
+    card['embeds'][0]['image']['url'] = url.replace('vault', 'module')
+    with pytest.raises(ValueError):
+        panel['images'](card)

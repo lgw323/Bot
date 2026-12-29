@@ -124,6 +124,22 @@ public sealed partial class TrialTests
             }
             else
             {
+                wire.RejectImage = false;
+                foreach (var key in new[] { "backup", "manual", "update", "backup" })
+                {
+                    var page = Admin.Panel(key, Backup.Unknown, null, null, true);
+                    int before = wire.Files.Count;
+                    await WriteAsync(moved, page);
+                    await WriteAsync(moved, page);
+                    Assert.Equal(before + 1, wire.Files.Count);
+                    Assert.Equal(Picture.Banner(page.Banner!).Name, Assert.Single(moved.Attachments).Filename);
+                    Assert.Null(ChannelMessage.Body(moved)!.Image);
+                }
+                await WriteAsync(moved, card, false);
+                Assert.Empty(moved.Attachments);
+                Assert.NotEmpty(moved.Components);
+                await WriteAsync(moved, card);
+                Assert.Equal(2, moved.Attachments.Count);
                 using var fixture = new Fixture();
                 var log = fixture.Log;
                 var journal = new IncidentStore(fixture.Root, site.App, channel.Id, fixture.Clock);

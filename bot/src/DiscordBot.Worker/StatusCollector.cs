@@ -8,7 +8,7 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
 {
     internal sealed record Exit(string Unit, string Result, long Finished);
     internal sealed record Sample(long Observed, string Summary, string Timers, bool Active,
-        bool? Protected, bool? Pending, Exit[] Jobs, string Update = "미확인", string Manual = "미확인", string? Inbox = null);
+        bool? Protected, bool? Pending, Exit[] Jobs, string Update = "미확인", string Manual = "미확인", string? Inbox = null, ReleaseStatus? Release = null);
 
     // pi-service-status v2 projection, read from a local read-only copy. Ignore unrelated jobs.
     internal static StatusCollector FromFile(TimeProvider _time, FileInfo _file, FileInfo? _inbox = null) => new(_time, () =>
@@ -42,10 +42,11 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
         JsonElement Timer(string _key) => Get(Get(root, "timers"), "discordbot-" + _key + ".timer");
         static string? Text(JsonElement _row, string _key) =>
             Get(_row, _key) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
-        string Result(JsonElement _row)
+        string Result(JsonElement _row, bool _empty = false)
         {
             string job = Text(_row, "result") switch
             {
+                "exec-condition" when _empty => "요청 없음 · 최근 실행 조건 미충족",
                 "exec-condition" => "실행 조건 미충족 · 원인 미확인",
                 "success" when Time(_row, "last") is long last && last <= observed => "최근 실행 성공",
                 "failed" or "exit-code" or "timeout" or "signal" or "oom-kill" or "watchdog" or "core-dump" => "최근 실행 실패",
@@ -64,8 +65,10 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
                 "disabled" or "masked" => "비활성",
                 _ => "미확인"
             };
-            return job == "미확인" && timer == "미확인" && enabled == "미확인" ? "미확인" :
-                $"{job}\n타이머 {timer} · 부팅 시 자동 시작 {enabled}";
+            string stamp = Time(_row, "last") is long at && at <= observed
+                ? $"\n최근 실행  {DateTimeOffset.FromUnixTimeSeconds(at).ToOffset(TimeSpan.FromHours(9)):MM.dd HH:mm:ss} KST" : "";
+            return job == "미확인" && timer == "미확인" && enabled == "미확인" && stamp.Length == 0 ? "미확인" :
+                $"{job}\n타이머 {timer} · 부팅 시 자동 시작 {enabled}{stamp}";
         }
         var backup = Timer("backup");
         var extensions = Get(root, "extensions");
@@ -79,6 +82,7 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
             status = Text(report, "status"),
             attempted = Time(report, "attempted"),
             verified = Time(report, "verified"),
+            success = Time(report, "success"),
             data = Time(report, "data"),
             due = Time(report, "due"),
             phase = Text(report, "phase"),
@@ -87,12 +91,17 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
             daily = Get(report, "daily").ValueKind == JsonValueKind.True
         });
         var timers = JsonSerializer.Serialize(new[] { new { unit = "discordbot-backup.timer", next = Time(backup, "next") * 1000000 } });
+        var release = Get(extensions, "release");
+        var status = new ReleaseStatus(Text(release, "current"), Text(release, "previous"),
+            Text(release, "source"), Text(release, "transaction"),
+            Time(release, "completed") is long done && done <= observed ? DateTimeOffset.FromUnixTimeSeconds(done) : null);
         var manual = Timer("manual");
         bool? pending = Flag("manual_pending");
         if (Text(manual, "result") == "exec-condition" && pending == false) { pending = null; }
+        string? inbox = _inbox == null ? null : ReadInbox(_inbox);
         return new(observed, summary, timers, Text(backup, "state") == "active", Flag("watch_python_protected"), pending,
             [new("discordbot-backup.service", Text(backup, "result") ?? "", Time(backup, "last") ?? 0)],
-            Result(Timer("update")), Result(manual), _inbox == null ? null : ReadInbox(_inbox));
+            Result(Timer("update")), Result(manual, inbox == "대기 요청 없음" && Flag("watch_python_protected") == false), inbox, status);
     });
 
     // Same status vocabulary as Python RequestInbox._snapshot. Never return receipt/history or accept requests.
@@ -101,7 +110,7 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
         try
         {
             _file.Refresh();
-            if (!_file.Exists || _file.LinkTarget != null) { return "미확인"; }
+            if (_file.LinkTarget != null) { return "미확인"; }
             using var stream = _file.OpenRead();
             if (stream.Length is < 1 or > 131072) { return "미확인"; }
             byte[] bytes = new byte[stream.Length];
@@ -126,6 +135,7 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
             if (label == null) { return "미확인"; }
             return (op.GetString() == "restart" ? "재시작" : "업데이트") + " · " + label;
         }
+        catch (FileNotFoundException) { return "대기 요청 없음"; }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
         {
             return "미확인";
@@ -203,7 +213,7 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
                     backup = backup with { Result = "백업 서비스 실패", Signal = backup.Signal is { Success: true } ? null : backup.Signal };
                 }
             }
-            return new(backup, sample.Protected, sample.Pending, sample.Update, sample.Manual, sample.Inbox);
+            return new(backup, sample.Protected, sample.Pending, sample.Update, sample.Manual, sample.Inbox, sample.Release, DateTimeOffset.FromUnixTimeSeconds(sample.Observed));
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
         {

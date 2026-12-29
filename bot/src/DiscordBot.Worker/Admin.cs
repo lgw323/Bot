@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Discord;
 
 namespace DiscordBot.Worker;
@@ -6,6 +7,9 @@ namespace DiscordBot.Worker;
 internal sealed record Backup(string Result, string Point, string Next, string Retry, string Goal, string Deployment)
 {
     internal BackupSignal? Signal { get; init; }
+    internal string? Attempted { get; init; }
+    internal string LastSuccess { get; init; } = "미확인";
+    internal string Verified { get; init; } = "미확인";
     internal long Age { get; init; } = -1;
     internal static Backup Unknown { get; } = new("미확인", "미확인", "미확인", "미확인", "미확인", "미확인");
 
@@ -26,6 +30,7 @@ internal sealed record Backup(string Result, string Point, string Next, string R
             string Stamp(double _time) => DateTimeOffset.FromUnixTimeSeconds((long)_time)
                 .ToOffset(TimeSpan.FromHours(9)).ToString("MM.dd HH:mm:ss 'KST'");
             double data = Number("data"), verified = Number("verified"), due = Number("due"), attempted = Number("attempted");
+            double success = Number("success");
             bool valid = data > 0 && data <= verified && verified <= _observed;
             bool known = attempted > 0 && attempted <= _observed;
             string status = known && Get("status") is { ValueKind: JsonValueKind.String } state ? state.GetString()! : "";
@@ -58,12 +63,15 @@ internal sealed record Backup(string Result, string Point, string Next, string R
                     next += " · 직전 예약 누락";
                 }
             }
-            return new(known ? $"{result} · {Stamp(attempted)}" : result, valid ? Stamp(data) : "미확인", next,
+            return new(result, valid ? Stamp(data) : "미확인", next,
                 waiting ? $"예약 · {Stamp(due)}" : status == "waiting" ? "기한 경과 또는 미확인" :
                     status is "success" or "failed" ? "대기 없음" : "미확인",
                 !valid ? "미확인" : _now - data >= 90000 ? "복구 목표 도달 또는 초과" : "목표 이내",
                 !valid ? "미확인" : _now - data < 21600 ? "시간 조건 충족" : "시간 조건 미충족")
             {
+                Attempted = known ? Stamp(attempted) : null,
+                LastSuccess = success > 0 && success <= _observed ? Stamp(success) : "미확인",
+                Verified = valid ? Stamp(verified) : "미확인",
                 Age = valid ? (long)(_now - data) : -1,
                 Signal = known ? BackupSignal.Read(row, status, phase, (long)attempted, valid ? (long)verified : 0,
                     valid ? (long)data : 0, waiting ? (long)due : 0) : null
@@ -133,7 +141,8 @@ internal static partial class Admin
     };
 
     internal static Card Panel(string _key, Backup _backup, bool? _blocked, bool? _pending, bool _connected, bool _simulate = false, string? _nonce = null, string _database = "미확인", string _watch = "미확인",
-        BotSnapshot? _bot = null, string _update = "미확인", string _manual = "미확인", string? _inbox = null, string? _outcome = null, DateTimeOffset? _now = null, bool _restored = false)
+        BotSnapshot? _bot = null, string _update = "미확인", string _manual = "미확인", string? _inbox = null, string? _outcome = null, DateTimeOffset? _now = null, bool _restored = false,
+        ReleaseStatus? _release = null, DateTimeOffset? _observed = null)
     {
         var embed = new EmbedBuilder().WithTitle("Discord Bot · 운영 상태").WithDescription($"**{S_Menu[_key]}**")
             .WithColor(0xf58232).WithFooter((_simulate ? "개발 시험 · 합성 상태 · 모의 요청 전용" : "읽기 전용 제어판") + (_nonce == null ? "" : " · 패널: " + _nonce));
@@ -159,25 +168,82 @@ internal static partial class Admin
                 }
                 break;
             case "backup":
-                embed.AddField("최근 실행", _backup.Result + (_backup.Signal is { } signal ? "\n" + signal.Summary : "")).AddField("최근 복원 가능 시점", _backup.Point)
-                    .AddField("다음 예약", _backup.Next, true).AddField("자동 재시도", _backup.Retry, true)
-                    .AddField("복구 목표 · 25시간", _backup.Goal).AddField("배포 전 검증 · 6시간 미만", _backup.Deployment);
+                var signal = _backup.Signal;
+                bool failure = _backup.Result.Contains("실패", StringComparison.Ordinal);
+                bool verified = signal?.Success == true && _backup.Result.StartsWith("성공", StringComparison.Ordinal);
+                bool overdue = _backup.Age >= 90000 || _backup.Next.Contains("누락", StringComparison.Ordinal);
+                banner = failure && signal?.Waiting != true ? "vault-fault" : verified && !overdue ? "vault" : "vault-check";
+                string age = _backup.Age < 0 ? "경과 미확인" : $"{_backup.Age / 3600}시간 {_backup.Age / 60 % 60}분 경과";
+                string gauge = "";
+                if (_backup.Age >= 0)
+                {
+                    int used = (int)Math.Min(10, _backup.Age / 9000);
+                    gauge = $"\n{new string('■', used)}{new string('□', 10 - used)}  25시간 중 {_backup.Age / 900}%";
+                }
+                string recent = _backup.Attempted is { } attempt ? $"\n최근 시도  {attempt}" : "";
+                embed.WithDescription($"**백업 · {_backup.Result}**{recent}\n마지막 성공  {_backup.LastSuccess}")
+                    .AddField("생성 → 원격 게시 → 복원 검증", signal?.Describe(false) ??
+                        $"원격 게시 미확인\n최근 복원 검증  {_backup.Verified}")
+                    .AddField("복원 가능 시점 · 목표 25시간", $"{_backup.Point}\n{age} · {_backup.Goal}{gauge}")
+                    .AddField("배포 전 검증 · 6시간 미만", _backup.Deployment)
+                    .AddField("다음 정기 예약", _backup.Next)
+                    .AddField("자동 재시도", _backup.Retry);
                 break;
             default:
-                embed.AddField("보호 조건", _blocked switch
+                bool manual = _key == "manual";
+                string inbox = _inbox ?? (_pending == true ? "처리 대기" :
+                    _blocked == false && _pending == false ? "대기 요청 없음" : "미확인");
+                bool busy = inbox.EndsWith("처리 중", StringComparison.Ordinal) || inbox.EndsWith("처리 대기", StringComparison.Ordinal);
+                bool failed = inbox.EndsWith("실패", StringComparison.Ordinal);
+                string current = _bot?.Version ?? "미확인";
+                bool matched = _release?.Current is { Length: 16 } hash && current.StartsWith($"r-{hash}-", StringComparison.Ordinal);
+                string previous = matched && _release?.Previous is { } prior && prior != current &&
+                    Regex.IsMatch(prior, @"\Ar-[0-9a-f]{16}-[0-9a-f]{16}\z") ? prior : "미확인";
+                bool moving = _release?.Transaction == "in_progress";
+                string transaction = moving ? "전환 중" : matched && _release?.Transaction == "settled" ? "전환 완료" : "미확인";
+                if (matched && _release is { Transaction: "settled", Completed: { } done })
+                { transaction += $" · {Time(done)} KST"; }
+                string guard = _blocked switch
                 {
                     true => "Watch Python 복귀판 보호 · Bot 업데이트·재시작 차단",
-                    false => "복귀판 차단 없음",
-                    _ => "미확인"
-                });
-                if (_key == "manual")
+                    false when moving => "배포 거래 진행 중 · 추가 전환 보류",
+                    false => "복귀판 차단 없음 · 실행 전 별도 확인",
+                    _ => "복귀판 보호 미확인 · 실행 가능 여부 미확인"
+                };
+                bool check = _blocked != false || moving;
+                if (manual)
                 {
-                    embed.AddField("수동 요청함", _inbox ?? (_pending == true ? "처리 대기" :
-                        _blocked == false && _pending == false ? "대기 요청 없음" : "미확인"));
+                    bool idle = inbox == "대기 요청 없음" && !check &&
+                        _manual.Contains("타이머 활성", StringComparison.Ordinal) &&
+                        !_manual.StartsWith("최근 실행 실패", StringComparison.Ordinal);
+                    banner = check ? "console-check" : failed ? "console-fault" : busy ? "console-busy" : idle ? "console" : "console-check";
+                    string summary = _blocked == true ? "보호 차단" : busy ? "요청 접수" : idle ? "정상 대기" :
+                        failed ? "처리 실패" : moving ? "배포 거래 진행 중" : "최근 상태";
+                    embed.WithDescription($"**수동 요청 · {summary}**")
+                        .AddField("실행 조건", guard)
+                        .AddField("수동 요청함", inbox)
+                        .AddField("요청 확인 서비스", _manual);
                 }
-                embed.AddField("최근 작업", _key == "manual" ? _manual : _update);
+                else
+                {
+                    string source = matched && _release?.Source is { } sha && Regex.IsMatch(sha, @"\A[0-9a-f]{12}\z") ? sha : "미확인";
+                    banner = check || busy || !matched || _update.StartsWith("최근 실행 실패", StringComparison.Ordinal) ? "module-check" : "module";
+                    embed.WithDescription($"**업데이트 · {(_blocked == true ? "보호 차단" : moving ? transaction : "후보 여부 미확인")}**")
+                        .AddField("현재 운영판", $"{current}\n승인 소스  {source}")
+                        .AddField("↳ 직전 복귀판", previous)
+                        .AddField("배포 거래 · 설치 확인", $"{transaction}\n{(matched ? "실행판과 영수증 일치" : "대조 미확인")}")
+                        .AddField("보호 조건", guard + (busy ? "\n수동 요청 " + inbox : ""))
+                        .AddField("업데이트 서비스", _update);
+                }
                 if (_outcome != null) { embed.AddField("최근 업데이트·재시작 기록", _outcome); }
                 break;
+        }
+        if (_key != "bot")
+        {
+            embed.WithColor(banner.EndsWith("-fault", StringComparison.Ordinal) ? 0xff7764u :
+                banner.EndsWith("-check", StringComparison.Ordinal) ? 0xffc16au : 0xff9148u);
+            embed.AddField("마지막 관측", _observed is { } at ?
+                $"{Time(at)} KST · <t:{at.ToUnixTimeSeconds()}:R>" : "미확인");
         }
         var select = new SelectMenuBuilder().WithCustomId("ops:v2:service").WithPlaceholder("Bot 관리 항목 선택");
         foreach (var item in S_Menu)
@@ -192,7 +258,7 @@ internal static partial class Admin
                 .WithButton("업데이트 · 모의", "ops:v2:update", ButtonStyle.Secondary, row: 1)
                 .WithButton("백업 · 비활성", "ops:v2:backup", ButtonStyle.Secondary, disabled: true, row: 1);
         }
-        return new(embed.Build(), components.Build()) { Banner = banner, HasTrend = banner != null };
+        return new(embed.Build(), components.Build()) { Banner = banner, HasTrend = _key == "bot" };
     }
 
     internal static Card Invite(Room _room, bool _admin, string _origin, ulong _owner, ulong _guild)
@@ -378,7 +444,10 @@ internal sealed class Receipts(TimeProvider _clock)
     }
 }
 
-internal sealed record Evidence(Backup Backup, bool? Blocked, bool? Pending, string Update = "미확인", string Manual = "미확인", string? Inbox = null)
+internal sealed record ReleaseStatus(string? Current, string? Previous, string? Source, string? Transaction, DateTimeOffset? Completed = null);
+
+internal sealed record Evidence(Backup Backup, bool? Blocked, bool? Pending, string Update = "미확인", string Manual = "미확인", string? Inbox = null,
+    ReleaseStatus? Release = null, DateTimeOffset? Observed = null)
 {
     internal static Evidence Parse(string? _projection, long _now)
     {

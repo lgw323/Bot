@@ -150,12 +150,22 @@ def request(route, data=None):
         conn.close()
 
 
+def submenu(item):
+    keys = [o['value'] for row in item.get('components', []) for c in row['components']
+            if c.get('custom_id') == 'ops:v2:service' for o in c.get('options', []) if o.get('default')]
+    return {'backup': 'vault', 'update': 'module', 'manual': 'console'}.get(keys[0]) if len(keys) == 1 else None
+
+
 def images(item):
     # Discord may remove embedded files from attachments while keeping their signed CDN URLs.
     files = {f['filename']: f['id'] for f in item['attachments']}
     require(len(item['embeds']) == 2 and len(files) == len(item['attachments']))
     channel = item['channel_id']
-    for embed, prefix in zip(item['embeds'], ('panel-', 'trend-')):
+    menu = submenu(item)
+    if menu:
+        require(not item['embeds'][1].get('image'))
+    prefixes = ('panel-' + menu + '-',) if menu else ('panel-', 'trend-')
+    for embed, prefix in zip(item['embeds'], prefixes):
         image = embed['image']
         url = image['url'].split('?')[0]
         match = re.fullmatch(r'https://(?:cdn\.discordapp\.com|media\.discordapp\.net)/attachments/'
@@ -165,7 +175,7 @@ def images(item):
             require(files.setdefault(filename, ident) == ident)
         else:
             require(url.startswith('attachment://' + prefix) and url.removeprefix('attachment://') in files)
-    require(len(files) == len(set(files.values())) == 2)
+    require(len(files) == len(set(files.values())) == len(prefixes))
     return files
 
 
@@ -201,7 +211,11 @@ def inspect(mode):
         body = item['embeds'][-1]
         require(body['title'] == TITLES[kind])
         if mode == 'before' and len(item['embeds']) == 1:
-            require(legacy(item, kind, nonce) is None)
+            if kind == 'Log' and submenu(item):
+                require(body['footer']['text'].endswith(' · 패널: ' + nonce)
+                        and controls(item) == ['ops:v2:service', 'ops:v2:refresh'])
+            else:
+                require(legacy(item, kind, nonce) is None)
             continue
         require(body['footer']['text'].endswith(' · 패널: ' + nonce) and len(item['embeds']) == 2)
         require('ops:v2:refresh' in controls(item) if kind == 'Log' else not controls(item))

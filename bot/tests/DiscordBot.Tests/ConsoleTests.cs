@@ -9,6 +9,38 @@ public sealed class ConsoleTests
         string.Join("\n", _card.Embed.Fields.Select(_f => _f.Value));
 
     [Fact]
+    public void MenusUseOnlyObservedEvidenceAndHaveNoBotTrend()
+    {
+        using var f = new Fixture();
+        var at = f.Clock.Now;
+        long now = at.ToUnixTimeSeconds();
+        var row = Backup.Read($$"""{"attempted":{{now - 100}},"data":{{now - 90}},"verified":{{now - 60}},"status":"success"}""",
+            now, now, now + 3600, true);
+        var live = new BotSnapshot("", "r-aaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb", 1, true, "");
+        var release = new ReleaseStatus("aaaaaaaaaaaaaaaa", "r-cccccccccccccccc-bbbbbbbbbbbbbbbb", "eeeeeeeeeeee", "settled");
+        Card Build(string _key, string _inbox, bool? _blocked = false) =>
+            Admin.Panel(_key, row, _blocked, null, true, _bot: live, _manual: "타이머 활성", _inbox: _inbox,
+                _release: release, _observed: at);
+        Assert.Equal("console", Build("manual", "대기 요청 없음").Banner);
+        Assert.Equal("console-check", Build("manual", "대기 요청 없음", true).Banner);
+        Assert.Equal("console-check", Build("manual", "미확인").Banner);
+        Assert.Equal("console-busy", Build("manual", "재시작 · 처리 중").Banner);
+        Assert.Equal("console-fault", Build("manual", "재시작 · 실패").Banner);
+        var backup = Build("backup", "");
+        Assert.Contains("경과", Body(backup));
+        Assert.Contains("원격 게시 확인", Body(backup));
+        Assert.Contains("eeeeeeeeeeee", Body(Build("update", "")));
+        Assert.DoesNotContain("eeeeeeeeeeee", Body(Admin.Panel("update", row, false, null, true, _release: release)));
+        foreach (var key in new[] { "manual", "update", "backup" })
+        {
+            var card = Build(key, "미확인");
+            Assert.False(card.HasTrend);
+            Assert.NotNull(card.Banner);
+            Assert.Contains("KST", Body(card));
+        }
+    }
+
+    [Fact]
     public void SingleBlockPreservesLegacyWorkAndRejectsUnrelatedCards()
     {
         using var f = new Fixture();

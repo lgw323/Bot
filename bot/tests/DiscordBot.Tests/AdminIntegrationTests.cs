@@ -79,7 +79,7 @@ public sealed class AdminIntegrationTests
         Assert.Contains("조건", evidence.Update);
         Assert.Contains("조건", evidence.Manual);
         Assert.Null(evidence.Pending);
-        Assert.Equal("미확인", evidence.Inbox);
+        Assert.Equal("대기 요청 없음", evidence.Inbox);
         var request = JsonSerializer.Serialize(new { operation = "restart", result = "pending", receipt = new string('a', 64) });
         File.WriteAllText(inbox.FullName, request);
         Assert.Equal("재시작 · 처리 대기", collector.Read().Inbox);
