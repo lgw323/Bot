@@ -326,7 +326,7 @@ public sealed partial class TrialTests
                 permission_overwrites = new[]
                 {
                     new { id = _site.Guild, type = 0, allow = "0", deny = _site.Run?.Options.Personal == true && !hidden && _id != _site.AdminChannel ? "0" : "1024" },
-                    new { id = _site.App, type = 1, allow = hidden && !_visible ? "0" : Private || _id == _site.AdminChannel && ImagePermission ? "3263488" : "3230720", deny = "0" },
+                    new { id = _site.App, type = 1, allow = hidden && !_visible ? "0" : Private || _id == Destination && ImagePermission ? "3263488" : "3230720", deny = "0" },
                     new { id = _site.Master, type = 1, allow = "1024", deny = "0" }
                 }
             };

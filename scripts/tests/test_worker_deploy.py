@@ -180,3 +180,15 @@ def test_submenu_has_its_own_banner_and_no_trend():
     card['embeds'][0]['image']['url'] = url.replace('vault', 'module')
     with pytest.raises(ValueError):
         panel['images'](card)
+
+
+def test_codex_readback_is_independent_of_poll_and_panel():
+    fingerprints = panel['codex_fingerprints']
+    case = dict(Keys=['one'], History=[dict(Receipt='token', Message=42)], NextHours=6, Current=dict(Deadline='date'))
+    state = dict(Cases=[case])
+    history, schedule = fingerprints(state)
+    assert (history, schedule) == fingerprints(dict(state, NextPoll=1, Panel=dict(Message=2)))
+    case['NextHours'] = 1
+    assert fingerprints(state)[0] == history and fingerprints(state)[1] != schedule
+    case['History'].clear()
+    assert fingerprints(state)[0] != history

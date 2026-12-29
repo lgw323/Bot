@@ -1,4 +1,5 @@
 """Read back approved Discord panels. Legacy mode only edits matching receipts while Bot is stopped."""
+import hashlib
 import http.client
 import json
 import os
@@ -216,6 +217,15 @@ def images(item):
     return files
 
 
+def codex_fingerprints(codex):
+    # Compare only delivery records and outstanding reminders, never export their contents.
+    cases = codex['Cases']
+    history = [(c['Keys'][0], c['History']) for c in cases if c['History']]
+    schedule = [(c['Keys'][0], c['NextHours'], c['Current']['Deadline']) for c in cases if c['NextHours']]
+    return tuple(hashlib.sha256(json.dumps(sorted(rows, key=lambda row: row[0]), sort_keys=True).encode()).hexdigest()
+                 for rows in (history, schedule))
+
+
 def inspect(mode):
     pin = read(Path('/etc/discordbot/csharp-approved.json'))
     if mode == 'previous':
@@ -285,12 +295,15 @@ def inspect(mode):
                 files, item = updated, again
             else:
                 raise ValueError('no stable edit')
+    return codex
 
 
 if __name__ == '__main__':
     require(os.geteuid() != 0 and sys.argv[1:] in (['before'], ['after'], ['legacy'], ['previous'], ['retire']))
     try:
-        inspect(sys.argv[1])
+        state = inspect(sys.argv[1])
+        if sys.argv[1] in ('before', 'after'):
+            print(*codex_fingerprints(state))
     except Exception as error:
         import traceback
         frames = traceback.extract_tb(error.__traceback__)

@@ -75,7 +75,7 @@ internal static class ChannelMessage
     }
 
     internal static async Task<IUserMessage> WriteAsync(IMessageChannel _channel, IUserMessage? _old, Card _card,
-        bool _canAttach, RequestOptions _options)
+        bool _canAttach, RequestOptions _options, AllowedMentions? _mentions = null, MessageFlags _flags = MessageFlags.None)
     {
         var previous = Files(_old);
         Picture? art = null;
@@ -124,8 +124,8 @@ internal static class ChannelMessage
                 if (_old == null)
                 {
                     return files.Count == 0
-                        ? await _channel.SendMessageAsync(embeds: embeds, components: components, allowedMentions: AllowedMentions.None, options: _options)
-                        : await _channel.SendFilesAsync(files, embeds: embeds, components: components, allowedMentions: AllowedMentions.None, options: _options);
+                        ? await _channel.SendMessageAsync(embeds: embeds, components: components, allowedMentions: _mentions ?? AllowedMentions.None, options: _options, flags: _flags)
+                        : await _channel.SendFilesAsync(files, embeds: embeds, components: components, allowedMentions: _mentions ?? AllowedMentions.None, options: _options, flags: _flags);
                 }
                 bool retain = replace || _card.Panel && keep.Count > 0 || previous.Count != _old.Attachments.Count;
                 if (retain)
@@ -136,7 +136,11 @@ internal static class ChannelMessage
                 {
                     _p.Embeds = embeds;
                     _p.Components = components;
-                    if (_card.Panel) { _p.Flags = MessageFlags.ComponentsV2; }
+                    if (_card.Panel)
+                    {
+                        if (!string.IsNullOrEmpty(_old.Content)) { _p.Content = null; }
+                        _p.Flags = MessageFlags.ComponentsV2;
+                    }
                     _p.AllowedMentions = AllowedMentions.None;
                     if (retain) { _p.Attachments = files; }
                 }, _options);

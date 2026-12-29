@@ -367,4 +367,90 @@ public sealed partial class CodexTests
         state.Apply(new(true, S_Start, [progress]), S_Start);
         Assert.Equal(CodexKind.BankAvailable, entry.Current.Kind);
     }
+
+    [Fact]
+    public void NotificationsUseCachedArtAndOneDeadline()
+    {
+        var entry = new CodexCase { Current = Watch(), Keys = ["a"] };
+        foreach (var kind in Enum.GetValues<CodexKind>())
+        {
+            entry.Current = Watch() with { Kind = kind, Summary = "2x usage for Pro" };
+            var msg = CodexMessage.Build(entry, new(CodexAction.Notify, "123456789abcdef0"), 42, S_Start);
+            Assert.True(msg.Card.Panel);
+            Assert.StartsWith("alert-", msg.Card.Banner);
+            Assert.Same(Picture.Banner(msg.Card.Banner!), Picture.Banner(msg.Card.Banner!));
+            Assert.Equal(kind != CodexKind.BankArriving, msg.Text.Length > 0);
+            if (kind == CodexKind.Boost) { Assert.Contains("2x", msg.Card.Embed.Title); }
+            var box = Assert.IsType<ContainerComponent>(Assert.Single(PanelLayout.Build(msg.Card, null, null).Components));
+            Assert.Empty(PanelLayout.Images(box));
+            Assert.Contains(box.Components, _p => _p is ActionRowComponent);
+        }
+        entry.Current = Watch();
+        foreach (var (action, key) in new[] { (CodexAction.OneHour, "one"), (CodexAction.SixHours, "six"), (CodexAction.Notify, "watch") })
+        {
+            entry.Queue(action);
+            var first = CodexMessage.Build(entry, entry.Pending!, 42, S_Start);
+            entry.Finish(S_Start, 100);
+            entry.Queue(CodexAction.Edit);
+            var edit = CodexMessage.Build(entry, entry.Pending!, 42, S_Start);
+            Assert.Equal("alert-" + key, first.Card.Banner);
+            Assert.Equal(first.Card.Banner, edit.Card.Banner);
+            Assert.Empty(edit.Text);
+            var text = edit.Card.Embed.Description + string.Join("", edit.Card.Embed.Fields.Select(_f => _f.Value));
+            Assert.Equal(2, text.Split(":R>").Length);
+            Assert.Contains("12.20 08:41 KST", text);
+        }
+    }
+
+    [Theory]
+    [InlineData("up to 5x usage")]
+    [InlineData("maybe 10x usage")]
+    [InlineData("2x usage or 3x usage")]
+    [InlineData("https://example.invalid/3x usage")]
+    public void AmbiguousMultipliersStayOutOfHeadline(string _text)
+    {
+        var entry = new CodexCase { Current = Watch() with { Kind = CodexKind.Boost, Summary = _text }, Keys = ["a"] };
+        Assert.Equal("Codex 사용량 한도 확대", CodexMessage.Build(entry, new(CodexAction.Notify, "test"), 42, S_Start).Card.Embed.Title);
+    }
+
+    [Fact]
+    public void ComponentReceiptSurvivesRestartAndLeavesLegacyEditSlotEmpty()
+    {
+        var state = Empty();
+        var now = S_Start;
+        state.Apply(new(false, now, [Watch()]), now);
+        var entry = Assert.Single(state.Cases);
+        entry.Finish(now, 22);
+        now = now.AddMinutes(5);
+        state.Apply(new(false, now, [Watch(12) with { At = now }]), now);
+        var changed = JsonSerializer.Deserialize<CodexCase>(JsonSerializer.Serialize(entry))!;
+        var msg = CodexMessage.Build(changed, changed.Pending!, 42, now);
+        Assert.Equal("alert-change", msg.Card.Banner);
+        Assert.Contains(msg.Card.Embed.Fields, _f => _f.Name == "이전 기한" && _f.Value == "12.20 08:41 KST");
+        Assert.Contains(msg.Card.Embed.Fields, _f => _f.Name == "새 기한" && _f.Value.Contains("12.20 02:41 KST"));
+        Assert.Equal(S_Start, changed.FirstAnnounced);
+        changed.Finish(now, 33);
+        changed.Queue(CodexAction.Edit);
+        string saved = JsonSerializer.Serialize(changed);
+        using var doc = JsonDocument.Parse(saved);
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("Message").ValueKind);
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("Pending").ValueKind);
+        var restored = JsonSerializer.Deserialize<CodexCase>(saved)!;
+        Assert.Equal(33UL, restored.Message);
+        Assert.Equal(changed.History.Last().Receipt, restored.Pending!.Receipt);
+        Assert.Equal(CodexAction.Edit, restored.Pending.Action);
+        Assert.Equal(6, restored.NextHours);
+        var legacy = JsonSerializer.Deserialize<CodexCase>(JsonSerializer.Serialize(new
+        {
+            Current = Watch(),
+            Keys = new[] { "a" },
+            Message = 32,
+            History = changed.History,
+            NextHours = 1
+        }))!;
+        Assert.Equal(32UL, legacy.Message);
+        legacy.Queue(CodexAction.Edit);
+        Assert.Equal(32UL, legacy.ComponentMessage);
+        Assert.Null(legacy.LegacyMessage);
+    }
 }

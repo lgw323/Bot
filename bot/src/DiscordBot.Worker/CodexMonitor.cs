@@ -36,6 +36,8 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         if (state is not { Version: 1 } || state.Destination != destination || !state.Activity.Valid || state.Panel is { Valid: false } || state.Cases.Count > 512 ||
             state.Cases.Any(_case => _case == null || _case.Keys.Count is < 1 or > 16 ||
                 !_case.Keys.Contains(_case.Current.Id) || !Enum.IsDefined(_case.Current.Kind) ||
+                _case.LegacyMessage != null && _case.ComponentMessage != null ||
+                _case.ComponentEdit != null && (_case.ComponentMessage == null || _case.Delivery != null || _case.ComponentEdit.Action != CodexAction.Edit) ||
                 _case.History.Count > 16 || _case.NextHours is not (0 or 1 or 6) ||
                 _case.Pending is { } job && (!Enum.IsDefined(job.Action) || job.Receipt.Length != 16 ||
                     job.Action == CodexAction.Edit && _case.Message == null)))
@@ -220,6 +222,12 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
             try
             {
                 entry.Message = await _channel.PublishAsync(message, edit ? entry.Message!.Value : null, _token);
+            }
+            catch (FileNotFoundException) when (edit)
+            {
+                entry.Pending = null;
+                Save(state);
+                throw;
             }
             catch (Discord.Net.HttpException error) when ((int)error.HttpCode is >= 400 and < 500)
             {
