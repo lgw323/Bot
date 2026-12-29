@@ -431,7 +431,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                     return embed.Footer?.Text == $"Correlation ID {item.CorrelationId:N}" &&
                         buttons.Any(_b => _b.CustomId == $"detail:{item.CorrelationId:N}") ||
                         embed.Footer?.Text == Admin.C_IncidentFooter && buttons.Any(_b => _b.CustomId == "panel:latest") &&
-                        embed.Fields.Any(_f => _f.Name == "식별자" && _f.Value.Split('\n').Take(2).SequenceEqual(Admin.Identity(item.CorrelationId).Split('\n')));
+                        Admin.MatchesIncident(embed, item);
                 }
                 IUserMessage? existing = null;
                 if (_entry.Message is ulong id)

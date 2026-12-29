@@ -178,6 +178,11 @@ def promote(folder, spec, report):
                     panels(folder, 'legacy')
                 except (subprocess.SubprocessError, RuntimeError):
                     report('legacy_readback_failed', cards=False)
+            elif target == old and old == 'c11088227bb60ee44c264df47cfe38feecbfe825' and (rollback or self.started_candidate):
+                try:
+                    panels(folder, 'previous')
+                except (subprocess.SubprocessError, RuntimeError):
+                    report('incident_readback_failed', cards=False)
             self.started_candidate |= target == new
             super().restart(target)
             report('ready', downtime_ms=round(1000 * (time.monotonic() - self.stopped_at)))

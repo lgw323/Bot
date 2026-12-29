@@ -119,3 +119,20 @@ def test_readback_recognizes_current_cards_and_detects_reupload(monkeypatch):
     reupload = True
     with pytest.raises(ValueError):
         inspect('after')
+
+
+def test_previous_incident_work_list_and_cycle():
+    cid, work, cycle = (key * 32 for key in 'abc')
+    row = dict(CorrelationId=cid, CycleId=cycle)
+    text = ('조치\n```text\n[DiscordBot Incident]\n상태\n[Identifiers]\nCorrelation ID\n' +
+            cid + '\nWork ID · 시도 순\n' + work + '\n재생 주기 ID\n' + cycle + '\n```')
+    msg = dict(embeds=[dict(description=text, footer=dict(text='DiscordBot · 사건 기록'))],
+               components=[dict(components=[dict(custom_id='panel:latest')])])
+    convert = panel['previous_ids']
+    assert convert(msg, row | dict(CorrelationId=work)) is None
+    assert convert(msg, row | dict(CycleId=work)) is None
+    patch = convert(msg, row)
+    assert patch['allowed_mentions']['parse'] == []
+    assert patch['embeds'][0]['fields'] == [dict(name='식별자', value=(
+        'Correlation ID\n`' + cid + '`\nWork ID · 시도 순\n`' + work + '`\n재생 주기 ID\n`' + cycle + '`'))]
+    assert convert(msg | patch, row) is None

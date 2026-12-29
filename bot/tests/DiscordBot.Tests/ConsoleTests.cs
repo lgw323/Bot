@@ -9,6 +9,58 @@ public sealed class ConsoleTests
         string.Join("\n", _card.Embed.Fields.Select(_f => _f.Value));
 
     [Fact]
+    public void SingleBlockPreservesLegacyWorkAndRejectsUnrelatedCards()
+    {
+        using var f = new Fixture();
+        var work = Guid.NewGuid();
+        var item = f.Log.Report(new IOException("private"), Operation.Watch, Guid.NewGuid()) with
+        { WorkId = Guid.NewGuid(), CycleId = Guid.NewGuid() };
+        string ids = $"Correlation ID\n`{item.CorrelationId:N}`\nWork ID · 시도 순\n`{work:N}`\n재생 주기 ID\n`{item.CycleId:N}`";
+        var old = new EmbedBuilder().WithFooter(Admin.C_IncidentFooter).AddField("식별자", ids).Build();
+        Assert.True(Admin.MatchesIncident(old, item));
+        var card = Admin.Error(item, "latest", [], old).Embed;
+        Assert.Empty(card.Fields);
+        Assert.True(Admin.MatchesIncident(card, item));
+        Assert.False(Admin.MatchesIncident(card, item with { CycleId = Guid.NewGuid() }));
+        Assert.False(Admin.MatchesIncident(card, item with { CorrelationId = Guid.NewGuid() }));
+        Assert.False(Admin.MatchesIncident(card.ToEmbedBuilder().WithFooter("other").Build(), item));
+        Assert.False(Admin.MatchesIncident(card.ToEmbedBuilder().WithDescription(card.Description + "extra").Build(), item));
+        Assert.Equal(6, card.Description.Count(_c => _c == '`'));
+        Assert.Contains(work.ToString("N"), card.Description);
+        Assert.DoesNotContain("private", card.Description);
+        Assert.Contains(item.WorkId.Value.ToString("N"), Admin.Error(item, "latest", [], card).Embed.Description);
+    }
+
+    [Fact]
+    public void LongDiagnosticKeepsLocationsAndIdsInOneClosedBlock()
+    {
+        var location = new Location("bot/" + new string('F', 96) + ".cs", int.MaxValue, new string('M', 128), new string('C', 128));
+        var ids = Enumerable.Range(0, 64).Select(_i => Guid.NewGuid()).ToArray();
+        var item = new Incident(Operation.Audio, "voice_lost", Guid.NewGuid(), 3, 3, Recovery.Failed,
+            DateTimeOffset.UtcNow, location, Enumerable.Repeat(new Cause("InvalidOperationException", location), 3).ToList(),
+            ids[^1], Guid.NewGuid());
+        var prior = Admin.Error(item with { Causes = [], Handler = null }, "latest").Embed;
+        string description = prior.Description.Replace(ids[^1].ToString("N"), string.Join("\n", ids.Select(_id => _id.ToString("N"))));
+        var old = prior.ToEmbedBuilder().WithDescription(description).Build();
+        var trail = Enumerable.Range(1, 4).Select(_i => item with
+        { Code = _i % 2 == 0 ? "voice_lost_resumed" : "voice_write_timeout", KoreanTime = item.KoreanTime.AddSeconds(-_i) }).ToArray();
+        trail[^1] = trail[^1] with
+        {
+            State = Recovery.First,
+            Causes = [new("gw_Disconnected_4021_1_3_0_17_21_30_30_1_1_2_0_running", null),
+                new("rtp_18_56_20_21_24_34_0_1", null)]
+        };
+        item = item with { Started = trail[^1].KoreanTime, Audio = new("voice_lost", 4006, ids[0], "voice_lost", 4021, ids[^1], 2, 1, true) };
+        var next = Admin.Error(item, "latest", trail, old).Embed;
+        Assert.InRange(next.Description.Length, 1, 4096);
+        Assert.Contains("생략", next.Description);
+        Assert.Contains("처리 ", next.Description);
+        Assert.Contains("발생 " + location.Class, next.Description);
+        Assert.All(ids, _id => Assert.Contains(_id.ToString("N"), next.Description));
+        Assert.True(Admin.MatchesIncident(next, item));
+    }
+
+    [Fact]
     public async Task RateLimitIsNotAnUnknownSendAndImageFailureLeavesTextAsync()
     {
         using var f = new Fixture();
@@ -204,6 +256,9 @@ public sealed class ConsoleTests
         Assert.DoesNotContain(next.CorrelationId.ToString("N"), text);
         Assert.DoesNotContain("private", text);
         Assert.True(card.Embed.Length <= 6000);
+        Assert.InRange(card.Embed.Description.Length, 1, 4096);
+        Assert.EndsWith("\n```", card.Embed.Description);
+        Assert.True(Admin.MatchesIncident(card.Embed, row.Item));
         Assert.All(card.Embed.Fields, _f => Assert.InRange(_f.Value.Length, 1, 1024));
         Assert.DoesNotContain(card.Components!.Components.OfType<ActionRowComponent>().SelectMany(_a => _a.Components)
             .OfType<ButtonComponent>(), _b => _b.CustomId.StartsWith("detail:", StringComparison.Ordinal));
@@ -269,7 +324,7 @@ public sealed class ConsoleTests
         var card = Admin.Error(row.Item, "latest", row.Trail);
         string current = Body(card);
         Assert.Contains("현재 시도 2회차 · 첫 로컬 RTP 확인", current);
-        Assert.Contains("종료 4006", card.Embed.Fields.Single(_f => _f.Name == "최초 실패 당시").Value);
+        Assert.Contains("종료 4006", current.Split("[최초 실패 당시]")[1].Split("[최근 실패 당시]")[0]);
         Assert.Contains("자동 재접속 1회 · 성공 1회", current);
         Assert.DoesNotContain("현재 시도 첫 RTP 미확인", current);
         var mixed = row.Item with { Audio = row.Item.Audio with { Sent = false, Successes = 0 } };

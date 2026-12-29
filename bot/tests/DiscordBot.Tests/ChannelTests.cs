@@ -139,7 +139,7 @@ public sealed partial class TrialTests
                 await journal.DeliverAsync(row, async _entry =>
                 {
                     var message = await WriteAsync(null, Admin.Error(_entry.Item, "panel:latest"));
-                    string trace = ChannelMessage.Body(message)!.Fields.Single(_f => _f.Name == "개발 추적").Value;
+                    string trace = ChannelMessage.Body(message)!.Description.Split("[Source]")[1].Split("[Timeline]")[0];
                     Assert.Contains("PanelStore.Published", trace);
                     Assert.Contains("Health.CheckAsync", trace);
                     Assert.Contains("PanelStore.cs L", trace);
