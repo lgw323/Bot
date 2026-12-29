@@ -74,6 +74,10 @@ def panels(folder, mode):
         if re.fullmatch(rb'panel_check_[0-9]{1,4}', reason):
             raise RuntimeError(reason.decode('ascii'))
         raise RuntimeError('panel_service')
+    if mode in ('before', 'after'):
+        parts = result.stdout.split()
+        if len(parts) == 2 and all(re.fullmatch(rb'[0-9a-f]{64}', part) for part in parts):
+            return parts
 
 
 def service(args, user='discordbot'):
@@ -215,7 +219,7 @@ def promote(folder, spec, report):
                  "('watch_sessions','watch_playlists','v2_watch_intents WHERE closed=0 OR cleaned=0'));db.close()"])
         if not rollback:
             report('check_panels')
-            panels(folder, 'before')
+            baseline = panels(folder, 'before')
             need(not job.stage.exists() and not (ctl.BASE / 'worker' / new).exists(), 'candidate_exists')
             report('operators')
             with ctl.lock(ctl.OPLOCK):
@@ -277,7 +281,10 @@ def promote(folder, spec, report):
         if not rollback:
             report('readback', deployed=True)
             time.sleep(12)
-            panels(folder, 'after')
+            current = panels(folder, 'after')
+            # A real event can change either during promotion. Report the comparison for review.
+            if baseline and current:
+                report('readback', codex_history=baseline[0] == current[0], codex_schedule=baseline[1] == current[1])
         need(ctl.prop('discordbot-panel-status.timer', 'ActiveState') == 'active'
              and ctl.prop('discordbot-backup-retry.timer', 'ActiveState') == 'active', 'timers')
         report('complete', deployed=True, done=True, success=True)

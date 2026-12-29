@@ -106,7 +106,7 @@ internal sealed partial class TrialRun
             bool mention = _ping && count == 0 && edit == 0;
             var embed = raw.Card.Embed.ToEmbedBuilder().WithTitle("[시험] " + raw.Card.Embed.Title).Build();
             yield return (new("[시험] 실제 지급 없음" + (mention ? " " + raw.Text : ""),
-                mention ? raw.Mentions : AllowedMentions.None, new(embed, raw.Card.Components)), edit);
+                mention ? raw.Mentions : AllowedMentions.None, raw.Card with { Embed = embed }), edit);
             count++;
             entry.Finish(now, (ulong)(edit == 0 ? count : edit));
         }
@@ -122,29 +122,13 @@ internal sealed partial class TrialRun
         {
             if (!s.Safe(_client) || !s.Allows(channel.Guild.Id, channel.Id, s.AdminChannel) || channel.Id == s.Codex)
             { throw new UnauthorizedAccessException(); }
-            if (edit == 0)
-            {
-                var row = await channel.SendMessageAsync(message.Text, embed: message.Card.Embed, components: message.Card.Components,
-                    allowedMentions: message.Mentions, options: Request(_ct),
-                    flags: message.Text.Contains("<@", StringComparison.Ordinal) ? MessageFlags.None : MessageFlags.SuppressNotification);
-                Own(row);
-                sent.Add(row);
-                Mark("codex.send");
-            }
-            else
-            {
-                var row = sent[edit - 1];
-                if (!Owns(row)) { throw new UnauthorizedAccessException(); }
-                await row.ModifyAsync(_m =>
-                {
-                    _m.Content = message.Text;
-                    _m.Embed = message.Card.Embed;
-                    _m.Components = message.Card.Components;
-                    _m.AllowedMentions = AllowedMentions.None;
-                }, Request(_ct));
-                sent.Add(row);
-                Mark("codex.edit");
-            }
+            var old = edit == 0 ? null : sent[edit - 1];
+            if (old != null && !Owns(old)) { throw new UnauthorizedAccessException(); }
+            var row = await message.SendAsync(channel, old, channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles,
+                Request(_ct), message.Text.Contains("<@", StringComparison.Ordinal) ? MessageFlags.None : MessageFlags.SuppressNotification);
+            if (old == null) { Own(row); }
+            sent.Add(row);
+            Mark(old == null ? "codex.send" : "codex.edit");
             await Task.Delay(1400, _ct);
         }
         Mark("codex.done");

@@ -13,6 +13,7 @@ public sealed class ConsoleArtTests
         using var c = new SKCanvas(bitmap);
         using var paint = new SKPaint { IsAntialias = true };
         var output = Environment.GetEnvironmentVariable("BOT_CONSOLE_ART");
+        var alerts = Environment.GetEnvironmentVariable("BOT_ALERT_ART");
         void PathFill(string _path, string _color)
         {
             using var path = SKPath.ParseSvgPathData(_path);
@@ -55,7 +56,106 @@ public sealed class ConsoleArtTests
                 paint.Color = SKColor.Parse(i == 0 ? "f6f6f6" : _accent);
                 c.DrawCircle(595 + 13 * i, 173 + i * 6.5f, 3.8f, paint);
             }
-            if (_label == "BACKUP")
+            if (_key.StartsWith("alert-", StringComparison.Ordinal))
+            {
+                // A raised instrument on the same vented console as the other operations panels.
+                PathFill("M577 120L701 58L852 133L726 196Z", C_Top);
+                PathFill("M592 120L701 65L837 133L726 188Z", C_Black);
+                void Oval(float _x, float _y, float _r, string _color)
+                {
+                    paint.Color = SKColor.Parse(_color);
+                    c.DrawOval(_x, _y, _r, _r * 0.52f, paint);
+                }
+                Oval(714, 126, 111, C_Edge);
+                Oval(714, 123, 110, C_Side);
+                Oval(714, 115, 110, _accent);
+                Oval(714, 112, 110, C_Side);
+                Oval(714, 104, 110, C_Edge);
+                Oval(714, 104, 106, C_Top);
+                Oval(714, 104, 96, C_Black);
+                if (_key is "alert-bank" or "alert-arriving" or "alert-grant")
+                {
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        c.Save();
+                        c.Translate(0, -i * 28);
+                        PathFill("M639 98l70 -35l81 40v23l-70 35l-81 -40Z", C_Edge);
+                        PathFill("M641 101l78 39v18l-78 -39Z", C_Side);
+                        PathFill("M721 140l67 -34v19l-67 33Z", C_Top);
+                        PathFill("M644 98l65 -32l75 37l-64 33Z", C_Top);
+                        PathFill("M650 110l39 20v5l-39 -20ZM733 140l44 -22v5l-44 22Z", _accent);
+                        if (i == 2)
+                        {
+                            PathFill("M668 98l41 -21l51 26l-40 21Z", C_Black);
+                            PathFill(_key == "alert-grant" ? "M691 100l7 -4l13 6l22 -11l8 4l-30 15Z" :
+                                "M692 96l12 -6l15 7l8 -4l3 13l-27 -2l6 -3Z", _accent);
+                        }
+                        c.Restore();
+                    }
+                }
+                else if (_key is "alert-boost" or "alert-benefit")
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        int x = 668 + i * 46, y = i == 1 ? 29 : 53;
+                        paint.Color = SKColor.Parse(C_Side);
+                        c.DrawRect(x - 21, y, 42, 114 - y, paint);
+                        Oval(x, 113, 21, C_Side);
+                        for (int j = 0; j < 3; j++)
+                        {
+                            Oval(x, y + 17 + j * 12, 21, _accent);
+                            Oval(x, y + 13 + j * 12, 21, C_Side);
+                        }
+                        Oval(x, y, 21, C_Edge);
+                        Oval(x, y, 17, C_Black);
+                        Oval(x, y, 11, _accent);
+                    }
+                    PathFill("M711 73L732 73L717 96H732L694 139L705 108H693Z", "fff1bc");
+                }
+                else
+                {
+                    for (int i = 0; i < 36; i++)
+                    {
+                        float angle = MathF.PI * i / 18;
+                        paint.Color = SKColor.Parse(i % 3 == 0 ? _accent : C_Edge);
+                        c.DrawCircle(714 + 88 * MathF.Cos(angle), 104 + 45 * MathF.Sin(angle), i % 3 == 0 ? 2.8f : 1.3f, paint);
+                    }
+                    if (_key is "alert-watch" or "alert-seen" or "alert-pending")
+                    {
+                        foreach (int r in new[] { 72, 48, 25 })
+                        {
+                            Oval(714, 104, r, C_Top);
+                            Oval(714, 104, r - 2, C_Black);
+                        }
+                        PathFill("M714 104L719 63L750 67L779 81Z", _accent == "ff9148" ? "703b22" : "225644");
+                        PathFill("M714 104L780 79L782 82Z", _accent);
+                        foreach (var (x, y) in new[] { (714, 104), (746, 87), (674, 116) })
+                        {
+                            Oval(x, y, 10, _accent);
+                            Oval(x, y, 7, C_Dark);
+                            paint.Color = SKColor.Parse(_accent);
+                            c.DrawCircle(x, y, 4, paint);
+                        }
+                    }
+                    else
+                    {
+                        PathFill(_key switch
+                        {
+                            "alert-done" or "alert-statement" => "M662 103L676 96L700 108L751 82L766 90L700 124Z",
+                            "alert-closed" => "M671 99H757V109H671Z",
+                            "alert-change" => "M662 91H733V82L762 96L733 110V101H662ZM766 112H695V104L666 117L695 131V122H766Z",
+                            _ => "M709 69H719V102L756 121L748 126L709 107Z"
+                        }, _accent);
+                        if (_key is "alert-six" or "alert-one")
+                        {
+                            paint.Color = SKColor.Parse("fff4e6");
+                            c.DrawCircle(714, 104, 7, paint);
+                            PathFill("M696 31H732V43H696ZM705 43H723V54H705Z", _accent);
+                        }
+                    }
+                }
+            }
+            else if (_label == "BACKUP")
             {
                 PathFill("M574 123V80L701 16L854 92V135L726 199Z", C_Edge);
                 PathFill("M578 81L701 19L850 93L726 155Z", C_Top);
@@ -109,7 +209,8 @@ public sealed class ConsoleArtTests
                 c.DrawOval(727, 155, 14, 7, paint);
             }
             using var image = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-            if (output != null) { File.WriteAllBytes(Path.Combine(output, _key + ".png"), image.ToArray()); }
+            var target = _key.StartsWith("alert-", StringComparison.Ordinal) ? alerts : output;
+            if (target != null) { File.WriteAllBytes(Path.Combine(target, _key + ".png"), image.ToArray()); }
             else
             {
                 var banner = Picture.Banner(_key);
@@ -118,6 +219,20 @@ public sealed class ConsoleArtTests
                 Assert.Equal((920, 270), (embedded.Width, embedded.Height));
             }
         }
+        Draw("alert-watch", "CODEX RESET", "리셋 사전 예고", "예고 기한 · 조기 초기화 가능");
+        Draw("alert-six", "CODEX RESET", "6시간 전 알림", "리셋 기한 · 사용량 확인");
+        Draw("alert-one", "CODEX RESET", "1시간 전 알림", "리셋 임박 · 마지막 알림", "ff6359");
+        Draw("alert-change", "CODEX RESET", "예고 기한 변경", "기존 기한 · 새 기한");
+        Draw("alert-closed", "CODEX RESET", "리셋 예고 종료", "남은 예약 취소", "a3abb6");
+        Draw("alert-pending", "CODEX RESET", "리셋 진행 소식", "외부 확인 대기");
+        Draw("alert-seen", "CODEX RESET", "외부 계정 관측", "개인 적용 여부 확인 필요", "63e1b2");
+        Draw("alert-statement", "CODEX RESET", "리셋 완료 발언", "외부 관측 미확인", "63e1b2");
+        Draw("alert-done", "CODEX RESET", "리셋 확인", "개인 적용 여부 확인 필요", "63e1b2");
+        Draw("alert-bank", "BANKED RESET", "저장형 예고", "보관 가능한 리셋", "ffc65c");
+        Draw("alert-arriving", "BANKED RESET", "순차 지급 중", "저장형 리셋 · 적용 대기", "ffc65c");
+        Draw("alert-grant", "BANKED RESET", "사용 가능 소식", "저장형 리셋 · 계정별 확인", "ffc65c");
+        Draw("alert-boost", "CODEX", "사용량 확대", "한도 · 적용 대상", "ff9148");
+        Draw("alert-benefit", "CODEX", "추가 혜택", "지급 내용 · 적용 대상", "ffc65c");
         Draw("vault", "BACKUP", "복원 검증 완료", "원격 게시 · 복원 지점");
         Draw("vault-check", "BACKUP", "백업 확인", "예약 · 실행 및 검증", "ffc16a");
         Draw("vault-fault", "BACKUP", "백업 실패", "실패 단계 · 재시도", "ff7764");

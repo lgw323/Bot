@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace DiscordBot.Worker;
 
@@ -14,8 +15,38 @@ internal sealed class CodexCase
     public required CodexEvent Current { get; set; }
     public required List<string> Keys { get; init; }
     public DateTimeOffset? Announced { get; set; }
-    public ulong? Message { get; set; }
-    public CodexDelivery? Pending { get; set; }
+    public DateTimeOffset? FirstAnnounced { get; set; }
+    public DateTimeOffset? PreviousDeadline { get; set; }
+
+    // The embed-only Worker must never PATCH a V2 notification. Keep its edit slot empty
+    // while sharing the original history, attempted sends and reminder schedule.
+    [JsonPropertyName("Message")]
+    public ulong? LegacyMessage { get; set; }
+    public ulong? ComponentMessage { get; set; }
+    [JsonIgnore]
+    public ulong? Message
+    {
+        get => ComponentMessage ?? LegacyMessage;
+        set { LegacyMessage = null; ComponentMessage = value; }
+    }
+    [JsonPropertyName("Pending")]
+    public CodexDelivery? Delivery { get; set; }
+    public CodexDelivery? ComponentEdit { get; set; }
+    [JsonIgnore]
+    public CodexDelivery? Pending
+    {
+        get => ComponentEdit ?? Delivery;
+        set
+        {
+            if (value?.Action == CodexAction.Edit && Message is { } id)
+            {
+                Message = id;
+                ComponentEdit = value;
+                Delivery = null;
+            }
+            else { Delivery = value; ComponentEdit = null; }
+        }
+    }
     public DateTimeOffset? MissingSince { get; set; }
     public int NextHours { get; set; }
 
@@ -162,6 +193,8 @@ internal sealed class CodexState
             }
             else if (active && changed)
             {
+                entry.FirstAnnounced ??= entry.Announced ?? item.At;
+                entry.PreviousDeadline = old.Deadline;
                 entry.Announced = item.At;
                 entry.Queue(entry.Message == null ? CodexAction.Notify : CodexAction.Change);
             }
