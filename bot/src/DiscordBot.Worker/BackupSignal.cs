@@ -40,24 +40,23 @@ internal sealed record BackupSignal(string Code, string Phase, long Attempted, l
     private static DateTimeOffset Time(long _stamp) => DateTimeOffset.FromUnixTimeSeconds(_stamp).ToOffset(TimeSpan.FromHours(9));
     internal static string Reason(string _code) => _code.StartsWith("backup_conflict_", StringComparison.Ordinal)
         ? S_Conflicts.GetValueOrDefault(_code[16..], "충돌 유형 미확인") : "실패 원인 미확인";
-    internal string Summary
+    internal string Summary => Describe(true);
+    internal string Describe(bool _includePoint)
     {
-        get
+        string phase = Phase switch
         {
-            string phase = Phase switch
-            {
-                "snapshot" => "스냅샷",
-                "publish" => "게시",
-                "verify" => "검증",
-                "rotation" => "보존 정리",
-                _ => "미확인"
-            };
-            string publication = Success || Phase is "verify" or "rotation" ? "확인" :
-                Phase == "snapshot" ? "미실행" : "미확인";
-            return $"단계 {phase} · 원격 게시 {publication}\n" +
-                (Verified > 0 ? $"{(Success ? "복원" : "최근 복원")} 검증 {Time(Verified):MM.dd HH:mm:ss} KST\n데이터 {Time(Point):MM.dd HH:mm:ss} KST" : "복원 검증 미확인") +
-                (Success ? "" : "\n" + Reason(Code));
-        }
+            "snapshot" => "스냅샷",
+            "publish" => "게시",
+            "verify" => "검증",
+            "rotation" => "보존 정리",
+            _ => "미확인"
+        };
+        string publication = Success || Phase is "verify" or "rotation" ? "확인" :
+            Phase == "snapshot" ? "미실행" : "미확인";
+        return $"단계 {phase} · 원격 게시 {publication}\n" +
+            (Verified > 0 ? $"{(Success ? "복원" : "최근 복원")} 검증 {Time(Verified):MM.dd HH:mm:ss} KST" +
+                (_includePoint ? $"\n데이터 {Time(Point):MM.dd HH:mm:ss} KST" : "") : "복원 검증 미확인") +
+            (Success ? "" : "\n" + Reason(Code));
     }
 
     // Reuse the v1 journal's fixed-code evidence and admin category so the prior Worker can read the same file.

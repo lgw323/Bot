@@ -252,6 +252,18 @@ public sealed partial class TrialTests
                         image["url"] = $"https://cdn.discordapp.com/attachments/{Destination}/{id}/{name}?ex=test";
                     }
                     files.Clear();
+                    // Discord omits default=false from unselected options on readback.
+                    foreach (var row in result["components"]!.AsArray())
+                    {
+                        foreach (var control in row!["components"]!.AsArray())
+                        {
+                            if (control!["options"] is not { } options) { continue; }
+                            foreach (var option in options.AsArray())
+                            {
+                                if (option!["default"]?.GetValue<bool>() == false) { option.AsObject().Remove("default"); }
+                            }
+                        }
+                    }
                 }
                 if (OmitTrend)
                 {

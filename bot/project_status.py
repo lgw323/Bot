@@ -97,7 +97,7 @@ def project(sample, *, receipt=None, now=None):
         reason = allowed(report.get("reason"), CONFLICTS)
         if reason and report["status"] in ("waiting", "failed"):
             backup["reason"] = reason
-        for field in ("attempted", "data", "verified", "due"):
+        for field in ("attempted", "data", "verified", "success", "due"):
             value = stamp(report.get(field))
             if value and (field == "due" or value <= observed):
                 backup[field] = value.isoformat()
@@ -106,8 +106,11 @@ def project(sample, *, receipt=None, now=None):
                 watch_python_protected=protected(receipt), extensions=dict(backups=dict(discordbot=backup)))
 
 
-def publish(sample, directory, *, receipt=None, now=None):
-    body = json.dumps(project(sample, receipt=receipt, now=now), separators=(",", ":")).encode("ascii")
+def publish(sample, directory, *, receipt=None, now=None, release=None):
+    projection = project(sample, receipt=receipt, now=now)
+    if release:
+        projection['extensions']['release'] = release
+    body = json.dumps(projection, separators=(",", ":")).encode("ascii")
     if len(body) > 32768 or directory.is_symlink() or not directory.is_dir():
         raise ValueError("invalid target")
     target = directory / "bot-status.json"
@@ -154,6 +157,50 @@ def checked_receipt(root):
         return None
 
 
+def release_status(root, promotions, runtime):
+    """Optional, read-only evidence. Do not hash an archive or query GitHub on each poll."""
+    def load(path):
+        try:
+            if path.is_symlink() or path.stat().st_size > 65536:
+                return {}
+            return obj(json.loads(path.read_bytes(), object_pairs_hook=unique))
+        except (OSError, ValueError, RecursionError):
+            return {}
+
+    if os.path.lexists(root / 'pending.json'):
+        return dict(transaction='in_progress')
+    pair = load(root / 'active.json')
+    current, previous, release = (pair.get(k) for k in ('current', 'previous', 'release'))
+    if (pair.get('version') != 1 or pair.get('for_commit') != current or current == previous
+            or not all(isinstance(v, str) and re.fullmatch('[0-9a-f]{40}', v) for v in (current, previous))
+            or not isinstance(release, str) or not re.fullmatch('r-' + previous[:16] + '-[0-9a-f]{16}', release)):
+        return {}
+    result = dict(current=current[:16], previous=release)
+    approval = load(promotions / 'worker' / current / 'approved.json')
+    source = approval.get('source')
+    if approval.get('approved') == current and isinstance(source, str) and re.fullmatch('[0-9a-f]{40}', source):
+        result['source'] = source[:12]
+    # The controller transaction is root-only. Use the matching transient job receipt.
+    try:
+        jobs = [d for d in runtime.glob('discordbot-promotion-*')
+                if re.fullmatch('discordbot-promotion-[a-f0-9]{32}', d.name) and not d.is_symlink()]
+        for job in sorted(jobs, key=lambda d: d.stat().st_mtime, reverse=True)[:8]:
+            path = job / 'receipt.json'
+            row = load(path)
+            if row.get('approved') != current or row.get('job') != job.name[-32:]:
+                continue
+            if row.get('done') is True and row.get('success') is True and row.get('stage') == 'complete':
+                result['transaction'] = 'settled'
+                result['completed'] = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
+            elif row.get('done') is False and 0 <= datetime.now(timezone.utc).timestamp() - path.stat().st_mtime < 180:
+                result['transaction'] = 'in_progress'
+            break
+    except OSError:
+        # The receipt can disappear between listing and readback. Keep the confirmed pair.
+        return result
+    return result
+
+
 def installed():
     import subprocess
     raw = subprocess.check_output(["/usr/bin/python3", "-IB", "/opt/pi-service-status/observe.py"], timeout=12)
@@ -171,7 +218,8 @@ def installed():
             # Optional evidence cannot invalidate the primary observation.
             pass
     receipt = checked_receipt(Path("/opt/watch-relay"))
-    publish(sample, Path("/var/lib/discordbot/state"), receipt=receipt)
+    release = release_status(Path("/opt/pi-rollback/discordbot-watch"), Path("/opt/discordbot-approved-promotions"), Path("/run"))
+    publish(sample, Path("/var/lib/discordbot/state"), receipt=receipt, release=release)
 
 
 if __name__ == "__main__":

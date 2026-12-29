@@ -132,7 +132,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         bool restored = now < M_RecoveryUntil || M_Degraded;
         var card = Admin.Panel(M_Selection, evidence.Backup, evidence.Blocked, evidence.Pending, live, Simulating, _nonce,
             database, M_WatchHealth.Status, snapshot, evidence.Update, evidence.Manual, evidence.Inbox, M_Outcome?.Summary,
-            now, restored);
+            now, restored, evidence.Release, evidence.Observed);
         if (card.Banner == "database" || database == "관측 지연" || M_WatchHealth.Status == "장애") { M_Degraded = true; }
         else if (M_Degraded && card.Banner is "online" or "restored")
         {
@@ -431,7 +431,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                     return embed.Footer?.Text == $"Correlation ID {item.CorrelationId:N}" &&
                         buttons.Any(_b => _b.CustomId == $"detail:{item.CorrelationId:N}") ||
                         embed.Footer?.Text == Admin.C_IncidentFooter && buttons.Any(_b => _b.CustomId == "panel:latest") &&
-                        embed.Fields.Any(_f => _f.Name == "식별자" && _f.Value.Split('\n').Take(2).SequenceEqual(Admin.Identity(item.CorrelationId).Split('\n')));
+                        Admin.MatchesIncident(embed, item);
                 }
                 IUserMessage? existing = null;
                 if (_entry.Message is ulong id)

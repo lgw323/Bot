@@ -36,6 +36,33 @@ class StatusTests(unittest.TestCase):
         self.sample["extensions"] = dict(backups=self.sample.pop("backups"))
         self.assertEqual(project(self.sample, now=self.now), result)
 
+    def test_release_projection_is_bound_to_approved_pair(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            a, b, c = (k * 40 for k in 'abc')
+            (root / 'active.json').write_text(json.dumps(dict(version=1, current=a, previous=b,
+                for_commit=a, release='r-' + b[:16] + '-' + c[:16])))
+            status = lambda: adapter['release_status'](root, root, root)
+            self.assertEqual(status()['previous'], 'r-' + b[:16] + '-' + c[:16])
+            job = root / ('discordbot-promotion-' + 'd' * 32)
+            job.mkdir()
+            receipt = job / 'receipt.json'
+            note = dict(job='d' * 32, approved=a, done=False)
+            receipt.write_text(json.dumps(note))
+            self.assertEqual(status()['transaction'], 'in_progress')
+            receipt.write_text(json.dumps(dict(note, done=True, success=True, stage='complete')))
+            self.assertEqual(status()['transaction'], 'settled')
+            review = root / 'worker' / a
+            review.mkdir(parents=True)
+            file = review / 'approved.json'
+            file.write_text(json.dumps(dict(approved=a, source=c, secret='private')))
+            self.assertEqual(status()['source'], c[:12])
+            self.assertNotIn('private', json.dumps(status()))
+            file.write_text(json.dumps(dict(approved=b, source=c)))
+            self.assertNotIn('source', status())
+            (root / 'pending.json').touch()
+            self.assertEqual(status(), {'transaction': 'in_progress'})
+
     def test_receipt_requires_stable_slot_and_matching_archive(self):
         import hashlib
         read = adapter["checked_receipt"]

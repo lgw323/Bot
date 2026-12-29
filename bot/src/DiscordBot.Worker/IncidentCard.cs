@@ -29,7 +29,7 @@ internal static partial class Admin
             !Regex.IsMatch(_site.File, @"\Abot/[A-Za-z0-9_]{1,96}\.cs\z") ||
             !Regex.IsMatch(type, @"\A[A-Za-z_][A-Za-z0-9_]{0,127}\z") ||
             !Regex.IsMatch(method, @"\A[A-Za-z_][A-Za-z0-9_]{0,127}\z")) { return "미확인"; }
-        return $"{type}.{method}\nbot/src/DiscordBot.Worker/{_site.File[4..]} L{_site.Line}";
+        return $"{type}.{method}\n{_site.File} L{_site.Line}";
     }
 
     private static string VoiceEvidence(Cause _cause)
@@ -49,7 +49,7 @@ internal static partial class Admin
         _item.State == Recovery.Recovered && (_item.Code.EndsWith("_stable", StringComparison.Ordinal) ||
             _item.Code.EndsWith("_ended", StringComparison.Ordinal));
 
-    private static string Trace(Incident _item)
+    private static string Trace(Incident _item, bool _compact = false)
     {
         var lines = _item.Causes.Where(_c => !_c.Type.StartsWith("gw_", StringComparison.Ordinal) &&
             !_c.Type.StartsWith("rtp_", StringComparison.Ordinal)).Select(_c =>
@@ -58,18 +58,60 @@ internal static partial class Admin
                 or "HttpRequestException" or "InvalidDataException" or "TaskCanceledException" or "IOException"
                 || Regex.IsMatch(_c.Type, @"\A[A-Za-z]{1,70}Exception\z") &&
                     Type.GetType("System." + _c.Type)?.IsSubclassOf(typeof(Exception)) == true ? _c.Type : "Exception";
-            return $"{kind} · 발생 {Site(_c.Origin)}";
+            return _c.Origin == null ? $"{kind} · 발생 미확인" : $"{kind}\n발생 {Site(_c.Origin)}";
         });
         if (_item.Causes is [var cause, var gateway, var rtp] && cause.Type != "VoiceFault" &&
             gateway.Type.StartsWith("gw_", StringComparison.Ordinal) && rtp.Type.StartsWith("rtp_", StringComparison.Ordinal))
         {
-            lines = lines.Prepend($"VoiceFault · 발생 {Site(gateway.Origin)}");
+            lines = lines.Prepend($"VoiceFault\n발생 {Site(gateway.Origin)}");
         }
+        if (_compact) { lines = lines.Take(1).Append("… 예외 경로 일부 생략"); }
         return string.Join("\n", lines.Append($"처리 {Site(_item.Handler)}"));
     }
 
     internal const string C_IncidentFooter = "DiscordBot · 사건 기록";
-    internal static string Identity(Guid _id) => $"Correlation ID\n`{_id:N}`";
+    private const string C_Start = "```text\n[DiscordBot Incident]\n";
+    private const string C_Ids = "\n[Identifiers]\n";
+
+    internal static bool MatchesIncident(IEmbed _body, Incident _item) => ReadIds(_body, _item) != null;
+
+    // Only import typed IDs from an owned receipt. Never copy arbitrary previous message text.
+    private static Guid[]? ReadIds(IEmbed? _body, Incident _item)
+    {
+        if (_body?.Footer?.Text != C_IncidentFooter) { return null; }
+        string raw;
+        if (_body.Fields.Length == 0)
+        {
+            string text = _body.Description ?? "";
+            var sections = text.Split(C_Ids);
+            if (sections.Length != 2 || sections[1].Length < 4 || !sections[0].Contains("\n" + C_Start, StringComparison.Ordinal) ||
+                !text.EndsWith("\n```", StringComparison.Ordinal) || text.Count(_c => _c == '`') != 6) { return null; }
+            raw = sections[1][..^4];
+        }
+        else
+        {
+            if (_body.Fields.Where(_f => _f.Name == "식별자").ToArray() is not [var field] ||
+                !Regex.IsMatch(field.Value, @"\ACorrelation ID\n`[a-f0-9]{32}`(\nWork ID · 시도 순(\n`[a-f0-9]{32}`)+)?(\n재생 주기 ID\n`[a-f0-9]{32}`)?\z"))
+            { return null; }
+            raw = field.Value.Replace("`", "", StringComparison.Ordinal);
+        }
+        var lines = raw.Split('\n');
+        if (lines.Length < 2 || lines[0] != "Correlation ID" || lines[1] != _item.CorrelationId.ToString("N")) { return null; }
+        if (_item.CycleId is { } cycle)
+        {
+            if (lines[^2] != "재생 주기 ID" || lines[^1] != cycle.ToString("N")) { return null; }
+            lines = lines[..^2];
+        }
+        if (lines.Length == 2) { return []; }
+        if (lines.Length < 4 || lines[2] != "Work ID · 시도 순") { return null; }
+        List<Guid> work = [];
+        foreach (string line in lines.Skip(3))
+        {
+            if (!Guid.TryParseExact(line, "N", out var id) || id == Guid.Empty || id.ToString("N") != line) { return null; }
+            work.Add(id);
+        }
+        return work.ToArray();
+    }
 
     internal static Card Error(Incident _item, string _panel, IReadOnlyList<Incident>? _trail = null, IEmbed? _previous = null)
     {
@@ -104,7 +146,6 @@ internal static partial class Admin
             item.Audio is { Halt: true } ? "자동 재접속 차단 · " + Diagnosis(item).Replace("자동 재접속 금지 · ", "", StringComparison.Ordinal) :
             feature == "음원 확보" && failed ? "곡의 이용 가능 여부를 확인해 주세요." :
             item.State == Recovery.First ? "후속 결과를 확인 중입니다." : $"{feature}의 진단 기록을 확인해 주세요.";
-        string badge = verified ? "✅" : failed ? "⛔" : cancelled || ended ? "⏹" : "⏳";
         string count = backup ? item.Attempt > 0 ? $"시도 {item.Attempt}회" : "시도 횟수 미확인" : Attempt(item);
         var prior = (_trail ?? []).Where(_x => _x.CorrelationId == item.CorrelationId && _x.Event == item.Event &&
             _x.CycleId == item.CycleId && _x.KoreanTime <= item.KoreanTime && _x != _item).OrderBy(_x => _x.KoreanTime).ToArray();
@@ -116,38 +157,50 @@ internal static partial class Admin
             item.Handler is { File: "bot/Panel.cs", Method: "StartAsync" } && item.Event == Operation.Audio ? "[모의 장애] " : "";
         var embed = new EmbedBuilder().WithTitle(prefix + impact)
             .WithColor(verified ? 0x42bd87u : failed ? 0xef6059u : cancelled || ended ? 0x98a3b0u : 0xff973eu)
-            .WithDescription($"{badge} **{progress}**\n`{item.Code}`{summary}\n**조치**  {action}")
             .WithFooter(C_IncidentFooter);
-        string ids = Identity(item.CorrelationId);
-        var previousIds = _previous?.Fields.FirstOrDefault(_f => _f.Name == "식별자").Value ?? "";
-        IEnumerable<Guid> known = previousIds.StartsWith(ids + "\nWork ID · 시도 순\n", StringComparison.Ordinal)
-            ? previousIds.Split('\n').Skip(3).TakeWhile(_s => Regex.IsMatch(_s, @"\A\x60[a-f0-9]{32}\x60\z"))
-                .Take(10).Select(_s => Guid.ParseExact(_s[1..^1], "N")) : [];
+        string header = $"**{progress}**{summary}\n**조치**  {action}\n";
+        var known = ReadIds(_previous, item) ?? [];
         var work = known.Concat(prior.Select(_p => _p.WorkId).Append(item.Audio?.FirstWork).Append(item.Audio?.LastWork)
             .Append(item.WorkId).OfType<Guid>()).Where(_id => _id != Guid.Empty).Distinct().ToArray();
-        if (work.Length > 0) { ids += "\nWork ID · 시도 순\n" + string.Join("\n", work.Select(_id => $"`{_id:N}`")); }
-        if (item.CycleId is { } cycle) { ids += $"\n재생 주기 ID\n`{cycle:N}`"; }
+        // The journal holds at most ten transitions. Bound imported history as well.
+        bool shortened = work.Length > 64;
+        if (shortened) { work = [work[0], .. work.TakeLast(63)]; }
+        string ids = C_Ids + $"Correlation ID\n{item.CorrelationId:N}";
+        if (work.Length > 0) { ids += "\nWork ID · 시도 순\n" + string.Join("\n", work.Select(_id => _id.ToString("N"))); }
+        if (item.CycleId is { } cycle) { ids += $"\n재생 주기 ID\n{cycle:N}"; }
+        bool crossDay = item.Started is { } firstAt &&
+            firstAt.ToOffset(TimeSpan.FromHours(9)).Date != item.KoreanTime.ToOffset(TimeSpan.FromHours(9)).Date;
+        string Moment(DateTimeOffset _at) => _at.ToOffset(TimeSpan.FromHours(9)).ToString(crossDay ? "MM.dd HH:mm:ss" : "HH:mm:ss");
         var timeline = new List<string>();
         if (item.Started is { } start && (prior.Length == 0 || prior[0].KoreanTime > start))
-        { timeline.Add($"{Time(start)}  최초 실패 · 중간 기록 생략"); }
+        { timeline.Add($"{Moment(start)}  최초 실패 · 중간 기록 생략"); }
+        string? previousCode = null;
         foreach (var step in prior)
         {
-            string changed = Code(step.Code) == item.Code ? "" : $" · {Code(step.Code)}";
-            timeline.Add($"{Time(step.KoreanTime)}  {Result(step)}" + (step.Attempt > 0 ? $" · {step.Attempt}회" : "") + changed);
+            string code = Code(step.Code);
+            string changed = code == item.Code || code == previousCode ? "" : $"\n{code}";
+            previousCode = code;
+            timeline.Add($"{Moment(step.KoreanTime)}  {Result(step)}" + (step.Attempt > 0 ? $" · {step.Attempt}회" : "") + changed);
         }
-        timeline.Add($"{Time(item.KoreanTime)}  {status}");
+        timeline.Add($"{Moment(item.KoreanTime)}  {status}");
         if (timeline.Count > 5) { timeline = [timeline[0], "… 중간 경과 생략", .. timeline.TakeLast(3)]; }
-        embed.AddField("경과 · KST", string.Join("\n", timeline));
+        var startTime = (item.Started ?? prior.FirstOrDefault()?.KoreanTime ?? item.KoreanTime).ToOffset(TimeSpan.FromHours(9));
+        var updated = item.KoreanTime.ToOffset(TimeSpan.FromHours(9));
+        string main = header + C_Start + prefix + $"발생 {startTime:yyyy-MM-dd HH:mm:ss} KST\n갱신 {updated:yyyy-MM-dd HH:mm:ss} KST\n" +
+            $"상태 {status}\n기능 {(backup ? "백업" : item.Event == Operation.Audio ? "음악" : feature)}\n" +
+            (item.Event == Operation.Audio ? $"단계 {feature}\n" : "") + count +
+            Schedule(item).Replace(" · ", "\n", StringComparison.Ordinal) + $"\nCode\n{item.Code}\n";
+        string measurements = "";
         if (backup)
         {
-            embed.AddField("게시 · 복원", BackupSignal.Facts(item) +
-                (recovered ? "\n직전 장애 · " + BackupSignal.Reason(item.Code) : item.Next == null ? "\n재시도 예약 미확인" : ""));
+            main += BackupSignal.Facts(item) +
+                (recovered ? "\n직전 장애 · " + BackupSignal.Reason(item.Code) : item.Next == null ? "\n재시도 예약 미확인" : "");
         }
         else
         {
             var first = prior.FirstOrDefault(_p => _p.State is Recovery.First or Recovery.Failed && _p.KoreanTime == item.Started);
             string facts = "";
-            if (item.Event == Operation.Audio)
+            if (item.Event == Operation.Audio && (item.Audio != null || item.Code.StartsWith("voice_", StringComparison.Ordinal)))
             {
                 string delivery = Sent(item) ? "첫 로컬 RTP 확인" : "첫 로컬 RTP 미확인";
                 if (item.CycleId != null && item.Attempt > 0) { facts = $"현재 시도 {item.Attempt}회차 · {delivery}"; }
@@ -155,18 +208,22 @@ internal static partial class Admin
                 {
                     string joins = audio.Attempts == 0 ? "자동 재접속 기록 없음" :
                         $"자동 재접속 {audio.Attempts}회 · " + (audio.Successes == 0 ? "성공 기록 없음" : $"성공 {audio.Successes}회");
-                    facts += $"\n재생 주기 누적 · {joins}";
+                    facts += $"\n재생 주기 누적\n{joins}";
                 }
                 if (!stable) { facts += "\n실제 청취 미확인"; }
             }
-            if (!recovered && !cancelled && !resumed && item.State != Recovery.Retrying && item.Audio?.Halt != true)
-            { facts += "\n" + Diagnosis(item); }
-            if (!string.IsNullOrWhiteSpace(facts)) { embed.AddField("관측", facts.Trim()); }
+            string reason = Diagnosis(item).Replace(" · ", "\n", StringComparison.Ordinal);
+            reason = reason.Replace(". ", ".\n", StringComparison.Ordinal);
+            main += reason.StartsWith("관측된 오류 코드 ", StringComparison.Ordinal) ? "근본 원인 미확인" : reason;
+            if (!string.IsNullOrWhiteSpace(facts)) { measurements = "\n" + facts.Trim(); }
             string Read(Incident _event) => string.Join("\n", _event.Causes.Select(VoiceEvidence).Where(_s => _s.Length > 0))
                 .Replace("실패 시점 Voice ", "Voice ", StringComparison.Ordinal)
                 .Replace("실패 당시 Voice ", "Voice ", StringComparison.Ordinal)
                 .Replace(" · FFmpeg ", "\nFFmpeg ", StringComparison.Ordinal)
-                .Replace(" · 간격 ", "\n간격 ", StringComparison.Ordinal);
+                .Replace(" · 간격 ", "\n간격 ", StringComparison.Ordinal)
+                .Replace(" · ", "\n", StringComparison.Ordinal)
+                .Replace(" 평균/p95/p99/최대 ", "\n평균/p95/p99/최대\n", StringComparison.Ordinal)
+                .Replace(" (최초 ", "\n(최초 ", StringComparison.Ordinal);
             string initial = first == null ? "" : Read(first);
             string last = Read(item);
             if (item.Audio is { } history)
@@ -183,16 +240,17 @@ internal static partial class Admin
                     if (last.Length == 0) { last = Close(history.LastClose); }
                 }
             }
-            if (initial.Length > 0) { embed.AddField("최초 실패 당시", initial); }
-            if (last.Length > 0) { embed.AddField("최근 실패 당시", last); }
-            string trace = Trace(item);
-            if (trace.Length > 1024)
-            {
-                trace = string.Join("\n", trace.Split('\n').Take(2)) + "\n… 예외 경로 일부 생략\n처리 " + Site(item.Handler);
-            }
-            embed.AddField(item.Event == Operation.Audio ? "개발 추적 · 실패 당시" : "개발 추적", trace);
+            if (initial.Length > 0) { measurements += "\n[최초 실패 당시]\n" + initial; }
+            if (last.Length > 0) { measurements += "\n[최근 실패 당시]\n" + last; }
         }
-        embed.AddField("식별자", ids);
+        string Block(bool _compact, bool _omitTimeline = false) => main + (_compact ? "" : measurements) +
+            (backup ? "" : "\n[Source]\n" + Trace(item, _compact)) +
+            (_compact ? "\n… 관측·중간 경과 일부 생략" : _omitTimeline ? "\n… 중간 경과 생략" :
+                "\n[Timeline]\n" + string.Join("\n", timeline)) +
+            (shortened ? "\n… 중간 작업 ID 일부 생략" : "") + ids + "\n```";
+        string description = Block(false);
+        if (description.Length > 4096) { description = Block(false, true); }
+        embed.WithDescription(description.Length <= 4096 ? description : Block(true));
         string banner = backup && recovered ? "backup" : stable ? "stable" : ended || cancelled ? "stop" :
             resumed ? "first" : recovered ? "fixed" : item.Audio is { Halt: true, LastClose: 4021 } ? "blocked" :
             item.State == Recovery.Scheduled ? "retry" : failed && feature == "음원 확보" ? "source" : failed ? "fault" : "check";

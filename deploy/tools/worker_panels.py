@@ -25,6 +25,79 @@ def controls(message):
     return [c.get('custom_id') for row in message['components'] for c in row['components'] if c.get('custom_id')]
 
 
+def previous_ids(message, row):
+    """Restore the 8b7842c ID field only on an owned, editable incident during reversal."""
+    body = message['embeds'][-1]
+    nonce = row['CorrelationId'].replace('-', '')
+    require(re.fullmatch('[a-f0-9]{32}', nonce))
+    if (body.get('footer', {}).get('text') != 'DiscordBot · 사건 기록'
+            or controls(message) != ['panel:latest'] or body.get('fields')):
+        return None
+    text = body.get('description', '')
+    if '\n```text\n[DiscordBot Incident]\n' not in text or text.count('`') != 6:
+        return None
+    cycle = (row.get('CycleId') or '').replace('-', '')
+    if cycle:
+        require(re.fullmatch('[a-f0-9]{32}', cycle))
+    match = re.search(r'\n\[Identifiers\]\nCorrelation ID\n' + nonce +
+                      r'(?:\nWork ID · 시도 순((?:\n[a-f0-9]{32})+))?' +
+                      ('\n재생 주기 ID\n' + cycle if cycle else '') + r'\n```\Z', text)
+    if not match:
+        return None
+    ids = 'Correlation ID\n`' + nonce + '`'
+    work = (match[1] or '').split()
+    if len(work) > 24:
+        # The old parser imports only the first ten. The complete block stays in the description.
+        work = work[:10] + work[-14:]
+    if work:
+        ids += '\nWork ID · 시도 순' + ''.join('\n`' + key + '`' for key in work)
+    if cycle:
+        ids += '\n재생 주기 ID\n`' + cycle + '`'
+    require(len(ids) <= 1024)
+    embeds = [{k: e[k] for k in ('title', 'description', 'color', 'footer', 'image') if k in e}
+              for e in message['embeds']]
+    embeds[-1]['fields'] = [dict(name='식별자', value=ids)]
+    return dict(embeds=embeds, allowed_mentions={'parse': []})
+
+
+def restore_ids(pin):
+    path = STATE / 'admin-incidents.json'
+    if not path.exists():
+        return
+    journal = read(path)
+    require(journal['App'] == pin['App'] and journal['Channel'] == pin['Log'] and journal['Version'] == 1)
+    channel = str(pin['Log'])
+    def owned(m):
+        return (m['channel_id'] == channel and m['author']['id'] == str(pin['App']) and
+                m['author'].get('bot') and not m.get('webhook_id') and len(m['embeds']) in (1, 2))
+    recent = None
+    for row in journal['Rows']:
+        item = row['Item']
+        # Terminal states cannot be edited again, except failed backup awaiting a verified restore.
+        if not row['Pending'] and (item['State'] in (2, 6) or
+                item['State'] == 0 and not item['Code'].startswith('backup_')):
+            continue
+        mid = row['Message']
+        if row['Searching']:
+            if recent is None:
+                recent = request(channel + '/messages?limit=100')
+            hits = [m for m in recent if owned(m) and previous_ids(m, item)]
+            if len(hits) != 1:
+                continue
+            mid = int(hits[0]['id'])
+        if not mid:
+            continue
+        require(type(mid) is int and mid > 0)
+        route = f'{channel}/messages/{mid}'
+        message = request(route)
+        require(owned(message) and message['id'] == str(mid))
+        patch = previous_ids(message, item)
+        if patch:
+            result = request(route, patch)
+            require(owned(result) and result['id'] == str(mid) and
+                    result['embeds'][-1]['fields'][0]['value'] == patch['embeds'][-1]['fields'][0]['value'])
+
+
 def legacy(message, kind, nonce):
     """Keep the verified generation. No POST, no new receipt, no user-supplied fields."""
     body = message['embeds'][-1]
@@ -77,12 +150,22 @@ def request(route, data=None):
         conn.close()
 
 
+def submenu(item):
+    keys = [o['value'] for row in item.get('components', []) for c in row['components']
+            if c.get('custom_id') == 'ops:v2:service' for o in c.get('options', []) if o.get('default')]
+    return {'backup': 'vault', 'update': 'module', 'manual': 'console'}.get(keys[0]) if len(keys) == 1 else None
+
+
 def images(item):
     # Discord may remove embedded files from attachments while keeping their signed CDN URLs.
     files = {f['filename']: f['id'] for f in item['attachments']}
     require(len(item['embeds']) == 2 and len(files) == len(item['attachments']))
     channel = item['channel_id']
-    for embed, prefix in zip(item['embeds'], ('panel-', 'trend-')):
+    menu = submenu(item)
+    if menu:
+        require(not item['embeds'][1].get('image'))
+    prefixes = ('panel-' + menu + '-',) if menu else ('panel-', 'trend-')
+    for embed, prefix in zip(item['embeds'], prefixes):
         image = embed['image']
         url = image['url'].split('?')[0]
         match = re.fullmatch(r'https://(?:cdn\.discordapp\.com|media\.discordapp\.net)/attachments/'
@@ -92,12 +175,14 @@ def images(item):
             require(files.setdefault(filename, ident) == ident)
         else:
             require(url.startswith('attachment://' + prefix) and url.removeprefix('attachment://') in files)
-    require(len(files) == len(set(files.values())) == 2)
+    require(len(files) == len(set(files.values())) == len(prefixes))
     return files
 
 
 def inspect(mode):
     pin = read(Path('/etc/discordbot/csharp-approved.json'))
+    if mode == 'previous':
+        return restore_ids(pin)
     log = read(STATE / 'operations-panel.json')
     codex = read(STATE / 'codex/codex-alerts.json')
     require(log['channel'] == pin['Log'] and codex['Destination'] == f"{pin['Management']}/{pin['Codex']}/{pin['Owner']}")
@@ -126,7 +211,11 @@ def inspect(mode):
         body = item['embeds'][-1]
         require(body['title'] == TITLES[kind])
         if mode == 'before' and len(item['embeds']) == 1:
-            require(legacy(item, kind, nonce) is None)
+            if kind == 'Log' and submenu(item):
+                require(body['footer']['text'].endswith(' · 패널: ' + nonce)
+                        and controls(item) == ['ops:v2:service', 'ops:v2:refresh'])
+            else:
+                require(legacy(item, kind, nonce) is None)
             continue
         require(body['footer']['text'].endswith(' · 패널: ' + nonce) and len(item['embeds']) == 2)
         require('ops:v2:refresh' in controls(item) if kind == 'Log' else not controls(item))
@@ -149,7 +238,7 @@ def inspect(mode):
 
 
 if __name__ == '__main__':
-    require(os.geteuid() != 0 and sys.argv[1:] in (['before'], ['after'], ['legacy']))
+    require(os.geteuid() != 0 and sys.argv[1:] in (['before'], ['after'], ['legacy'], ['previous']))
     try:
         inspect(sys.argv[1])
     except Exception as error:

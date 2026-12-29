@@ -35,7 +35,7 @@ internal static class ChannelMessage
         {
             ButtonComponent b => $"{b.CustomId}|{b.Label}|{b.Style}|{b.IsDisabled}|{b.Url}",
             SelectMenuComponent m => $"{m.CustomId}|{m.Placeholder}|{m.IsDisabled}|" +
-                string.Join("|", m.Options.Select(_o => $"{_o.Label}:{_o.Value}:{_o.IsDefault}")),
+                string.Join("|", m.Options.Select(_o => $"{_o.Label}:{_o.Value}:{_o.IsDefault == true}")),
             _ => "unknown"
         });
 

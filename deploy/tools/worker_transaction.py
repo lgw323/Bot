@@ -19,7 +19,7 @@ STATE = Path('/var/lib/discordbot/state')
 BASELINE = {
     'backup.py': '99a309ea9c51d7935c7fd879c849f01d2d496ca0de4d43dbe0ad0d2b2370a96f',
     'retry.py': '373f13f497c5ef832f60b5fb417c5f34198e77edee303a72f2607deff8e81b91',
-    'project_status.py': 'b2a65cf6dc84776a6bc9ce43beee74aa81c3d0ff37d2d0635fe40b203399e792',
+    'project_status.py': '082028bb7906fade216df8feb68d22379dc9658eccd310882b79fd785f9c2f04',
 }
 
 
@@ -178,6 +178,11 @@ def promote(folder, spec, report):
                     panels(folder, 'legacy')
                 except (subprocess.SubprocessError, RuntimeError):
                     report('legacy_readback_failed', cards=False)
+            elif target == old and old == 'c11088227bb60ee44c264df47cfe38feecbfe825' and (rollback or self.started_candidate):
+                try:
+                    panels(folder, 'previous')
+                except (subprocess.SubprocessError, RuntimeError):
+                    report('incident_readback_failed', cards=False)
             self.started_candidate |= target == new
             super().restart(target)
             report('ready', downtime_ms=round(1000 * (time.monotonic() - self.stopped_at)))
