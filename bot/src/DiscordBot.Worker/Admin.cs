@@ -353,7 +353,9 @@ internal static partial class Admin
         _ => "Discord 연결"
     };
 
-    private static string Attempt(Incident _item) => _item.Limit == 0 ? $"관측 {_item.Attempt}회" : $"시도 {_item.Attempt}/{_item.Limit}";
+    private static string Attempt(Incident _item) =>
+        _item is { Event: Operation.Gateway, Limit: 0 } ? $"WebSocket 재접속 시도 {_item.Attempt}회" :
+        _item.Limit == 0 ? $"관측 {_item.Attempt}회" : $"시도 {_item.Attempt}/{_item.Limit}";
 
     private static string Diagnosis(Incident _item) => _item.Code switch
     {
@@ -370,6 +372,7 @@ internal static partial class Admin
         "voice_permission" => "송출 권한 또는 서버 사용 조건 미충족 · 자동 재입장 중지",
         "cache_item_limit" => "음원 크기가 캐시 허용 범위를 벗어났습니다.",
         "internal" or "transport" => "예외 확인 · 근본 원인 미확인",
+        var code when _item.Event == Operation.Gateway && GatewayDiagnosis.Reason(code) is { } signal => signal,
         var code when MediaFailure.Reason(code) is { } reason => reason,
         _ => $"관측된 오류 코드 {_item.Code} · 근본 원인 별도 확인"
     };

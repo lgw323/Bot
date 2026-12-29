@@ -11,6 +11,7 @@ internal static partial class Admin
     // Journal strings are bounded, but only diagnostic vocabulary is suitable for a channel.
     private static string Code(string _code)
     {
+        if (GatewayDiagnosis.Reason(_code) != null) { return _code; }
         string root = _code.Split(["_resumed", "_ended", "_stable"], StringSplitOptions.None)[0];
         return (_code == root || _code == root + "_resumed" || _code == root + "_ended" || _code == root + "_stable") &&
             (MediaFailure.Reason(root) != null || root is "internal" or "authorization" or "validation" or "transport" or "cancellation"
@@ -51,10 +52,12 @@ internal static partial class Admin
 
     private static string Trace(Incident _item, bool _compact = false)
     {
-        var lines = _item.Causes.Where(_c => !_c.Type.StartsWith("gw_", StringComparison.Ordinal) &&
+        var lines = _item.Causes.Where(_c => _c.Type is not ("gateway_ready" or "gateway_resumed") &&
+            !_c.Type.StartsWith("gw_", StringComparison.Ordinal) &&
             !_c.Type.StartsWith("rtp_", StringComparison.Ordinal)).Select(_c =>
         {
             string kind = _c.Type is "VoiceFault" or "MediaFailure" or "ToolFailure" or "HttpException" or "SqliteException"
+                or "GatewayReconnectException" or "WebSocketClosedException" or "WebSocketException" or "SocketException"
                 or "HttpRequestException" or "InvalidDataException" or "TaskCanceledException" or "IOException"
                 || Regex.IsMatch(_c.Type, @"\A[A-Za-z]{1,70}Exception\z") &&
                     Type.GetType("System." + _c.Type)?.IsSubclassOf(typeof(Exception)) == true ? _c.Type : "Exception";
@@ -201,6 +204,19 @@ internal static partial class Admin
         {
             var first = prior.FirstOrDefault(_p => _p.State is Recovery.First or Recovery.Failed && _p.KoreanTime == item.Started);
             string facts = "";
+            if (item.Event == Operation.Gateway && recovered && item.Started != null)
+            {
+                facts = item.Causes.LastOrDefault()?.Type switch
+                {
+                    "gateway_ready" => "복구 방식 새 세션 연결 (READY)",
+                    "gateway_resumed" => "복구 방식 기존 세션 재개 (RESUMED)",
+                    _ => ""
+                };
+                if (updated >= startTime)
+                {
+                    facts += FormattableString.Invariant($"\n복구 소요 {(updated - startTime).TotalSeconds:F3}초");
+                }
+            }
             if (item.Event == Operation.Audio && (item.Audio != null || item.Code.StartsWith("voice_", StringComparison.Ordinal)))
             {
                 string delivery = Sent(item) ? "첫 로컬 RTP 확인" : "첫 로컬 RTP 미확인";
