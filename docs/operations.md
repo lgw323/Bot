@@ -6,16 +6,16 @@
 
 | 대상 | 실행 경로와 확인 방법 |
 |---|---|
-| discord-bot.service | C# Worker, .NET 10 ARM64. /opt/discordbot/current의 manifest를 검사한 뒤 --production으로 실행한다. 9010의 준비 응답으로 Gateway·명령·음악·DB를 확인한다. Worker 소스 8203223, 승인 릴리스 r-592d6d9e158e59d2-87117c98238f8c1f. 직전 C# 복귀판은 11d1058, r-dce59bc0ae077266-87117c98238f8c1f다. |
+| discord-bot.service | C# Worker, .NET 10 ARM64. /opt/discordbot/current의 manifest를 검사한 뒤 --production으로 실행한다. 9010의 준비 응답으로 Gateway·명령·음악·DB를 확인한다. Worker 소스 eceacbf, 승인 릴리스 r-33ceebddb7ea3644-87117c98238f8c1f. 직전 C# 복귀판은 8203223, r-592d6d9e158e59d2-87117c98238f8c1f다. |
 | watch-web.service | ASP.NET Core 10 ARM64 독립판. 9000 공개, 9001 서명 제어, 9011 상태. 서버당 4방·전체 8방. /opt/watch-relay/active.json의 current와 직전 C# 압축본을 대조한다. |
 | discordbot-backup | 독립 Python 런타임과 rotation-v1. 매일 04:00 KST, discordbot-backup.timer가 discordbot-backup-daily.service를 실행한다. 수동 실행은 discordbot-backup.service, 재시도는 별도 타이머이다. |
 | 운영 관측 | pi-status와 상태판에서 서비스·예약·최근 결과·시각을 따로 본다. Discord 관리자 채널은 봇 관련 사건만 다룬다. |
 
-2026-12-29 KST에 통합 배포기로 Worker를 전환했다. 직접 인증은 1회였다. 15:37:44 기준 백업을 암호화해 원격에 게시하고 15:38:04에 격리 복원한 뒤 15:38:10에 순환을 마쳤다. Worker는 15:39:22에 기동했다. 정지 요청부터 준비 확인까지 81.616초가 걸렸다. 15:41:56에 영수증이 complete로 확정됐고 deployed·restored·success가 모두 참이었다.
+2026-12-29 KST에 통합 배포기로 Gateway 진단을 개선한 Worker를 전환했다. 원격 백업을 19:01:04에 격리 복원하고 19:01:10에 백업을 완료했다. Worker는 19:02:22에 기동했다. 정지 요청부터 준비 확인까지 81.667초가 걸렸다. 19:05에 영수증의 complete와 deployed·restored·success를 확인했다.
 
-실행판과 승인 영수증이 일치했고 배포 거래는 settled였다. 직전판 보관과 타이머 재개를 확인했다. Watch·월급 미터기·상태판·터널의 PID는 유지됐다. Worker의 비정상 재시작과 24시간 오류 집계는 모두 0건이었다. 직전판 복귀와 장애 복구는 Pi 격리 환경에서 시험했다.
+실행판과 승인 영수증이 일치했고 배포 거래는 settled였다. 직전판 보관과 타이머 재개를 확인했다. Bot과 Watch의 준비 응답은 200이었고 Watch PID는 유지됐다. Worker 비정상 재시작은 0건이었다. 직전판 복귀와 장애 복구는 Pi 격리 환경에서 시험했다. 연결 단절과 복구 경로는 합성 시험으로 확인했다.
 
-운영 #로그와 #사용량 최근 100건씩에서 중복 상태창이 없었고 #로그 수치 편집에서 첨부 ID가 유지됐다. 발송 이력과 예약은 전환 전후 모두 일치했다. Windows Discord에서 정상 감시와 양쪽 API의 성공 횟수 증가, 기존 예고의 최초 발송과 6시간·1시간 전 예약을 확인했다. 혜택 알림 17개 상태는 비공개 시험 Bot으로 합성 발송하고 회수했다. 대표 화면과 감시 상태 링크는 Windows에서 확인했다. 검증 중 운영에서 새 혜택 알림은 관측되지 않았다.
+운영 #로그와 #사용량 최근 100건씩에서 중복 상태창이 없었고 #로그 수치 편집에서 첨부 ID가 유지됐다. 발송 이력과 예약은 전환 전후 모두 일치했다. 직전판 8203223 검증 당시 Windows Discord에서 정상 감시와 양쪽 API의 성공 횟수 증가, 기존 예고의 최초 발송과 6시간·1시간 전 예약을 확인했다. 혜택 알림 17개 상태는 비공개 시험 Bot으로 합성 발송하고 회수했다. 대표 화면과 감시 상태 링크는 Windows에서 확인했다. 검증 중 운영에서 새 혜택 알림은 관측되지 않았다.
 
 Windows에서는 소스를 관리하고 Pi에서는 검토된 릴리스만 실행한다. 시작 전에 중앙 등록표의 PC·GitHub·Pi 참조, 고정된 SSH 호스트 키, 서비스 사용자와 적용된 유닛을 대조한다. 다음 조회는 Pi 로컬에서 수행한다. 원문 로그나 사용자 정보를 외부로 보내지 않는다.
 
