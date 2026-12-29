@@ -1,6 +1,8 @@
 using Discord;
 using Discord.Net.WebSockets;
 using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text.Json;
 
 namespace DiscordBot.Tests;
@@ -41,6 +43,81 @@ public sealed class Phase6Tests
             self_deaf = _muted,
             member = new { user = new { bot = _bot } }
         });
+
+    [Fact]
+    public async Task GatewayRecoveryKeepsFirstSignalAndCountsOnlyMainSocketAttemptsAsync()
+    {
+        using var f = new Fixture();
+        using var voice = new Voice(f.Db, f.Config, f.Clock);
+        await voice.StartAsync(default);
+        var log = f.Log;
+        var gateway = new Gateway(voice, log);
+        using var socket = new GatewaySocket(new Socket(), gateway);
+        var store = new IncidentStore(f.Root, 11, 22, f.Clock);
+        log.Changed += store.Record;
+        const string C_Host = "wss://gateway.invalid/?encoding=json";
+        await socket.ConnectAsync(C_Host);
+        await gateway.ReceiveAsync(Frame("READY", 1, new { session_id = "a" }));
+        await gateway.SeedAsync([]);
+        gateway.Disconnect(new Discord.WebSocket.GatewayReconnectException("Server requested a reconnect"));
+        var first = Assert.Single(store.Snapshot()).Item;
+        Assert.Equal("gateway_reconnect_requested", first.Code);
+        Assert.Equal(0, first.Attempt);
+        Assert.Contains("Discord 서버의 재접속 요청", Admin.Error(first, "").Embed.Description);
+        await socket.ConnectAsync("wss://voice.invalid/?v=8");
+        await socket.ConnectAsync(C_Host);
+        gateway.Disconnect(new IOException("private"));
+        await socket.ConnectAsync(C_Host);
+        f.Clock.Advance(2);
+        await gateway.ReceiveAsync(Frame("RESUMED", 2, new { }));
+        var recovered = Assert.Single(new IncidentStore(f.Root, 11, 22, f.Clock).Snapshot()).Item;
+        Assert.Equal(first.CorrelationId, recovered.CorrelationId);
+        Assert.Equal(first.Code, recovered.Code);
+        string body = Admin.Error(recovered, "").Embed.Description;
+        Assert.Contains("기존 세션 재개", body);
+        Assert.Contains("재접속 시도 2회", body);
+        Assert.Contains("복구 소요 2.000초", body);
+        Assert.DoesNotContain("1/1", body);
+        gateway.Disconnect(new Discord.WebSocket.GatewayReconnectException("Server missed last heartbeat"));
+        await socket.ConnectAsync(C_Host);
+        await gateway.ReceiveAsync(Frame("READY", 1, new { session_id = "b" }));
+        Assert.False(gateway.Live);
+        await gateway.SeedAsync([]);
+        var next = Assert.Single(store.Snapshot(), _r => _r.Item.CorrelationId != first.CorrelationId).Item;
+        body = Admin.Error(next, "").Embed.Description;
+        Assert.Contains("하트비트 응답 누락", body);
+        Assert.Contains("새 세션 연결", body);
+        Assert.Contains("재접속 시도 1회", body);
+        await voice.StopAsync(default);
+    }
+
+    [Fact]
+    public void GatewaySignalsUseTypedEvidenceAndNeverRenderRawReasons()
+    {
+        using var f = new Fixture();
+        static WebSocketException Wrap(Exception _inner) => new(WebSocketError.ConnectionClosedPrematurely, "private", _inner);
+        var closed = Wrap(new Discord.Net.WebSocketClosedException(4009, "private"));
+        var reset = Wrap(Wrap(new IOException("private", new SocketException((int)SocketError.ConnectionReset))));
+        var unknown = new Discord.WebSocket.GatewayReconnectException("private Server requested a reconnect");
+        foreach (var (error, code, reason) in new (Exception, string, string)[]
+        {
+            (closed, "gateway_close_4009", "세션 시간 초과"),
+            (reset, "gateway_socket_ConnectionReset", "연결 초기화"),
+            (Wrap(new IOException()), "gateway_ws_ConnectionClosedPrematurely", "종료 절차 없이"),
+            (unknown, "gateway_reconnect", "재접속 사유 미확인")
+        })
+        {
+            var item = f.Log.Report(error, Operation.Gateway, Guid.NewGuid(), Recovery.First);
+            Assert.Equal(code, item.Code);
+            string body = Admin.Error(item, "").Embed.Description;
+            Assert.Contains(reason, body);
+            Assert.Contains(error.GetType().Name, body);
+            Assert.DoesNotContain("private", body);
+            Assert.DoesNotContain("private", JsonSerializer.Serialize(item));
+            Assert.DoesNotContain("private", Admin.Error(item with { Code = "gateway_socket_private" }, "").Embed.Description);
+        }
+        Assert.Equal("internal", f.Log.Report(closed, Operation.Audio, Guid.NewGuid()).Code);
+    }
 
     [Fact]
     public async Task ProviderAndReplayAsync()

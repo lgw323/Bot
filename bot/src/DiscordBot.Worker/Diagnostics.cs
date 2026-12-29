@@ -78,7 +78,10 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
         for (Exception? current = _error; current != null && causes.Count < 3; current = current.InnerException)
         {
             var type = current.GetType();
-            string kind = current is HttpRequestException or Discord.Net.HttpException or MediaFailure or ToolFailure || type.Assembly == typeof(Exception).Assembly || type.Assembly == typeof(SqliteException).Assembly ||
+            bool gateway = _event == Operation.Gateway && (type == typeof(Discord.WebSocket.GatewayReconnectException) ||
+                type == typeof(Discord.Net.WebSocketClosedException) || type == typeof(System.Net.WebSockets.WebSocketException) ||
+                type == typeof(System.Net.Sockets.SocketException));
+            string kind = gateway || current is HttpRequestException or Discord.Net.HttpException or MediaFailure or ToolFailure || type.Assembly == typeof(Exception).Assembly || type.Assembly == typeof(SqliteException).Assembly ||
                 type.Assembly == typeof(InvalidDataException).Assembly ? type.Name : "Exception";
             causes.Add(new(kind, FindOrigin(new StackTrace(current, true))));
         }
@@ -89,7 +92,8 @@ internal sealed class Diagnostics(ILogger<Diagnostics> _logger, TimeProvider _cl
             var nested = causes.Count > 1 ? causes[1] : null;
             causes = [nested ?? outer, new(voice.Gateway + "_" + voice.Decoder, nested == null ? null : outer.Origin), new(voice.Rtp, null)];
         }
-        string code = (_error is AggregateException { InnerException: { } inner } ? inner : _error) switch
+        string? signal = _event == Operation.Gateway ? GatewayDiagnosis.Code(_error) : null;
+        string code = signal ?? (_error is AggregateException { InnerException: { } inner } ? inner : _error) switch
         {
             Discord.Net.HttpException response => $"http_{(int)response.HttpCode}",
             HttpRequestException { StatusCode: { } status } => $"http_{(int)status}",

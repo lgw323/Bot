@@ -9,6 +9,7 @@ namespace DiscordBot.Worker;
 internal sealed class GatewaySocket : IWebSocketClient
 {
     private readonly IWebSocketClient M_Socket;
+    private readonly Gateway? M_Gateway;
     private bool M_Main;
     private int M_Incoming;
     private readonly VoiceTrial? M_Audio;
@@ -17,7 +18,7 @@ internal sealed class GatewaySocket : IWebSocketClient
     public event Func<Exception, Task>? Closed;
 
     internal GatewaySocket(IWebSocketClient _inner, Gateway _gateway)
-        : this(_inner, _gateway.ReceiveAsync, _gateway.Connecting) { }
+        : this(_inner, _gateway.ReceiveAsync, _gateway.Connecting) { M_Gateway = _gateway; }
 
     internal GatewaySocket(IWebSocketClient _inner, Func<string, Task> _receive, VoiceTrial? _audio)
     {
@@ -52,7 +53,8 @@ internal sealed class GatewaySocket : IWebSocketClient
     public Task ConnectAsync(string _host)
     {
         M_Main = new Uri(_host).Query.TrimStart('?').Split('&').Contains("encoding=json");
-        if (!M_Main) { M_Audio?.Opening(); }
+        if (M_Main) { M_Gateway?.ObserveOpening(); }
+        else { M_Audio?.Opening(); }
         return M_Socket.ConnectAsync(M_Main ? _host.Replace("&compress=zlib-stream", "", StringComparison.Ordinal) : _host);
     }
 
@@ -124,11 +126,19 @@ internal sealed class Gateway(Voice _voice, Diagnostics _log, TestServer? _site 
     private bool M_Seeding;
     private Incident? M_Interruption;
 
+    internal void ObserveOpening()
+    {
+        if (M_Interruption is { } incident)
+        {
+            M_Interruption = incident with { Attempt = incident.Attempt + 1 };
+        }
+    }
+
     internal void Disconnect(Exception? _failure = null)
     {
         if (_failure != null && !Shutdown.IsCancellationRequested)
         {
-            M_Interruption ??= _log.Report(_failure, Operation.Gateway, Guid.NewGuid(), Recovery.First);
+            M_Interruption ??= _log.Report(_failure, Operation.Gateway, Guid.NewGuid(), Recovery.First, 0, 0);
         }
         Live = false;
         Connection++;
@@ -137,11 +147,13 @@ internal sealed class Gateway(Voice _voice, Diagnostics _log, TestServer? _site 
         _voice.SetDisconnected();
     }
 
-    private void Recover()
+    private void Recover(string _session)
     {
         if (Live && M_Interruption != null)
         {
-            _log.Transition(M_Interruption, Recovery.Recovered, 1);
+            // 기존 사건 형식의 세 칸 중 마지막 한 칸에 복구 경로를 남긴다.
+            var recovered = M_Interruption with { Causes = [.. M_Interruption.Causes.Take(2), new(_session, null)] };
+            _log.Transition(recovered, Recovery.Recovered, recovered.Attempt);
             M_Interruption = null;
         }
     }
@@ -158,7 +170,7 @@ internal sealed class Gateway(Voice _voice, Diagnostics _log, TestServer? _site 
             {
                 Console.WriteLine("Gateway READY · 새 세션");
             }
-            Recover();
+            Recover("gateway_ready");
             M_Seeding = false;
         }
     }
@@ -223,7 +235,7 @@ internal sealed class Gateway(Voice _voice, Diagnostics _log, TestServer? _site 
                 }
                 _voice.SetResumed();
                 Live = true;
-                Recover();
+                Recover("gateway_resumed");
             }
             if (type != "VOICE_STATE_UPDATE" || !data.TryGetProperty("guild_id", out var guildId))
             {

@@ -84,6 +84,7 @@ C# 단독 승격과 복귀에는 [통합 실행 절차](../deploy/runbooks/appro
 
 - 서비스 계정과 개별 채널의 유효 권한을 확인한다. 일반 채널은 읽기·쓰기·임베드·첨부, 음악 채널은 정리와 음성 연결·말하기 권한을 구분한다. 생일 전체 멘션은 대상 채널의 MENTION_EVERYONE만 검토한다. 포괄 권한을 부여하지 않는다. Codex는 소유자와 봇의 조회·기록·전송 및 다른 멤버의 열람 차단을 확인한다. 관리자와 서버 소유자는 덮어쓰기를 우회할 수 있다.
 - 관리자 카드의 상관 ID로 API 거부·시간 초과·음성 협상·추출기·DB 경합·저장소 장애를 구분한다. 도구의 403 문자열만으로 원인을 확정하지 않는다. DB가 다시 응답해도 검사 기한과 실제 준비 상태를 함께 본다. 표시 자료가 오래되면 수집기와 발행 권한부터 점검한다. discordbot-panel-status.timer는 30초마다 [상태 변환기](../bot/project_status.py)를 실행한다. 최신 v2 관측에서 Bot 관련 항목만 내보낸다. Watch 복귀 파일의 지문이 다르거나 전환 중이면 보호 상태를 미확인으로 둔다.
+- Discord 연결의 `gateway_reconnect_requested`는 Discord의 OP 7 요청이다. `gateway_heartbeat_missed`는 SDK가 응답 누락과 수신 지연을 감지한 경우다. 후자만으로 Discord나 회선 장애를 단정하지 않는다. `gateway_close_숫자`는 [종료 코드](https://docs.discord.com/developers/topics/opcodes-and-status-codes#gateway-gateway-close-event-codes)와 대조한다. `gateway_socket_`와 `gateway_ws_`는 .NET이 관측한 오류다. 재접속 횟수는 기본 WebSocket 연결 호출 기준이고 복구 시간은 첫 감지부터 세션 재개 또는 새 세션 초기화 완료까지다. 구판의 1/1은 재접속 횟수로 해석하지 않는다. Discord.Net 교체 시 [두 재접속 신호의 고정 문구](../bot/src/DiscordBot.Worker/GatewayDiagnosis.cs)와 SDK 호출부를 대조한다.
 - Codex는 감시 루프와 API 응답, 판정과 상태 저장을 확인한다. 첫 실행·재시작 때 누적 발송하지 않는다. 권한·대상 불일치와 상태 손상은 복구본을 대조한 뒤 재개한다. 실채널에 장애나 혜택을 합성해 보내지 않는다.
 
 - Codex는 65초마다 feed와 forecast를 번갈아 조회한다. 최소 간격은 62초, HTTP 제한 시간은 12초다. 429는 Retry-After 또는 기본 5분을 지킨다. 한 번의 실패는 지연·조회 실패로, 한 API 3회 또는 양쪽 각각 2회 연속 실패는 장애로 표시한다. 마지막 양쪽 확인은 API별 최종 성공 중 이른 시각이다. 5분 이상 갱신되지 않으면 상태창의 API별 성공·실패 시각, Gateway와 관리자 진단을 함께 확인한다. Worker가 멈춰도 Discord 상대 시간은 흐른다.
