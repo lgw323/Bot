@@ -51,7 +51,7 @@ public sealed partial class TrialTests
         internal bool EmbeddedOnly { get; set; }
         internal bool OmitTrend { get; set; }
         internal int Uploads { get; private set; }
-        internal bool HasPanelImage => M_Rows.Values.Any(_r => _r["embeds"]?[0]?["image"]?["url"]?.ToString().StartsWith("attachment://panel-", StringComparison.Ordinal) == true);
+        internal bool HasPanelImage => M_Rows.Values.Any(_r => _r["components"]?.ToJsonString().Contains("attachment://panel-", StringComparison.Ordinal) == true);
         internal int Creates { get; private set; }
         internal int Edits { get; private set; }
         internal int Deletes { get; private set; }
@@ -105,10 +105,16 @@ public sealed partial class TrialTests
                 for (int i = 0; i < attachments.Count; i++)
                 {
                     var file = attachments[i]!;
-                    if (file["filename"] == null)
+                    if (file["filename"] == null || ulong.Parse(file["id"]!.ToString()) >= 1000)
                     {
-                        attachments[i] = M_Rows[path]["attachments"]!.AsArray().Single(_a =>
-                            _a!["id"]!.ToString() == file["id"]!.ToString())!.DeepClone();
+                        var existing = M_Rows[path]["attachments"]!.AsArray().Single(_a =>
+                            _a!["id"]!.ToString() == file["id"]!.ToString())!;
+                        // V2 attachment:// references require both fields, even for a retained snowflake.
+                        if (data["flags"]?.ToString() == "32768")
+                        {
+                            Assert.Equal(existing["filename"]!.ToString(), file["filename"]?.ToString());
+                        }
+                        attachments[i] = existing.DeepClone();
                     }
                     else
                     {
@@ -182,7 +188,7 @@ public sealed partial class TrialTests
                 var payload = JsonNode.Parse((string)_multipartParams["payload_json"])!;
                 foreach (var attachment in payload["attachments"]!.AsArray())
                 {
-                    if (attachment!["filename"] is { } name)
+                    if (attachment!["filename"] is { } name && _multipartParams.ContainsKey($"files[{attachment["id"]}]"))
                     {
                         Assert.DoesNotContain(ChannelRest.C_Keep, name.ToString());
                         var part = _multipartParams[$"files[{attachment["id"]}]"];
@@ -244,16 +250,18 @@ public sealed partial class TrialTests
                 if (EmbeddedOnly)
                 {
                     var files = result["attachments"]!.AsArray();
-                    foreach (var embed in result["embeds"]!.AsArray())
+                    var rows = result["components"]!.AsArray();
+                    if (rows[0]!["type"]!.GetValue<int>() == 17) { rows = rows[0]!["components"]!.AsArray(); }
+                    foreach (var media in rows.Where(_r => _r!["items"] != null))
                     {
-                        var image = embed!["image"]!;
+                        var image = media!["items"]![0]!["media"]!;
                         var name = image["url"]!.ToString().Split('/').Last();
                         var id = files.Single(_f => _f!["filename"]!.ToString() == name)!["id"];
                         image["url"] = $"https://cdn.discordapp.com/attachments/{Destination}/{id}/{name}?ex=test";
                     }
                     files.Clear();
                     // Discord omits default=false from unselected options on readback.
-                    foreach (var row in result["components"]!.AsArray())
+                    foreach (var row in rows.Where(_r => _r!["components"] != null))
                     {
                         foreach (var control in row!["components"]!.AsArray())
                         {

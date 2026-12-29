@@ -98,7 +98,9 @@ def test_readback_recognizes_current_cards_and_detects_reupload(monkeypatch):
     calls = []
     reupload = False
 
-    def request(route):
+    v2 = False
+    retired = []
+    def request(route, *, retire=False):
         calls.append(route)
         log = route.startswith('3/')
         channel, mid, nonce, kind = ('3', '6', 'a', 'Log') if log else ('4', '7', 'b', 'Codex')
@@ -110,12 +112,39 @@ def test_readback_recognizes_current_cards_and_detects_reupload(monkeypatch):
                         dict(title=panel['TITLES'][kind], footer=dict(text='KST · 패널: ' + nonce * 24),
                              image=dict(url=base + '9/trend-abc.png'))],
                     components=[dict(components=[dict(custom_id='ops:v2:refresh')])] if log else [])
+        if v2:
+            parts = [dict(type=12, items=[dict(media=e['image'])]) for e in item['embeds']]
+            parts.append(dict(type=10, content='-# ' + panel['TITLES'][kind] + ' · KST · 패널: ' + nonce * 24))
+            if log:
+                parts.append(dict(type=9, accessory=dict(type=2, custom_id='ops:v2:refresh')))
+                buttons = [dict(type=3, custom_id='ops:v2:service',
+                                options=[dict(value=k, default=k == 'bot') for k in ['bot', 'backup', 'update', 'manual']])]
+            else:
+                buttons = [dict(type=2, style=5, url=url) for url in
+                           ['https://chatgpt.com/codex/settings/usage', 'https://codex-reset.com/']]
+            parts.append(dict(type=1, components=buttons))
+            item.update(flags=32768, embeds=[], components=[dict(type=17, components=parts)])
+        if retire:
+            retired.append(route)
+            return
         return [item] if '?' in route else item
 
     monkeypatch.setitem(source, 'request', request)
     inspect('before')
+    v2 = True
     inspect('after')
     assert calls.count('3/messages/6') == 3 and calls.count('4/messages/7') == 2
+    inspect('retire')
+    assert retired == ['3/messages/6', '4/messages/7']
+    wrong = request('3/messages/6')
+    check = panel['check_panel']
+    for change in (dict(flags=0), dict(content='other'), dict(components=[])):
+        with pytest.raises(ValueError):
+            check(wrong | change, 'Log', 'a' * 24)
+    with pytest.raises(ValueError):
+        check(wrong, 'Log', 'b' * 24)
+    with pytest.raises(ValueError):
+        check(wrong, 'Codex', 'a' * 24)
     reupload = True
     with pytest.raises(ValueError):
         inspect('after')

@@ -41,6 +41,64 @@ public sealed class ConsoleTests
     }
 
     [Fact]
+    public void ReleaseHealthUsesObservedWorkerAndApprovalIndependentlyOfCandidate()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var bot = new BotSnapshot("", "r-aaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb", 44, true, "") { Observed = now, MusicReady = true };
+        var release = new ReleaseStatus("aaaaaaaaaaaaaaaa", "r-cccccccccccccccc-bbbbbbbbbbbbbbbb", new string('d', 40), "settled", now);
+        Card Build(BotSnapshot _live, ReleaseStatus _status) => Admin.Panel("update", Backup.Unknown, false, false,
+            true, _bot: _live, _database: "정상", _now: now, _release: _status, _observed: now);
+        var current = Build(bot, release);
+        Assert.StartsWith("## 현재 운영판 정상", current.Embed.Description);
+        Assert.Contains("후보 여부는 미확인", Body(current));
+        Assert.Contains($"[현재] {bot.Version}\n[직전] {release.Previous}\n[소스] {release.Source}", Body(current));
+        Assert.DoesNotContain("운영판 정상", Body(Build(bot with { MusicReady = false }, release)));
+        Assert.DoesNotContain("운영판 정상", Body(Build(bot with { Observed = now.AddMinutes(-2) }, release)));
+        Assert.DoesNotContain(release.Source!, Body(Build(bot, release with { Current = "cccccccccccccccc" })));
+        Assert.DoesNotContain("secret", Body(Build(bot, release with { Source = "secret" })));
+        Assert.Contains("배포 진행 중", Build(bot, release with { Transaction = "in_progress" }).Embed.Description);
+    }
+
+    [Theory]
+    [InlineData("실행 중", "verify", "복원 검증 진행 중")]
+    [InlineData("원격 게시 실패", "publish", "원격 게시 실패")]
+    [InlineData("미확인", "verify", "보존 정리 미확인")]
+    public void BackupDistinguishesCurrentStepsFromEarlierRestore(string _result, string _phase, string _expected)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        string status = _result switch { "실행 중" => "running", "미확인" => "unknown", _ => "failed" };
+        var backup = Backup.Read(JsonSerializer.Serialize(new
+        {
+            attempted = now - 25,
+            verified = now - 18000,
+            data = now - 18100,
+            status,
+            phase = _phase
+        }), now, now, now + 1800, true);
+        Assert.Equal(_result, backup.Result);
+        Assert.Contains(_expected, backup.Steps);
+        Assert.DoesNotContain("복원 검증 확인", backup.Steps);
+        Assert.NotEqual("미확인", backup.Point);
+    }
+
+    [Theory]
+    [InlineData("업데이트 · 처리 중", "처리 중")]
+    [InlineData("재시작 · 완료", "실행 완료")]
+    [InlineData("재시작 · 처리 대기", "요청 접수")]
+    [InlineData("대기 요청 없음", "정상 대기")]
+    [InlineData("미확인", "상태 확인 필요")]
+    public void ManualSummaryAndControlsSurviveMissingImages(string _inbox, string _summary)
+    {
+        var card = Admin.Panel("manual", Backup.Unknown, false, null, true, _nonce: new string('a', 24),
+            _manual: "타이머 활성", _inbox: _inbox);
+        Assert.Contains(_summary, card.Embed.Description);
+        var parts = Assert.IsType<ContainerComponent>(Assert.Single(PanelLayout.Build(card, null, null).Components)).Components;
+        Assert.Empty(parts.OfType<MediaGalleryComponent>());
+        Assert.Contains(_summary, Assert.IsType<TextDisplayComponent>(Assert.Single(Assert.Single(parts.OfType<SectionComponent>()).Components)).Content);
+        Assert.Equal(["ops:v2:refresh", "ops:v2:service"], PanelLayout.Controls(parts).Select(_item => _item is ButtonComponent b ? b.CustomId : ((SelectMenuComponent)_item).CustomId));
+    }
+
+    [Fact]
     public void SingleBlockPreservesLegacyWorkAndRejectsUnrelatedCards()
     {
         using var f = new Fixture();

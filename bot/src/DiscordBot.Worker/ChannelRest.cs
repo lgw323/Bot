@@ -32,9 +32,10 @@ internal sealed class ChannelRest(IRestClient _inner) : IRestClient
             {
                 string name = files[i]!["filename"]!.GetValue<string>();
                 if (!name.StartsWith(C_Keep, StringComparison.Ordinal)) { break; }
-                if (!ulong.TryParse(name.AsSpan(C_Keep.Length), out ulong id) || id == 0 || !parts.Remove($"files[{i}]"))
+                var retained = name[C_Keep.Length..].Split('_', 2);
+                if (retained.Length != 2 || !ulong.TryParse(retained[0], out ulong id) || id == 0 || !parts.Remove($"files[{i}]"))
                 { throw new InvalidDataException("panel attachment"); }
-                files[i] = new JsonObject { ["id"] = id.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+                files[i] = new JsonObject { ["id"] = id.ToString(System.Globalization.CultureInfo.InvariantCulture), ["filename"] = retained[1] };
             }
             if (parts.Count == 1) { return _inner.SendAsync(_method, _endpoint, body.ToJsonString(), _token, _head, _reason, _headers); }
             parts["payload_json"] = body.ToJsonString();

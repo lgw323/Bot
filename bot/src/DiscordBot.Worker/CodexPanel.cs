@@ -94,7 +94,7 @@ internal static class CodexPanel
             "confirmed" or "observed" or "resumed" => 0x63e1b2u,
             _ => 0xff9148u
         });
-        string description = $"**{health}**  ·  양쪽 정상 확인 {Relative(last)}";
+        string description = $"**{health}**\n-# 양쪽 정상 확인 {Relative(last)}";
         if (status != "정상 감시 중" && last < _now.AddMinutes(-5)) { description += "\n관측이 오래되어 현재 상태를 확인할 수 없습니다."; }
         if (a.DeliveryBlocked) { description += "\n**Discord 발송 경로 확인 필요** · 알림 전달 실패"; }
         if (banner == "resumed") { description = $"**감시 복구** · 양쪽 정상 확인 {Relative(last)}"; }
@@ -108,7 +108,7 @@ internal static class CodexPanel
             }
             else { notice += "\n기한 미정 · 예약 알림 없음"; }
             string author = first.Url?.StartsWith("https://x.com/thsottiaux/", StringComparison.OrdinalIgnoreCase) == true ? "Tibo · " : "";
-            description = $"{notice}\n{author}발표 {Local(first.At)} KST\n{Schedule(active[0])}\n\n{description}";
+            description = $"{notice}\n-# {author}발표 {Local(first.At)} KST\n{Schedule(active[0])}\n{description}";
         }
         else if (_state.Cases.Any(_c => _c.Current.Kind == CodexKind.Watch && _c.MissingSince != null))
         {
@@ -120,7 +120,7 @@ internal static class CodexPanel
         }
         else if (status == "정상 감시 중" && !_storage) { description += "\n현재 확인된 리셋 예고가 없습니다."; }
         else { description += "\n마지막 확인 기준 · 현재 혜택 미확인"; }
-        embed.WithDescription(description);
+        embed.WithDescription("## " + description);
 
         string Probe(string _name, CodexProbe _p)
         {
@@ -129,7 +129,7 @@ internal static class CodexPanel
             string line = $"{_name}  **{label}** · 성공 {Relative(_p.Success)}";
             return _p.Consecutive == 0 ? line : line + $" · 최근 실패 {Relative(_p.Failure)}";
         }
-        embed.AddField("감시 상태", Probe("게시물", a.Feed) + "\n" + Probe("예고", a.Forecast) +
+        embed.AddField("조회 경로", Probe("게시물", a.Feed) + (a.Feed.Consecutive + a.Forecast.Consecutive > 0 ? "\n" : "  ·  ") + Probe("예고", a.Forecast) +
             "\n다음 조회 가능 " + (_state.NextPoll == default ? "미정" : Relative(_state.NextPoll)));
         var cutoff = _now.AddHours(-24);
         var posts = a.Posts.Where(_p => _p.NewAt > cutoff && _p.NewAt <= _now).ToArray();
@@ -142,7 +142,7 @@ internal static class CodexPanel
             $"신규 게시물 {posts.Length}건 · 미채택 {posts.Count(_p => !_p.Selected)}건";
         bool partial = _state.Started == null || _state.Started > cutoff || a.Partial > cutoff || status != "정상 감시 중" || _storage;
         string newEvents = targets == 0 && !partial ? "신규 혜택 알림 대상 없음" : $"신규 알림 대상 사건 **{targets}건**";
-        embed.AddField("감시 활동" + (partial ? "  ·  일부 기간만 집계" : ""), daily + $"\n24시간  {rolling}\n{newEvents}");
+        embed.AddField("감시 활동" + (partial ? "  ·  일부 기간만 집계" : ""), daily + $"\n24시간  {rolling} · {newEvents}");
         string Schedule(CodexCase _c)
         {
             string Stage(CodexAction _action, int _hours)
@@ -181,17 +181,17 @@ internal static class CodexPanel
         var past = earlier.SelectMany(_c => _c.History.Where(_r => _r.Action != CodexAction.Edit && _r.Message != null)
             .Select(_r => new { _c.Current.Kind, Receipt = _r })).MaxBy(_r => _r.Receipt.At);
         embed.AddField("이전 이벤트 · 마지막 발송", past == null ? "기록 없음" :
-            $"{Label(past.Kind)} · {Result(past.Receipt)}");
+            $"{Label(past.Kind)} · {Result(past.Receipt)}", true);
         if (a.DeliveryFailure != null)
         {
             embed.AddField(a.DeliveryBlocked ? "알림 전달 장애" : "최근 전달 오류",
                 $"{(a.EditFailed ? "편집" : "발송")} 실패 {Relative(a.DeliveryFailure)}");
         }
-        embed.WithFooter($"KST · Data: codex-reset.com · 개인 적용 여부는 사용량에서 확인 · 패널: {_nonce}");
+        embed.WithFooter($"KST · codex-reset.com · 개인 적용은 사용량에서 확인 · 패널: {_nonce}");
         var buttons = new ComponentBuilder();
         if (CodexSource.Link(first != null ? first.Url : latest?.Url) is { } url) { buttons.WithButton("원문 확인", style: ButtonStyle.Link, url: url); }
         buttons.WithButton("내 사용량 확인", style: ButtonStyle.Link, url: CodexMessage.C_Usage)
             .WithButton("Codex Reset", style: ButtonStyle.Link, url: CodexSource.C_Site);
-        return new(embed.Build(), buttons.Build()) { Banner = banner, HasTrend = true };
+        return new(embed.Build(), buttons.Build()) { Panel = true, Banner = banner, HasTrend = true };
     }
 }

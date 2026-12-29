@@ -179,7 +179,8 @@ def release_status(root, promotions, runtime):
     approval = load(promotions / 'worker' / current / 'approved.json')
     source = approval.get('source')
     if approval.get('approved') == current and isinstance(source, str) and re.fullmatch('[0-9a-f]{40}', source):
-        result['source'] = source[:12]
+        result['source'] = source[:12]  # The previous Worker requires the abbreviated field.
+        result['source_full'] = source
     # The controller transaction is root-only. Use the matching transient job receipt.
     try:
         jobs = [d for d in runtime.glob('discordbot-promotion-*')

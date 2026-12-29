@@ -50,7 +50,7 @@ public sealed partial class TrialTests
             Assert.Equal(1, wire.Edits);
             var panel = CodexPanel.Build(new() { Version = 1, Destination = "test" }, new string('a', 24), f.Clock.Now);
             Assert.Null(await channel.LocateAsync(null, default));
-            var panelId = await channel.PutAsync(null, panel, default);
+            var panelId = await channel.PutAsync(null, panel with { Panel = false }, default);
             var saved = new CodexPanelId(new string('a', 24), panelId);
             Assert.True(wire.Mentions!["users"]?.AsArray().Count is null or 0);
             Assert.Equal(saved, await channel.LocateAsync(null, default));
@@ -62,6 +62,8 @@ public sealed partial class TrialTests
                 .WithButton("상세 기록", CodexPanel.C_Prefix + saved.Nonce, ButtonStyle.Secondary).Build();
             await message.ModifyAsync(_p => _p.Components = legacy);
             await Assert.ThrowsAsync<InvalidDataException>(() => channel.LocateAsync(saved, default));
+            await message.ModifyAsync(_p => _p.Embed = new EmbedBuilder().WithTitle(CodexPanel.C_Title).Build());
+            Assert.Equal(saved, await channel.LocateAsync(saved, default));
             await message.ModifyAsync(_p => _p.Embed = panel.Embed.ToEmbedBuilder().WithFooter("KST · Data: codex-reset.com").Build());
             Assert.Equal(saved, await channel.LocateAsync(saved, default));
             Assert.Equal(panelId, await channel.PutAsync(panelId, panel, default));
