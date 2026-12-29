@@ -46,6 +46,10 @@ curl -fsS http://127.0.0.1:9011/health/ready
 
 C# 단독 승격과 복귀에는 [통합 실행 절차](../deploy/runbooks/approved-operators.md#current-c-worker-on-independent-watch)를 사용한다. 비관리자 준비 후 한 번의 대화형 sudo로 등록과 전환을 실행한다. 연결이 끊겨도 같은 영수증의 작업 ID로 조회한다. 배포 완료와 Discord 재조회 성공을 구분한다. 두 임베드를 지원하는 버전 간에는 카드를 그대로 둔다. 단일 임베드 구판으로 복귀하면 저장된 세대·채널·작성 봇을 확인하고 단일 임베드와 구판 조작부로 환원한다. 메시지 ID와 발송 영수증은 유지한다.
 
+관리 메뉴 전환을 검증할 때 Bot과 사용량은 배너·그래프 두 개, 백업·업데이트·수동 요청은 해당 배너 한 개를 기대한다. 같은 선택지를 다시 읽을 때 Discord가 기본값 false를 생략해도 편집하지 않는다. 상태 투영기는 승인 쌍과 해당 Worker의 승인 소스, /run의 일치하는 작업 영수증만 읽는다. 영수증 만료·재부팅 후에는 마지막 배포 거래를 미확인으로 둔다. 실행 파일 무결성은 기동 시 검증하며 관측마다 재해시하지 않는다.
+
+8b7842c로 복귀할 때는 통합 배포기가 정지 중인 Worker의 사건 기록을 조회한다. 후속 편집 가능한 메시지에서 작성자·채널·버튼·상관 ID·재생 주기가 일치할 때만 구형 식별자 필드를 복원한다. 응답 유실 건은 최근 100건 중 유일한 일치 항목만 검사한다. 되돌림 영수증에서 cards가 false이면 사건 편집을 별도 확인한다. 기록 삭제나 일괄 재발행으로 처리하지 않는다.
+
 1. [승인 도구 절차](../deploy/runbooks/approved-operators.md)의 버전별 조건을 확인한다. 원격 main의 검토한 SHA와 직전 비공개 승인 번들에서 새 번들을 작성한다. 공개 소스, 비공개 승인 커밋, ARM64 파일 목록 해시, manifest 해시는 서로 다르다. 기존 Git 이력과 직전 압축본을 보존한다.
 2. [Watch 절차](../deploy/runbooks/watch-independent.md)로 별도 승격한다. 방·목록·초대·작업을 확인한다. 교체 중 Bot PID를 유지한다. 이전 C# 압축본의 파일 목록과 복원, 대기 거래 없음, 외부 준비 응답을 확인한다. Python 복귀판이 필요한 상태에서는 Bot을 교체하지 않는다.
 3. Worker는 기존 검증기와 신뢰하는 루트 소유 승인서·실행 경로가 모두 필요하다. [자산 생성기](../deploy/tools/build_operator_assets.py)로 24개 자산과 운영 런타임을 대조한다. [실행기](../bot/worker_release.py)는 현재 포인터와 Python·C# 양쪽 manifest를 검사한다. discordbot-deploy가 격리 빌드·시험을 하고 discordbot이 /var/lib/discordbot에서 실행한다. systemd LoadCredential로 필요한 자격만 전달한다. .env를 사용하지 않는다. 기존 Bot 정지 전에 검증한 후보의 `DiscordBot.Worker --check-production-db`를 서비스 UID·GID로 실행한다. 자격증명이나 Gateway 연결 없이 기존 DB를 읽기 전용으로 열어 저널, 스키마, 제약과 행을 검사한다. 실패하면 전환하지 않는다.
