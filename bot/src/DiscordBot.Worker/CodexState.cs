@@ -95,6 +95,7 @@ internal sealed class CodexState
     public DateTimeOffset? ForecastAt { get; set; }
     public DateTimeOffset? FeedAt { get; set; }
     public CodexActivity Activity { get; init; } = new();
+    public CodexRepost? Repost { get; set; }
     public CodexPanelId? Panel { get; set; }
     public List<CodexCase> Cases { get; init; } = [];
 
@@ -190,6 +191,10 @@ internal sealed class CodexState
             {
                 entry.Pending = null;
                 if (entry.Message != null) { entry.Queue(CodexAction.Edit); }
+            }
+            else if (changed && item.Reset && entry.Message != null && Repost?.Message == entry.Message)
+            {
+                entry.Queue(CodexAction.Edit);
             }
             else if (active && changed)
             {

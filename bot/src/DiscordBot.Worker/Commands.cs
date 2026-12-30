@@ -36,23 +36,31 @@ internal sealed class Commands(Community _service, Diagnostics _diagnostics, Com
     private static EmbedBuilder GetEmbed(string _title, string _body) =>
         new EmbedBuilder().WithColor(0xf58232).WithTitle(_title).WithDescription(_body);
 
-    private static Embed GetProfile(Person _person, Member _progress)
+    private static Embed GetProfile(Standing _row)
     {
-        int level = _progress.Level;
-        var progress = Progress.From(_progress);
+        var person = _row.Person;
+        var progressData = _row.Data;
+        if (_row.Rank == null)
+        {
+            return GetEmbed($"{GetName(person)}님의 정보", "아직 활동 기록이 없습니다.").Build();
+        }
+        int level = progressData.Level;
+        var progress = Progress.From(progressData);
         decimal current = progress.Earned, total = progress.Needed;
         double ratio = progress.Ratio;
         int filled = (int)(ratio * 8);
         string bar = new string('■', filled) + new string('□', 8 - filled);
-        var card = GetEmbed($"{GetName(_person)}님의 정보",
+        var card = GetEmbed($"{GetName(person)}님의 정보",
             Invariant($"**레벨 {level}** · 다음 레벨까지 **{total - current:N0} XP**\n`{bar}`  {progress.Percent}"))
             .AddField("현재 레벨 진행도", Invariant($"{current:N0} / {total:N0} XP"), true)
-            .AddField("총 누적 경험치", Invariant($"**{_progress.Total:N0} XP**"), true)
-            .AddField("경험치 상세", Invariant($"채팅 {_progress.Xp:N0} XP · 음성 {_progress.Voice:N0} XP"))
-            .AddField("음성 채널 누적 체류", $"**{(long)(_progress.Seconds / 3600)}시간 {(int)(_progress.Seconds % 3600 / 60)}분**");
-        if (_person.Avatar != null && CommunityCards.Allowed().IsMatch(_person.Avatar))
+            .AddField("총 누적 경험치", Invariant($"**{progressData.Total:N0} XP**"), true)
+            .AddField("서버 순위", $"#{_row.Place} · 계급 {CardArt.Grade(level)}", true)
+            .AddField("채팅 활동", Invariant($"약 {CommunityCards.EstimatedCharacters(progressData.Xp):N0}자 · 공백 등 XP 미지급 문자 제외"))
+            .AddField("경험치 상세", Invariant($"채팅 {progressData.Xp:N0} XP · 음성 {progressData.Voice:N0} XP"))
+            .AddField("음성 채널 누적 체류", $"**{(long)(progressData.Seconds / 3600)}시간 {(int)(progressData.Seconds % 3600 / 60)}분**");
+        if (person.Avatar != null && CommunityCards.Allowed().IsMatch(person.Avatar))
         {
-            card.WithThumbnailUrl(_person.Avatar);
+            card.WithThumbnailUrl(person.Avatar);
         }
         return card.Build();
     }
@@ -109,7 +117,7 @@ internal sealed class Commands(Community _service, Diagnostics _diagnostics, Com
                     var person = _service.IsMaster(request.Caller.Id) && request.Target != null ? request.Target : request.Caller;
                     var profile = _service.Standings(guild, person, true, request.Resolve).Single();
                     var file = !request.Attach || _cards == null ? null : await _cards.ProfileAsync(request.Server, profile, _token);
-                    await _send(new(true, Card: GetProfile(person, profile.Data), File: file));
+                    await _send(new(true, Card: GetProfile(profile), File: file));
                     break;
                 case "랭킹":
                     await _send(new(request.Private, Defer: true));

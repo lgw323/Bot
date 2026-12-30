@@ -199,6 +199,13 @@ def images(item):
     prefixes = ('panel-' + menu + '-',) if menu else ('panel-', 'trend-')
     if container(item):
         media = [i['media'] for part in container(item) if part['type'] == 12 for i in part['items']]
+        if menu == 'vault' and len(media) == 2:
+            prefixes = ('panel-vault-', 'backup-body-')
+        elif menu is None and any(c.get('custom_id') == 'ops:v2:service' for row in container(item)
+                                  for c in row.get('components', [])) and len(media) == 2 and 'bot-body-' in media[1]['url'].split('?')[0]:
+            prefixes = ('panel-', 'bot-body-')
+        if prefixes[-1] in ('backup-body-', 'bot-body-'):
+            require([len(p['items']) for p in container(item) if p['type'] == 12] == [1, 1])
         require(len(media) == len(prefixes))
     else:
         require(len(item['embeds']) == 2 and (not menu or not item['embeds'][1].get('image')))
@@ -290,7 +297,9 @@ def inspect(mode):
                 check_panel(again, kind, nonce)
                 updated = images(again)
                 require(all(updated[name] == files[name] for name in files.keys() & updated.keys()))
-                if updated == files and again.get('edited_timestamp') != item.get('edited_timestamp'):
+                shared = files.keys() & updated.keys()
+                changed_body = any(name.startswith(('bot-body-', 'backup-body-')) for name in updated)
+                if (updated == files or (changed_body and shared)) and again.get('edited_timestamp') != item.get('edited_timestamp'):
                     break
                 files, item = updated, again
             else:

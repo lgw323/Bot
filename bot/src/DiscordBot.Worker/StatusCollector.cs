@@ -213,7 +213,7 @@ internal sealed class StatusCollector(TimeProvider _clock, Func<StatusCollector.
                     backup = backup with
                     {
                         Result = "백업 서비스 실패",
-                        Steps = backup.Signal is { Success: false } ? backup.Steps : Backup.Unknown.Steps,
+                        Checks = backup.Signal is { Success: false } ? backup.Checks : Backup.Unknown.Checks,
                         Signal = backup.Signal is { Success: true } ? null : backup.Signal
                     };
                 }

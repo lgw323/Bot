@@ -74,11 +74,11 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
             CodexKind.Watch when action == CodexAction.OneHour => ("one", "리셋 임박 · 마지막 알림", "", 0xff6359u),
             CodexKind.Watch when action == CodexAction.SixHours => ("six", "리셋 임박 · 사용량 확인", "", C_Orange),
             CodexKind.Watch => ("watch", "사용량 리셋 예고", "", C_Orange),
-            CodexKind.Closed => ("closed", "리셋 예고 종료", "예고가 만료되었거나 철회됐습니다. 남은 예약을 취소했습니다.", 0xa3abb6u),
+            CodexKind.Closed => ("closed", "리셋 예고 종료", "예고가 만료되었거나 철회됐습니다.", 0xa3abb6u),
             CodexKind.Statement => ("statement", "리셋 완료 발언", "관계자 발언 단계입니다. 외부 관측은 아직 없습니다.", C_Green),
             CodexKind.Pending => ("pending", "리셋 진행 소식", "진행 발언이 나왔습니다. 완료 여부를 확인하고 있습니다.", C_Orange),
             CodexKind.Observed => ("seen", "외부 계정 리셋 관측", "다른 계정에서 초기화가 관측됐습니다.", C_Green),
-            CodexKind.Confirmed => ("done", "리셋 완료 발표", "내 계정의 초기화 여부는 사용량에서 확인하세요.", C_Green),
+            CodexKind.Confirmed => ("done", "초기화 완료 발표", "내 계정 반영 여부는 직접 확인해 주세요.", C_Green),
             CodexKind.Verified => ("done", "사용량 리셋 확인", "Codex Reset이 리셋으로 분류했습니다.", C_Green),
             CodexKind.BankAnnounced => ("bank", "Banked Reset 예고", "저장해 두고 쓸 수 있는 리셋 지급이 예고됐습니다.", C_Gold),
             CodexKind.BankArriving => ("arriving", "Banked Reset 지급 중", "저장형 리셋을 순차 지급하고 있습니다.", C_Gold),
@@ -103,8 +103,17 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
         }
         static string Kst(DateTimeOffset _at) => _at.ToOffset(TimeSpan.FromHours(9)).ToString("MM.dd HH:mm 'KST'");
         bool watch = item.Kind == CodexKind.Watch;
+        string icon = key switch
+        {
+            "done" => "✅",
+            "closed" => "⏹️",
+            "seen" => "🔎",
+            "one" => "⚠️",
+            "watch" or "six" or "change" => "🕒",
+            _ => "📢"
+        };
         var embed = new EmbedBuilder().WithTitle("Codex " + title).WithColor(color)
-            .WithDescription($"## {title}" + (body.Length > 0 ? "\n" + body : ""))
+            .WithDescription($"## {icon} {title}" + (body.Length > 0 ? "\n" + body : ""))
             .WithFooter(C_Footer + _job.Receipt);
         if (watch)
         {
@@ -112,10 +121,17 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
             {
                 embed.AddField("이전 기한", Kst(before), true);
             }
-            embed.AddField(action == CodexAction.Change ? "새 기한" : "예고 기한",
-                item.Deadline is { } deadline && deadline > _now ?
-                    $"**<t:{deadline.ToUnixTimeSeconds()}:R>**  ·  {Kst(deadline)}\n-# 예고보다 일찍 초기화될 수 있습니다." :
-                    "기한 미정 · 예약 알림 없음", true);
+            string headline = action switch
+            {
+                CodexAction.Change => "새 기한",
+                CodexAction.OneHour => "마지막 알림",
+                CodexAction.SixHours => "사용량 확인",
+                _ => "예고 기한"
+            };
+            embed.WithDescription($"## {icon} {headline}" +
+                (item.Deadline is { } deadline && deadline > _now ?
+                    $"  <t:{deadline.ToUnixTimeSeconds()}:R>\n{Kst(deadline)}까지 · 조기 초기화 가능" :
+                    "\n기한 미정 · 예약 알림 없음"));
         }
         List<(DateTimeOffset At, string Label)> times = [];
         if ((_case.FirstAnnounced ?? _case.Announced) is { } announced) { times.Add((announced, "최초 예고")); }
@@ -126,22 +142,23 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
         {
             times.Add((item.At, item.External ? "외부 관측" : action == CodexAction.Change ? "변경 발표" : "기록 시각"));
         }
-        embed.AddField("출처", source, true);
+        embed.AddField(watch ? "발표" : "출처", source, true);
         if (times.Count > 0)
         {
-            var ordered = times.OrderBy(_e => _e.At).ToArray();
-            embed.AddField(ordered[0].Label, Kst(ordered[0].At) +
-                string.Concat(ordered.Skip(1).Select(_e => $"\n**{_e.Label}**  {Kst(_e.At)}")), true);
+            foreach (var time in times.OrderBy(_e => _e.At))
+            {
+                embed.AddField(time.Label, Kst(time.At), true);
+            }
         }
-        if (detail.Length > 0 && item.Kind != CodexKind.Closed)
+        if (detail.Length > 0 && !item.Reset)
         {
-            embed.AddField(item.Reset ? "원문 발췌" : "혜택과 대상 · 원문 발췌", detail);
+            embed.AddField("혜택과 대상 · 원문 발췌", detail);
         }
         var buttons = new ComponentBuilder();
-        if (url != null) { buttons.WithButton("원문 확인", style: ButtonStyle.Link, url: url); }
-        buttons.WithButton("내 사용량 확인", style: ButtonStyle.Link, url: C_Usage)
-            .WithButton("Codex Reset", style: ButtonStyle.Link, url: CodexSource.C_Site);
-        if (_panel != null) { buttons.WithButton("감시 상태", style: ButtonStyle.Link, url: _panel); }
+        buttons.WithButton("내 사용량", style: ButtonStyle.Link, emote: new Emoji("📊"), url: C_Usage);
+        if (url != null) { buttons.WithButton("원문", style: ButtonStyle.Link, emote: new Emoji("🔗"), url: url); }
+        buttons.WithButton("Codex Reset", style: ButtonStyle.Link, url: CodexSource.C_Site);
+        if (_panel != null) { buttons.WithButton("감시", style: ButtonStyle.Link, emote: new Emoji("🎯"), url: _panel); }
         bool silent = _job.Action == CodexAction.Edit || item.Kind == CodexKind.BankArriving;
         return new(silent ? "" : $"<@{_owner}>", silent ? AllowedMentions.None : new AllowedMentions(null) { UserIds = [_owner] },
             new(embed.Build(), buttons.Build()) { Panel = true, Banner = "alert-" + key });

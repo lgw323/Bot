@@ -3,6 +3,18 @@ using System.Text.RegularExpressions;
 
 namespace DiscordBot.Worker;
 
+internal sealed record ReportStyle(string Icon, uint Color, string Banner)
+{
+    internal static readonly ReportStyle S_Failure = new("⛔", 0xEF6059, "incident-open");
+    internal static readonly ReportStyle S_Attention = new("⚠️", 0xFF9852, "incident-action");
+    internal static readonly ReportStyle S_Progress = new("🔄", 0x619CFF, "incident-retry");
+    internal static readonly ReportStyle S_Resolved = new("✅", 0x68E2B9, "incident-ok");
+    internal static readonly ReportStyle S_Record = new("◽", 0xA3ABB6, "incident-wait");
+
+    internal static string Observed(DateTimeOffset _at) =>
+        $"{_at.ToOffset(TimeSpan.FromHours(9)):MM.dd HH:mm:ss} KST · <t:{_at.ToUnixTimeSeconds()}:R>";
+}
+
 internal static partial class Admin
 {
     internal static string Result(Incident _item) => _item.Event == Operation.Audio ? AudioStage(_item) : Stage(_item.State);
@@ -127,51 +139,73 @@ internal static partial class Admin
         bool resumed = item.State == Recovery.Retrying && item.Code.EndsWith("_resumed", StringComparison.Ordinal);
         bool stable = recovered && item.Code.EndsWith("_stable", StringComparison.Ordinal);
         bool verified = recovered && (item.Event != Operation.Audio || stable);
-        string feature = Feature(item);
-        string status = Result(item);
-        string impact = backup ? recovered ? "새 복원 지점을 검증했습니다" :
+        bool warning = item.Code == "birthday_mention_denied";
+        bool unknown = item.State == Recovery.Uncertain || backup && item.State == Recovery.Scheduled && item.Next == null;
+        bool probe = item.Limit == 0 && item.Event is Operation.Database or Operation.Watch or Operation.Codex;
+        bool retry = item.State is Recovery.Scheduled or Recovery.Retrying && !unknown;
+        var style = item.Audio?.Halt == true && failed ? ReportStyle.S_Attention : verified ? ReportStyle.S_Resolved : cancelled || unknown || recovered ? ReportStyle.S_Record :
+            retry ? ReportStyle.S_Progress : warning ? ReportStyle.S_Attention : ReportStyle.S_Failure;
+        string feature = backup ? "백업·복원" : probe && item.Event == Operation.Watch ? "Watch 초대 정리" : Feature(item);
+        string status = unknown ? "결과 미확인" : Result(item);
+        string impact = unknown ? backup ? "백업 재시도 결과 미확인" : $"{feature} 결과 미확인" :
+            item.Event == Operation.Gateway && item.State == Recovery.First ? "Discord Gateway 연결 끊김" :
+            probe && !recovered ? $"{feature} 상태 확인 실패" :
+            backup ? recovered ? "새 복원 지점을 검증했습니다" :
             item.State == Recovery.Scheduled ? "백업 중간 실패 · 재시도 대기" :
             item.Code.StartsWith("backup_conflict_", StringComparison.Ordinal) ? "백업 중 충돌이 발생했습니다" : "백업을 완료하지 못했습니다" :
-            recovered ? ended ? "송신 재개 후 곡이 끝났습니다" : $"{feature} 복구" :
+            recovered ? ended ? "송신 재개 후 곡이 끝났습니다" : stable ? "음악 송출 정상화" : $"{feature} 복구" :
             cancelled ? $"{feature} 작업이 취소됐습니다" :
-            resumed ? "음악 송신을 재개했습니다" :
+            resumed ? "음악 송출 부분 복구 · 지속 확인 중" :
             item.State == Recovery.Retrying ? $"{feature} 재시도 중" :
             item.Audio is { LastClose: > 0 } voice ? $"음성 연결이 끊겼습니다 · {voice.LastClose}" :
             feature == "음원 확보" ? failed && item.Attempt == 3 ? "음원 확보 실패 · 3회 소진" : "음원을 확보하지 못했습니다" :
             feature == "FFmpeg 디코딩" ? "FFmpeg 디코딩 실패" :
             feature == "음원 디코딩" ? "음원을 디코딩하지 못했습니다" :
             item.Code == "birthday_mention_denied" ? "전체 멘션을 생략했습니다" :
-            $"{feature}에 문제가 발생했습니다";
-        string action = recovered ? "필요 없음" : cancelled ? "자동 처리 종료" :
-            item.State == Recovery.Scheduled ? "자동 재시도 대기" + Schedule(item) :
-            item.State == Recovery.Retrying ? "자동 처리 중" :
-            backup ? "게시 기록과 격리 복원 결과를 대조해 주세요." :
-            item.Audio is { Halt: true } ? "자동 재접속 차단 · " + Diagnosis(item).Replace("자동 재접속 금지 · ", "", StringComparison.Ordinal) :
+            $"{feature} 실패";
+        string action = verified ? stable ? "청취 여부는 음성 채널에서 확인하세요." :
+            "추가 조치 없음 · 해당 기능 기준" :
+            cancelled || ended ? "자동 처리가 종료됐습니다." :
+            unknown ? backup ? "백업 상태에서 예약과 최근 검증본을 대조하세요." : "재실행 전에 실제 반영 여부를 확인하세요." :
+            retry ? "지금은 조치가 필요 없습니다." :
+            warning ? "전체 멘션이 필요하면 생일 채널 권한을 확인하세요." :
+            backup ? "게시 기록과 격리 복원 결과를 대조하세요." :
+            item.Audio is { Halt: true } ? item.Code switch
+            {
+                "voice_rate_limited" => "자동 재접속 차단 · 잠시 후 수동 재생",
+                "voice_permission" => "자동 재접속 차단 · 연결과 말하기 권한을 확인하세요.",
+                _ => "자동 재접속 차단 · 채널과 연결 상태 확인 후 수동으로 재생하세요."
+            } :
             feature == "음원 확보" && failed ? "곡의 이용 가능 여부를 확인해 주세요." :
-            item.State == Recovery.First ? "후속 결과를 확인 중입니다." : $"{feature}의 진단 기록을 확인해 주세요.";
+            item.Event switch
+            {
+                Operation.Gateway => "연결이 돌아오지 않으면 네트워크와 세션 상태를 확인하세요.",
+                Operation.Database => "DB 접근 권한과 잠금 상태를 확인하세요.",
+                Operation.Codex => "개인 사용량 채널에서 조회와 발송 결과를 확인하세요.",
+                Operation.Watch => "초대 메시지와 채널 권한을 확인하세요.",
+                Operation.Audio when item.State == Recovery.First => "다음 재생 시도 결과를 확인하세요.",
+                _ => $"{feature}의 진단 기록을 확인하세요."
+            };
         string count = backup ? item.Attempt > 0 ? $"시도 {item.Attempt}회" : "시도 횟수 미확인" : Attempt(item);
         var prior = (_trail ?? []).Where(_x => _x.CorrelationId == item.CorrelationId && _x.Event == item.Event &&
             _x.CycleId == item.CycleId && _x.KoreanTime <= item.KoreanTime && _x != _item).OrderBy(_x => _x.KoreanTime).ToArray();
-        bool counted = item.Attempt > 1 && item.Started != null;
-        string progress = item.Started == null ? $"감지 → {status}" :
-            $"최초 실패 → {(counted ? count + " → " : "")}{status}";
-        string summary = counted ? "" : " · " + count;
         string prefix = TrialRun.IsSimulated(item) || item.Code == "synthetic_timeout" ||
             item.Handler is { File: "bot/Panel.cs", Method: "StartAsync" } && item.Event == Operation.Audio ? "[모의 장애] " : "";
-        var embed = new EmbedBuilder().WithTitle(prefix + impact)
-            .WithColor(verified ? 0x42bd87u : failed ? 0xef6059u : cancelled || ended ? 0x98a3b0u : 0xff973eu)
-            .WithFooter(C_IncidentFooter);
-        string diagnosis = failed && !backup && item.Audio?.Halt != true ? $"\n**진단**  {Diagnosis(item)}" : "";
-        string header = $"**{progress}**{summary}{diagnosis}\n**권장 조치**  {action}\n\n";
+        var embed = new EmbedBuilder().WithTitle(prefix + style.Icon + " " + impact)
+            .WithColor(style.Color).WithFooter(C_IncidentFooter);
         var known = ReadIds(_previous, item) ?? [];
         var work = known.Concat(prior.Select(_p => _p.WorkId).Append(item.Audio?.FirstWork).Append(item.Audio?.LastWork)
             .Append(item.WorkId).OfType<Guid>()).Where(_id => _id != Guid.Empty).Distinct().ToArray();
         // The journal holds at most ten transitions. Bound imported history as well.
         bool shortened = work.Length > 64;
         if (shortened) { work = [work[0], .. work.TakeLast(63)]; }
-        string ids = C_Ids + $"Correlation ID\n{item.CorrelationId:N}";
-        if (work.Length > 0) { ids += "\nWork ID · 시도 순\n" + string.Join("\n", work.Select(_id => _id.ToString("N"))); }
-        if (item.CycleId is { } cycle) { ids += $"\n재생 주기 ID\n{cycle:N}"; }
+        string Identifiers()
+        {
+            string ids = C_Ids + $"Correlation ID\n{item.CorrelationId:N}";
+            if (work.Length > 0) { ids += "\nWork ID · 시도 순\n" + string.Join("\n", work.Select(_id => _id.ToString("N"))); }
+            if (item.CycleId is { } cycle) { ids += $"\n재생 주기 ID\n{cycle:N}"; }
+            return ids;
+        }
         bool crossDay = item.Started is { } firstAt &&
             firstAt.ToOffset(TimeSpan.FromHours(9)).Date != item.KoreanTime.ToOffset(TimeSpan.FromHours(9)).Date;
         string Moment(DateTimeOffset _at) => _at.ToOffset(TimeSpan.FromHours(9)).ToString(crossDay ? "MM.dd HH:mm:ss" : "HH:mm:ss");
@@ -190,10 +224,72 @@ internal static partial class Admin
         if (timeline.Count > 5) { timeline = [timeline[0], "… 중간 경과 생략", .. timeline.TakeLast(3)]; }
         var startTime = (item.Started ?? prior.FirstOrDefault()?.KoreanTime ?? item.KoreanTime).ToOffset(TimeSpan.FromHours(9));
         var updated = item.KoreanTime.ToOffset(TimeSpan.FromHours(9));
+        string duration = updated < startTime ? "미확인" : (updated - startTime) switch
+        {
+            { Days: > 0 } d => $"{d.Days}일 {d.Hours}시간 {d.Minutes}분",
+            { Hours: > 0 } d => $"{d.Hours}시간 {d.Minutes}분 {d.Seconds}초",
+            { Minutes: > 0 } d => $"{d.Minutes}분 {d.Seconds}초",
+            { TotalSeconds: > 0 and < 1 } => "1초 미만",
+            var d => $"{d.Seconds}초"
+        };
+        string scope = backup ? verified ? "새 백업의 복원 검증" : "이번 백업의 복원 가능 여부" : warning ? "전체 멘션만 생략 · 축하 카드 발송은 별도" :
+            item.Event switch
+            {
+                Operation.Gateway => "Discord 이벤트 수신과 명령 응답",
+                Operation.Audio when item.CycleId != null => "현재 곡의 재생과 음성 송출",
+                Operation.Database => "공유 DB를 사용하는 기능",
+                Operation.Codex => "사용량 감시 또는 개인 알림 전달",
+                Operation.Message => "해당 메시지의 경험치 적립",
+                Operation.Voice => "음성 활동 시간 정산",
+                Operation.Command => "해당 명령의 실행 결과",
+                _ => feature
+            };
+        string method = item.Causes.LastOrDefault()?.Type switch
+        {
+            "gateway_ready" when item.Event == Operation.Gateway => "자동 재접속 · 새 세션 준비 확인 (READY)",
+            "gateway_resumed" when item.Event == Operation.Gateway => "자동 재접속 · 기존 세션 재개 (RESUMED)",
+            _ when stable => "자동 재시도 · 30초 지속 송출 확인",
+            _ when backup => "새 복원 지점 검증 통과 · 실행 방식 미확인",
+            _ when probe => "자동 점검 2회 연속 통과 · 복구 방식 미확인",
+            _ => "정상화 확인 · 복구 방식 미확인"
+        };
+        string phase = verified ? method : cancelled || ended ? status : unknown ? "처리 결과 미확인" :
+            resumed ? "첫 로컬 RTP 확인 · 지속 송출 검증 전" :
+            probe ? "장애 지속 · 자동 점검 중" :
+            item.State == Recovery.Scheduled ? "자동 재시도 대기" + Schedule(item) :
+            retry ? "자동 재시도 중 · 복구 미확인" :
+            warning ? "경고 · 알림 일부 제한" :
+            failed ? item.Attempt > 1 ? "복구 실패" : item.Audio?.Halt == true ? "송출 중단" : "작업 실패" :
+            item.Event == Operation.Gateway ? "연결 중단 · 세션 복구 대기" : "최초 실패 · 재시도 미확인";
+        string evidence = backup ? BackupSignal.Reason(item.Code) :
+            item.Code.StartsWith("database_", StringComparison.Ordinal) ? item.Code switch
+            {
+                "database_busy" => "DB 잠금 경합",
+                "database_readonly" => "DB 쓰기 제한",
+                _ => "DB 접근 실패 · 원인 미확인"
+            } : item.Code == "deadline_exceeded" ? "처리 시간 초과 · 원인 미확인" :
+            warning ? "전체 멘션 권한 부족" : Diagnosis(item);
+        if (item.Audio?.Halt == true) { evidence = evidence.Split(" · ")[0]; }
+        if (evidence.StartsWith("관측된 오류 코드 ", StringComparison.Ordinal)) { evidence = "근본 원인 미확인"; }
+        if (item.Audio is { LastClose: > 0 } audioCode) { evidence = $"음성 연결 종료 {audioCode.LastClose} · " + evidence; }
+        var original = prior.FirstOrDefault()?.Code ?? item.Audio?.First;
+        string initialCode = original == null ? item.Code : Code(original);
+        string actionLabel = verified || cancelled || ended ? "후속 조치" : retry ? "사용자 조치" : item.Audio?.Halt == true ? "직접 조치 필요" : "권장 조치";
+        string timing = verified || cancelled || ended ?
+            $"**발생**  {Time(startTime)} → **{(verified ? "복구" : "종료")}**  {Moment(updated)} KST · {duration}" :
+            $"**발생**  {ReportStyle.Observed(startTime)}";
+        string header = $"**{feature}**  ·  {phase}\n" +
+            $"**{(verified ? "복구 범위" : "영향")}**  {scope}\n" +
+            (item.Audio?.Halt == true ? $"\n> **{actionLabel}**  {action}\n\n" : $"**{actionLabel}**  {action}\n\n") +
+            $"**{(verified ? "장애 당시" : "관측")}**  {evidence}\n{timing}\n" +
+            $"**기록**  {count}" + (verified || cancelled || ended ? "" : $" · {Moment(updated)} 갱신") +
+            "\n\n**기술 진단**\n";
         string main = header + C_Start + prefix + $"발생 {startTime:yyyy-MM-dd HH:mm:ss} KST\n갱신 {updated:yyyy-MM-dd HH:mm:ss} KST\n" +
             $"상태 {status}\n기능 {(backup ? "백업" : item.Event == Operation.Audio ? "음악" : feature)}\n" +
             (item.Event == Operation.Audio ? $"단계 {feature}\n" : "") + count +
-            Schedule(item).Replace(" · ", "\n", StringComparison.Ordinal) + $"\nCode\n{item.Code}\n";
+            (unknown || item.Event == Operation.Gateway ? "" : Schedule(item)).Replace(" · ", "\n", StringComparison.Ordinal) + $"\nCode\n{item.Code}\n";
+        if (verified) { main += $"복구 {updated:yyyy-MM-dd HH:mm:ss} KST · {duration}\n{method}\n"; }
+        if (initialCode != item.Code) { main += $"최초 오류 {initialCode}\n"; }
         string measurements = "";
         if (backup)
         {
@@ -264,13 +360,17 @@ internal static partial class Admin
             (backup ? "" : "\n[Source]\n" + Trace(item, _compact)) +
             (_compact ? "\n… 관측·중간 경과 일부 생략" : _omitTimeline ? "\n… 중간 경과 생략" :
                 "\n[Timeline]\n" + string.Join("\n", timeline)) +
-            (shortened ? "\n… 중간 작업 ID 일부 생략" : "") + ids + "\n```";
+            (shortened ? "\n… 중간 작업 ID 일부 생략" : "") + Identifiers() + "\n```";
         string description = Block(false);
         if (description.Length > 4096) { description = Block(false, true); }
-        embed.WithDescription(description.Length <= 4096 ? description : Block(true));
-        string banner = backup && recovered ? "backup" : stable ? "stable" : ended || cancelled ? "stop" :
-            resumed ? "first" : recovered ? "fixed" : item.Audio is { Halt: true, LastClose: 4021 } ? "blocked" :
-            item.State == Recovery.Scheduled ? "retry" : failed && feature == "음원 확보" ? "source" : failed ? "fault" : "check";
-        return new(embed.Build(), string.IsNullOrEmpty(_panel) ? null : Latest()) { Banner = banner };
+        if (description.Length > 4096) { description = Block(true); }
+        while (description.Length > 4096 && work.Length > 2)
+        {
+            shortened = true;
+            work = [work[0], .. work[2..]];
+            description = Block(true);
+        }
+        embed.WithDescription(description);
+        return new(embed.Build(), string.IsNullOrEmpty(_panel) ? null : Latest()) { Banner = style.Banner };
     }
 }

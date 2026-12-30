@@ -17,8 +17,8 @@ internal sealed record Picture(string Name, byte[] Bytes)
         return new($"panel-{_name}-v1.png", buffer.ToArray());
     });
 
-    internal static Picture Graph(byte[] _png) =>
-        new($"trend-{Convert.ToHexStringLower(SHA256.HashData(_png).AsSpan(0, 12))}.png", _png);
+    internal static Picture Graph(byte[] _png, string _type = "trend") =>
+        new($"{_type}-{Convert.ToHexStringLower(SHA256.HashData(_png).AsSpan(0, 12))}.png", _png);
 }
 
 internal static class ChannelMessage
@@ -33,9 +33,9 @@ internal static class ChannelMessage
     internal static IEnumerable<string> Controls(IEnumerable<IMessageComponent> _rows) =>
         PanelLayout.Controls(_rows).Select(_c => _c switch
         {
-            ButtonComponent b => $"{b.CustomId}|{b.Label}|{b.Style}|{b.IsDisabled}|{b.Url}",
+            ButtonComponent b => $"{b.CustomId}|{b.Label}|{b.Style}|{b.IsDisabled}|{b.Url}|{b.Emote?.Name}",
             SelectMenuComponent m => $"{m.CustomId}|{m.Placeholder}|{m.IsDisabled}|" +
-                string.Join("|", m.Options.Select(_o => $"{_o.Label}:{_o.Value}:{_o.IsDefault == true}")),
+                string.Join("|", m.Options.Select(_o => $"{_o.Label}:{_o.Value}:{_o.IsDefault == true}:{_o.Emote?.Name}")),
             _ => "unknown"
         });
 
@@ -67,7 +67,8 @@ internal static class ChannelMessage
                 url.AbsolutePath.Split('/') is not ["", "attachments", var channel, var file, var name] ||
                 !ulong.TryParse(channel, out ulong owner) || owner != _message.Channel.Id ||
                 !ulong.TryParse(file, out ulong id) || id == 0 || !name.EndsWith(".png", StringComparison.Ordinal) ||
-                !(name.StartsWith("panel-", StringComparison.Ordinal) || name.StartsWith("trend-", StringComparison.Ordinal)) ||
+                !(name.StartsWith("panel-", StringComparison.Ordinal) || name.StartsWith("trend-", StringComparison.Ordinal) ||
+                    name.StartsWith("bot-body-", StringComparison.Ordinal) || name.StartsWith("backup-body-", StringComparison.Ordinal)) ||
                 files.Any(_f => _f.Id == id || _f.Filename == name)) { continue; }
             files.Add(new(id, name));
         }
@@ -79,10 +80,10 @@ internal static class ChannelMessage
     {
         var previous = Files(_old);
         Picture? art = null;
-        if (_card.Banner != null)
+        if (_card.Banner != null && (_canAttach || previous.Count > 0))
         {
             try { art = Picture.Banner(_card.Banner); }
-            catch (Exception error) when (error is IOException or InvalidDataException)
+            catch (Exception error) when (error is IOException or InvalidDataException or OutOfMemoryException)
             {
                 // Packaging failures must not suppress the diagnostic or its controls.
                 art = null;
@@ -104,12 +105,6 @@ internal static class ChannelMessage
             }
             string? banner = Include(art);
             string? trend = Include(graph);
-            if (_card.HasTrend && trend == null &&
-                previous.FirstOrDefault(_a => _a.Filename.StartsWith("trend-", StringComparison.Ordinal)) is { } prior)
-            {
-                keep.Add(prior);
-                trend = prior.Filename;
-            }
             bool replace = add.Count > 0 || keep.Count != previous.Count;
             var components = _card.Panel ? PanelLayout.Build(_card, banner, trend) : _card.Components!;
             if (_old != null && !replace && (_card.Panel

@@ -138,50 +138,6 @@ internal sealed partial class CardCanvas(CardArt _art, Dictionary<string, byte[]
         M_Canvas.DrawPath(ridge, M_Paint);
     }
 
-    internal string Profile(string _server, Standing _row)
-    {
-        Begin(720, _server, "PROFILE");
-        var m = _row.Data;
-        int level = m.Level, grade = Grade(level);
-        var p = Progress.From(m);
-        Avatar(_row.Person, 220, 331, 130);
-        Arc(220, 331, 144, 0, 360, 3, S_Line);
-        Arc(220, 331, 144, -90, 360 * p.Ratio, 6, S_Orange);
-        for (int i = 0; i < 60; i++)
-        {
-            using var tick = new SKAutoCanvasRestore(M_Canvas);
-            M_Canvas.RotateDegrees(6 * i, 220, 331);
-            Stroke(220, 178, 220, i % 5 == 0 ? 158 : 167, i % 5 == 0 ? 5 : 2.5f, i < p.Ratio * 60 ? S_Orange : S_Steel);
-        }
-        Label(_row.Name, 442, 244, 75, 476, S_Paper, _art.Bold);
-        Label("서버 순위", 1137, 190, 31, 192, S_Label, null, SKTextAlign.Right);
-        Label("#" + _row.Place, 1137, 270, 85, 197, S_Orange, _art.Digits, SKTextAlign.Right);
-        Badge(M_Canvas, grade, 477, 326, 78);
-        Label($"LV. {level:00}", 532, 349, 58, 160, S_Orange, _art.Digits);
-        Label(Invariant($"{p.Earned:N0} / {p.Needed:N0} XP"), 1137, 348, 39, 435, S_Paper, _art.Bold, SKTextAlign.Right, true);
-        for (int i = 0; i < 20; i++)
-        {
-            float x = 443 + i * 34.8f;
-            Box(x, 378, 32, 25, S_Line);
-            Box(x, 378, 32 * Math.Clamp(20 * p.Ratio - i, 0, 1), 25, S_Orange);
-        }
-        Label(Invariant($"다음 레벨까지 {p.Needed - p.Earned:N0} XP"), 442, 464, 36, 510, S_Paper, _preserve: true);
-        Label(p.Percent, 1137, 465, 42, 177, S_Orange, _art.Bold, SKTextAlign.Right);
-        Box(54, 533, 1090, 1.5f, S_Line);
-        string time = Invariant($"{(long)(m.Seconds / 3600):N0}시간 {(int)(m.Seconds % 3600 / 60)}분");
-        string[] labels = ["누적 XP", "채팅 XP", "음성 XP", "음성 체류"];
-        string[] values = [Invariant($"{m.Total:N0}"), Invariant($"{m.Xp:N0}"), Invariant($"{m.Voice:N0}"), time];
-        for (int i = 0; i < 4; i++)
-        {
-            float x = 57 + 273 * i;
-            if (i != 0) { Box(x - 30, 576, 1.5f, 99, S_Line); }
-            Label(labels[i], x, 601, 32, 240, S_Label);
-            Label(values[i], x, 671, i == 3 ? 43 : 64, i == 3 ? 275 : 230, S_Paper, i == 3 ? _art.Bold : _art.Digits, _preserve: true);
-        }
-        return $"{_server} · {_row.Name} · 레벨 {level}, 문장 {grade}, 서버 순위 {_row.Place}. " +
-            $"진행 {p.Earned}/{p.Needed} XP ({p.Percent}), 남은 {p.Needed - p.Earned} XP. 누적 {m.Total}, 채팅 {m.Xp}, 음성 {m.Voice} XP. 음성 체류 {time}.";
-    }
-
     internal string Ranking(string _server, Standing[] _rows)
     {
         Begin(362 + 150 * _rows.Length + (_rows.Length > 10 ? 66 : 0), _server, "LEADERBOARD");

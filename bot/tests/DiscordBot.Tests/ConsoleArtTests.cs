@@ -56,7 +56,7 @@ public sealed class ConsoleArtTests
                 paint.Color = SKColor.Parse(i == 0 ? "f6f6f6" : _accent);
                 c.DrawCircle(595 + 13 * i, 173 + i * 6.5f, 3.8f, paint);
             }
-            if (_key.StartsWith("alert-", StringComparison.Ordinal))
+            if (_key.StartsWith("alert-", StringComparison.Ordinal) || _label == "INCIDENT")
             {
                 // A raised instrument on the same vented console as the other operations panels.
                 PathFill("M577 120L701 58L852 133L726 196Z", C_Top);
@@ -141,9 +141,11 @@ public sealed class ConsoleArtTests
                     {
                         PathFill(_key switch
                         {
-                            "alert-done" or "alert-statement" => "M662 103L676 96L700 108L751 82L766 90L700 124Z",
-                            "alert-closed" => "M671 99H757V109H671Z",
-                            "alert-change" => "M662 91H733V82L762 96L733 110V101H662ZM766 112H695V104L666 117L695 131V122H766Z",
+                            "incident-ok" or "alert-done" or "alert-statement" => "M662 103L676 96L700 108L751 82L766 90L700 124Z",
+                            "incident-open" => "M674 90L688 83L714 97L740 83L754 90L728 104L754 118L740 125L714 111L688 125L674 118L700 104Z",
+                            "incident-action" => "M704 75H724L720 109H708ZM706 116H722V126H706Z",
+                            "incident-wait" or "alert-closed" => "M671 99H757V109H671Z",
+                            "incident-retry" or "alert-change" => "M662 91H733V82L762 96L733 110V101H662ZM766 112H695V104L666 117L695 131V122H766Z",
                             _ => "M709 69H719V102L756 121L748 126L709 107Z"
                         }, _accent);
                         if (_key is "alert-six" or "alert-one")
@@ -209,7 +211,8 @@ public sealed class ConsoleArtTests
                 c.DrawOval(727, 155, 14, 7, paint);
             }
             using var image = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-            var target = _key.StartsWith("alert-", StringComparison.Ordinal) ? alerts : output;
+            var target = _label == "INCIDENT" ? Environment.GetEnvironmentVariable("BOT_INCIDENT_ART") :
+                _key.StartsWith("alert-", StringComparison.Ordinal) ? alerts : output;
             if (target != null) { File.WriteAllBytes(Path.Combine(target, _key + ".png"), image.ToArray()); }
             else
             {
@@ -233,6 +236,11 @@ public sealed class ConsoleArtTests
         Draw("alert-grant", "BANKED RESET", "사용 가능 소식", "저장형 리셋 · 계정별 확인", "ffc65c");
         Draw("alert-boost", "CODEX", "사용량 확대", "한도 · 적용 대상", "ff9148");
         Draw("alert-benefit", "CODEX", "추가 혜택", "지급 내용 · 적용 대상", "ffc65c");
+        Draw("incident-open", "INCIDENT", "장애 발생", "기능 영향 · 처리 상태", "ef6059");
+        Draw("incident-retry", "INCIDENT", "복구 진행", "자동 처리 · 정상화 확인 전", "619cff");
+        Draw("incident-action", "INCIDENT", "확인 필요", "영향 범위 · 권장 조치", "ff9852");
+        Draw("incident-ok", "INCIDENT", "복구 확인", "정상화 시각 · 검증 결과", "68e2b9");
+        Draw("incident-wait", "INCIDENT", "사건 기록", "최근 관측 · 처리 이력", "a3abb6");
         Draw("vault", "BACKUP", "복원 검증 완료", "원격 게시 · 복원 지점");
         Draw("vault-check", "BACKUP", "백업 확인", "예약 · 실행 및 검증", "ffc16a");
         Draw("vault-fault", "BACKUP", "백업 실패", "실패 단계 · 재시도", "ff7764");

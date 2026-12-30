@@ -296,7 +296,8 @@ public sealed partial class CodexTests
         state.Apply(new(false, S_Start, [watch]), S_Start);
         var entry = Assert.Single(state.Cases);
         var card = CodexMessage.Build(entry, entry.Pending!, 42, S_Start);
-        Assert.Contains(card.Card.Embed.Fields, _f => _f.Name.Contains("기한") && _f.Value.Contains(":R>"));
+        Assert.Contains("예고 기한", card.Card.Embed.Description);
+        Assert.Contains(":R>", card.Card.Embed.Description);
         Assert.DoesNotContain(card.Card.Embed.Fields, _f => _f.Value.Contains("시간"));
         Delivered(entry);
         var now = S_Start.AddHours(12);
@@ -427,7 +428,8 @@ public sealed partial class CodexTests
         var msg = CodexMessage.Build(changed, changed.Pending!, 42, now);
         Assert.Equal("alert-change", msg.Card.Banner);
         Assert.Contains(msg.Card.Embed.Fields, _f => _f.Name == "이전 기한" && _f.Value == "12.20 08:41 KST");
-        Assert.Contains(msg.Card.Embed.Fields, _f => _f.Name == "새 기한" && _f.Value.Contains("12.20 02:41 KST"));
+        Assert.Contains("새 기한", msg.Card.Embed.Description);
+        Assert.Contains("12.20 02:41 KST", msg.Card.Embed.Description);
         Assert.Equal(S_Start, changed.FirstAnnounced);
         changed.Finish(now, 33);
         changed.Queue(CodexAction.Edit);

@@ -5,6 +5,19 @@ from pathlib import Path
 import runpy
 import pytest
 
+@pytest.mark.parametrize('menu,banner', [('bot', 'online'), ('backup', 'vault')])
+def test_hybrid_attachments_are_separate_and_bound_to_panel(menu, banner):
+    names = [f'panel-{banner}-v1.png', f'{menu}-body-abc.png']
+    parts = [dict(type=12, items=[dict(media=dict(url=f'https://cdn.discordapp.com/attachments/3/{i}/{n}'))])
+             for i, n in enumerate(names, 1)]
+    parts.append(dict(type=1, components=[dict(custom_id='ops:v2:service', options=[dict(value=menu, default=True)])]))
+    card = dict(channel_id='3', attachments=[], components=[dict(type=17, components=parts)])
+    assert panel['images'](card) == dict(zip(names, ['1', '2']))
+    parts[0]['items'].extend(parts.pop(1)['items'])
+    with pytest.raises(ValueError):
+        panel['images'](card)
+
+
 TOOLS = Path(__file__).resolve().parents[2] / 'deploy/tools'
 host = runpy.run_path(str(TOOLS / 'worker_transaction.py'))
 panel = runpy.run_path(str(TOOLS / 'worker_panels.py'))

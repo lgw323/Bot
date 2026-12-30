@@ -104,22 +104,37 @@ internal sealed class OperationNotice
     private static Embed Build(Outcome _row, DateTimeOffset _time)
     {
         string action = _row.Operation == "update" ? "업데이트" : "재시작";
-        var (title, detail, color) = _row.Result switch
+        var (title, detail, style) = _row.Result switch
         {
-            "ok" when _row.Stage == "unchanged" => ("ℹ️ 업데이트 확인 · 변경 없음",
-                "현재 배포본과 후보가 같아 업데이트·재시작을 실행하지 않았습니다. 서비스 건강 상태를 검증했다는 뜻은 아닙니다.", 0x3498DBu),
-            "ok" => ($"✅ {action} 완료 검증", "운영 작업의 실제 완료 검증 기록을 확인했습니다.", 0x2ECC71u),
-            "ok_cleanup_failed" => ($"⚠️ {action} 완료 · 정리 확인 필요", "서비스는 완료 검증을 통과했지만 이전 파일 정리가 실패했습니다.", 0xF1C40Fu),
-            "failed" => ($"❌ {action} 실패", "운영 작업이 실패했습니다. 정상 서비스 복구 여부는 상태 화면에서 확인하세요.", 0xFF0000u),
+            "ok" when _row.Stage == "unchanged" => ("업데이트 확인 · 변경 없음",
+                "현재 배포본과 후보가 같아 업데이트·재시작을 실행하지 않았습니다. 서비스 건강 상태를 검증했다는 뜻은 아닙니다.", ReportStyle.S_Record),
+            "ok" => ($"{action} 완료 검증", "운영 작업의 실제 완료 검증 기록을 확인했습니다.", ReportStyle.S_Resolved),
+            "ok_cleanup_failed" => ($"{action} 완료 · 정리 확인 필요", "서비스는 완료 검증을 통과했지만 이전 파일 정리가 실패했습니다.", ReportStyle.S_Attention),
+            "failed" => ($"{action} 실패", "운영 작업이 실패했습니다. 정상 서비스 복구 여부는 상태 화면에서 확인하세요.", ReportStyle.S_Failure),
             _ => throw new InvalidDataException()
         };
         string version = Regex.IsMatch(_row.Release, @"\Ar-[0-9a-f]{16}-[0-9a-f]{16}\z")
             ? $"{_row.Release[2..10]}… / {_row.Release[19..27]}…" :
             Regex.IsMatch(_row.Release, @"\A[a-f0-9]{40}\z") ? _row.Release[..8] + "…" : "미확인";
-        return new EmbedBuilder().WithTitle(title).WithDescription(detail).WithColor(color)
-            .AddField("단계", S_Stages[_row.Stage], true).AddField("작업 추적(축약)", _row.Id[..8] + "…", true)
+        string source = _row.Source switch { "manual" => "수동 요청", "scheduled" => "정기 실행", "operator" => "운영자 실행", _ => "경로 미확인" };
+        string next = _row.Result switch
+        {
+            "failed" => "복구 여부 미확인 · 배포 상태와 직전판을 대조하세요.",
+            "ok_cleanup_failed" => "보존본과 남은 저장 공간을 확인하세요.",
+            _ => "추가 조치 없음"
+        };
+        string body = detail + $"\n**권장 조치**  {next}\n\n**단계**  {S_Stages[_row.Stage]} · {source}\n" +
+            $"**결과 기록**  {ReportStyle.Observed(_time)}\n\n**기술 진단**\n```text\n" +
+            $"작업 {_row.Operation} · {_row.Result}\n단계 {_row.Stage}\n작업 추적 {_row.Id[..8]}…\n버전 {version}\n{_time.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC\n```";
+        return new EmbedBuilder().WithTitle(style.Icon + " " + title).WithDescription(body).WithColor(style.Color)
             .WithFooter($"작업 기록 버전 {version} · {_time.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC").Build();
     }
+
+    internal static Card Message(Embed _embed) => new(_embed, Admin.Latest())
+    {
+        Banner = _embed.Color?.RawValue == ReportStyle.S_Failure.Color ? ReportStyle.S_Failure.Banner :
+            _embed.Color?.RawValue == ReportStyle.S_Attention.Color ? ReportStyle.S_Attention.Banner : "module"
+    };
 
     private void Save(Cursor _cursor)
     {

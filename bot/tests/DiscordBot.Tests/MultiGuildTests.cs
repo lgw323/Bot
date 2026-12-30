@@ -189,9 +189,9 @@ public sealed class MultiGuildTests
     public async Task OnlineCopyOnlyRetriesBriefContentionAsync()
     {
         int calls = 0;
-        Assert.Equal(2, await Lab.CopySnapshotAsync(() =>
+        Assert.Equal(3, await Lab.CopySnapshotAsync(() =>
         {
-            if (++calls < 3) { throw new Microsoft.Data.Sqlite.SqliteException("busy", calls + 4); }
+            if (++calls < 4) { throw new Microsoft.Data.Sqlite.SqliteException("busy", calls == 3 ? 261 : calls + 4); }
         }));
         calls = 0;
         await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => Lab.CopySnapshotAsync(() =>

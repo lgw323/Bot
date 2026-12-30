@@ -58,10 +58,11 @@ internal sealed class TrendCache(int _minutes)
     private Picture? M_Last;
     internal async Task<Picture?> ReadAsync(DateTimeOffset _now, Func<byte[]> _render, Diagnostics? _log, CancellationToken _token)
     {
-        if (_now < M_Next && _now >= M_Next.AddMinutes(-_minutes)) { return M_Last; }
+        if (M_Last != null && _now < M_Next && _now >= M_Next.AddMinutes(-_minutes)) { return M_Last; }
         M_Next = _now.AddMinutes(_minutes);
         var png = await PanelSamples.RenderAsync(_render, _log, _token);
-        if (png != null) { M_Last = Picture.Graph(png); }
+        M_Last = png == null ? null : Picture.Graph(png);
+        if (png == null) { M_Next = _now; }
         return M_Last;
     }
 }
@@ -131,48 +132,6 @@ internal sealed partial class CardCanvas
         M_Image = new SKBitmap(960, _height);
         M_Canvas = new SKCanvas(M_Image);
         M_Canvas.Clear(S_Base);
-    }
-
-    internal byte[] ConsoleImage(BotSnapshot[] _points, bool _connected, DateTimeOffset _now)
-    {
-        Chart(492);
-        var bot = _points[^1];
-        DateTimeOffset Kst(DateTimeOffset _t) => _t.ToOffset(TimeSpan.FromHours(9));
-        bool partial = _points.Length < 2 || bot.Observed - _points[0].Observed < TimeSpan.FromMinutes(29) ||
-            _points.Zip(_points.Skip(1)).Any(_p => (_p.Second.Observed - _p.First.Observed).TotalSeconds > 60);
-        Label(partial ? "30분 · 부분 집계" : "Worker · 30분", 32, 54, 40, 324, S_Orange, _art.Bold);
-        Label($"{Kst(_points[0].Observed):MM.dd HH:mm} – {Kst(bot.Observed):HH:mm} KST", 928, 54, 37, 570, S_Paper, _art.Bold, SKTextAlign.Right);
-        void Metric(int _row, string _label, Func<BotSnapshot, double?> _value, string _unit, string _format, double _span)
-        {
-            _token.ThrowIfCancellationRequested();
-            int y = 80 + 134 * _row;
-            Box(32, y, 896, 2, S_Line);
-            var values = _points.Select(_value).ToArray();
-            double max = values.Max() ?? 0;
-            double min = _row == 2 ? Math.Max(0, (values.Min() ?? 0) - 8) : 0;
-            float Y(double _n) => y + 105 - (float)((_n - min) / Math.Max(_span, max - min) * 78);
-            float X(int _i) => 920 - (float)(bot.Observed - _points[_i].Observed).TotalMinutes * 14;
-            string Format(double _n) => _n.ToString(_format, System.Globalization.CultureInfo.InvariantCulture);
-            string condition = PanelSamples.Condition(_points, _value, _now);
-            string value = values[^1] is double current && condition != "오래된 표본" ? Format(current) + _unit : "—";
-            Label(_label, 32, y + 56, 41, 200, S_Paper, _art.Bold);
-            Label(value, 466, y + 56, 43, 230, S_Paper, _art.Bold, SKTextAlign.Right);
-            if (_row == 1 && values[^1] == null && bot.ProcessorTime != null) { condition = "구간 표본 부족"; }
-            Label(condition.Length > 0 ? condition : $"최대 {Format(max)}{_unit}", 32, y + 108, 36, 426, S_Label);
-            Stroke(500, y + 106, 928, y + 106, 2, S_Line);
-            for (int i = 0; i < values.Length; i++)
-            {
-                if (values[i] is not double n) { continue; }
-                if (i > 0 && values[i - 1] is double prev && (_points[i].Observed - _points[i - 1].Observed).TotalSeconds <= 60)
-                { Stroke(X(i - 1), Y(prev), X(i), Y(n), 6, S_Orange); }
-                M_Paint.Color = i == values.Length - 1 ? S_Paper : S_Orange;
-                M_Canvas.DrawCircle(X(i), Y(n), i == values.Length - 1 ? 8 : 3, M_Paint);
-            }
-        }
-        Metric(0, "Gateway", _b => _b.Latency > 0 ? _b.Latency : null, " ms", "F0", 80);
-        Metric(1, "구간 CPU", _b => _b.ProcessorTime == null ? _b.Cpu : _b.IntervalCpu, "%", "F1", 10);
-        Metric(2, "RSS", _b => _b.Rss, " MiB", "F1", 64);
-        return Encode();
     }
 
     internal byte[] ActivityImage(MonitorSamples.Hour[] _hours, DateTimeOffset _now, DateTimeOffset? _latest)

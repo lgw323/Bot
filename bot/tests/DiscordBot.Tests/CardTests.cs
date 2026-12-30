@@ -52,6 +52,80 @@ public class CardTests
         Assert.Equal("a…", CardCanvas.Shorten("ae\u0301b", 3));
     }
 
+    [Theory]
+    [InlineData(" \t\n\u001c\u001f", 0, 0)]
+    [InlineData("😀", 1, 0)]
+    [InlineData("가", 2, 1)]
+    [InlineData("각", 3, 1)]
+    [InlineData("abc", 3, 1)]
+    [InlineData("가 각😀!", 7, 3)]
+    [InlineData("각각각각", 12, 5)]
+    public void EstimateUsesOnlyAwardedXp(string _message, int _xp, long _estimate)
+    {
+        Assert.Equal(_xp, Member.GetTextXp(_message));
+        Assert.Equal(_estimate, CommunityCards.EstimatedCharacters(_xp));
+    }
+
+    [Fact]
+    public async Task ActivityProfileAsync()
+    {
+        using var cards = new CommunityCards(TimeProvider.System, new Portraits());
+        var member = new Member(1, 295_320, (327 * 60 + 42) * 60);
+        Assert.Equal(98_310, member.Voice);
+        Assert.Equal(393_630, member.Total);
+        Assert.Equal(91, member.Level);
+        var progress = Progress.From(member);
+        Assert.Equal(new Progress(11_166, 11_929), progress);
+        Assert.Equal(763, progress.Needed - progress.Earned);
+        Assert.Equal(128_400, CommunityCards.EstimatedCharacters(member.Xp));
+
+        async Task<string> ProfileAsync(string _name, Standing _row, string _server = "친구 서버")
+        {
+            var file = await cards.ProfileAsync(_server, _row, default);
+            Assert.NotNull(file);
+            CheckCard(_name, file, 720);
+            return file.Description.Replace(",", "");
+        }
+
+        var sample = new Standing(new Person(1, "NOVA23"), member, 1);
+        string alt = await ProfileAsync("profile", sample);
+        Assert.Matches("약|추정", alt);
+        foreach (string value in new[] { "공백", "제외", "128400", "295320", "98310", "393630", "327시간", "42분", "11166", "11929", "763" })
+        {
+            Assert.Contains(value, alt);
+        }
+        var zero = new Standing(User(1), new Member(1, 0, 0), 1);
+        string empty = await ProfileAsync("profile-empty", zero with { Rank = null });
+        string recorded = await ProfileAsync("profile-zero", zero);
+        Assert.DoesNotContain("0자", empty);
+        Assert.Contains("0자", recorded);
+        long edge = (long)Member.GetRequired(109);
+        Assert.Contains("109", await ProfileAsync("profile-before", sample with { Data = new(1, edge - 1, 0) }));
+        Assert.Contains("110", await ProfileAsync("profile-after", sample with { Data = new(1, edge, 0) }));
+        var large = new Standing(User(1, new string('별', 28) + "🎵"), new(1, 9_999_999_999L, 1e15), 30000);
+        Assert.Contains("9999999999", await ProfileAsync("profile-large", large, new string('밤', 96)));
+        CheckCard("ranking", await cards.RankingAsync(C_Server, Board(4), default));
+        CheckCard("birthday", await cards.BirthdayAsync([User(1)], default), 620);
+    }
+
+    private static void CheckCard(string _name, CardFile? _file, int? _height = null)
+    {
+        Assert.NotNull(_file);
+        Assert.InRange(_file.Description.Length, 1, 990);
+        using var bitmap = SKBitmap.Decode(_file.Png);
+        Assert.Equal(1200, bitmap.Width);
+        if (_height.HasValue) { Assert.Equal(_height.Value, bitmap.Height); }
+        if (Environment.GetEnvironmentVariable("BOT_PROFILE_REVIEW") is not { Length: > 0 } path) { return; }
+        File.WriteAllBytes(Path.Combine(path, _name + ".png"), _file.Png);
+        foreach (int width in new[] { 480, 340 })
+        {
+            using var small = bitmap.Resize(new SKImageInfo(width, bitmap.Height * width / bitmap.Width),
+                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+            using var png = small.Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(Path.Combine(path, $"{_name}-{width}.png"), png.ToArray());
+        }
+    }
+
     private static async Task<Reply> ReplyAsync(Commands _commands, Request _request)
     {
         var replies = new List<Reply>();
@@ -79,6 +153,7 @@ public class CardTests
         var noAttachment = await ReplyAsync(commands, self with { Attach = false });
         Assert.Null(noAttachment.File);
         Assert.NotNull(noAttachment.Card);
+        Assert.True(noAttachment.Private);
         var first = await ReplyAsync(commands, self);
         Assert.True(first.Private);
         Assert.Contains("노을", first.File!.Description);
@@ -98,6 +173,12 @@ public class CardTests
             height = bitmap.Height;
             if (i >= 2) { Assert.Contains("02위 알 수 없는 멤버", reply.File.Description); }
         }
+        var recorded = await ReplyAsync(commands, self with { Attach = false });
+        Assert.True(recorded.Private);
+        Assert.NotNull(recorded.Card);
+        static string Text(Embed _card) => _card.Description + string.Join(" ", _card.Fields.Select(_f => _f.Value));
+        Assert.DoesNotContain("0자", Text(noAttachment.Card));
+        Assert.Contains("0자", Text(recorded.Card));
         var personal = await ReplyAsync(commands, query with { Private = true });
         Assert.True(personal.Private);
         Assert.Contains("11위 나 · 노을", personal.File!.Description);
