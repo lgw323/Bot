@@ -65,9 +65,10 @@ internal sealed record CodexMessage(string Text, AllowedMentions Mentions, Card 
             _ => "Codex Reset · 커뮤니티 분류"
         };
         const uint C_Orange = 0xff9148, C_Gold = 0xffc65c, C_Green = 0x63e1b2;
-        var action = _job.Action == CodexAction.Edit
-            ? _case.History.LastOrDefault(_h => _h.Receipt == _job.Receipt && _h.Action != CodexAction.Edit)?.Action
-            : _job.Action;
+        var action = _job.Action == CodexAction.Edit && _case.DeadlineEdit ? CodexAction.Change :
+            _job.Action == CodexAction.Edit
+                ? _case.History.LastOrDefault(_h => _h.Receipt == _job.Receipt && _h.Action != CodexAction.Edit)?.Action
+                : _job.Action;
         var (key, title, body, color) = item.Kind switch
         {
             CodexKind.Watch when action == CodexAction.Change => ("change", "리셋 기한 변경", "새 기한에 맞춰 남은 예약을 조정했습니다.", C_Orange),

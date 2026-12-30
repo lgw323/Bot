@@ -12,10 +12,12 @@ internal enum CodexKind
 
 internal sealed record CodexEvent(string Id, CodexKind Kind, DateTimeOffset At, string Summary, string? Url,
     DateTimeOffset? Deadline = null, DateTimeOffset? Observed = null, DateTimeOffset? Confirmed = null,
-    bool External = false, bool Separate = false)
+    bool External = false, bool Separate = false, DateTimeOffset? Ends = null)
 {
     internal bool Reset => Kind <= CodexKind.Verified;
     internal bool Result => Kind is CodexKind.Statement or CodexKind.Observed or CodexKind.Confirmed or CodexKind.Verified;
+    internal bool Completed => Kind is CodexKind.Confirmed or CodexKind.Verified;
+    internal DateTimeOffset EventTime => Observed ?? Confirmed ?? At;
     internal bool Bank => Kind is >= CodexKind.BankAnnounced and <= CodexKind.BankAvailable;
     internal DateTimeOffset Latest => Observed > Confirmed ? Observed.Value : Confirmed ?? Observed ?? At;
 }
@@ -153,6 +155,21 @@ internal static class CodexSource
         _ => null
     };
 
+    // Only a structured, unambiguous end instant may expire a grant. Never infer one from prose or absence.
+    private static DateTimeOffset? End(JsonElement _row, DateTimeOffset _at)
+    {
+        var end = Time(_row, "ends_at");
+        var expiry = Time(_row, "expires_at");
+        DateTimeOffset? official = null;
+        if (_row.TryGetProperty("official_window", out var window) && window.ValueKind == JsonValueKind.Object &&
+            Time(window, "start_at") is { } start && Time(window, "end_at") is { } finish && finish > start)
+        {
+            official = finish;
+        }
+        var limit = official ?? end ?? expiry;
+        return limit > _at && (end == null || end == limit) && (expiry == null || expiry == limit) ? limit : null;
+    }
+
     private static void ReadFeed(JsonElement _root, List<CodexEvent> _events)
     {
         if (_root.GetProperty("stale").GetBoolean()) { throw new InvalidDataException(); }
@@ -185,7 +202,8 @@ internal static class CodexSource
             CodexKind? kind = group switch
             {
                 "reset" when Optional(row, "announcement_state") == "announced" &&
-                    (!row.TryGetProperty("confirmed", out var confirmed) || confirmed.GetBoolean()) =>
+                    (row.TryGetProperty("confirmed", out var confirmed) ? confirmed.GetBoolean() :
+                        observed || Optional(row, "reset_verification_status") != "pending") =>
                     observed ? CodexKind.Observed : CodexKind.Verified,
                 "credits" or "boost" or "unlock" when free => CodexKind.Credits,
                 "credits" => BankState(row),
@@ -196,7 +214,7 @@ internal static class CodexSource
             if (kind != null)
             {
                 _events.Add(new(id, kind.Value, at, summary, Link(Optional(row, "url")),
-                    External: observed, Separate: grants.Contains(id)));
+                    External: observed, Separate: grants.Contains(id), Ends: group == "reset" ? null : End(row, at)));
             }
         }
         foreach (var post in _root.GetProperty("tweets").EnumerateArray())
@@ -204,8 +222,9 @@ internal static class CodexSource
             if (BankState(post) is not { } kind) { continue; }
             string id = Required(post, "id");
             if (_events.Any(_event => _event.Id == id && _event.Bank && _event.Kind >= kind)) { continue; }
-            _events.Add(new(id, kind, Instant(Required(post, "at")), Required(post, "text", 4096),
-                Link(Optional(post, "url")), Separate: grants.Contains(id)));
+            var at = Instant(Required(post, "at"));
+            _events.Add(new(id, kind, at, Required(post, "text", 4096),
+                Link(Optional(post, "url")), Separate: grants.Contains(id), Ends: End(post, at)));
         }
         if (!_root.TryGetProperty("banked_observations", out var observations)) { return; }
         foreach (var row in observations.EnumerateArray())
@@ -215,7 +234,7 @@ internal static class CodexSource
             var at = Instant(Required(row, "at"));
             if (_events.Any(_event => _event.Id == id && _event.Kind == CodexKind.BankAvailable)) { continue; }
             _events.Add(new(id, CodexKind.BankAvailable, at, Required(row, "text", 2048), null,
-                Observed: at, External: true, Separate: !row.GetProperty("after_announcement").GetBoolean()));
+                Observed: at, External: true, Separate: !row.GetProperty("after_announcement").GetBoolean(), Ends: End(row, at)));
         }
     }
 }
