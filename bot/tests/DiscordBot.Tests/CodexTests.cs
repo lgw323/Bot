@@ -89,15 +89,18 @@ public sealed partial class CodexTests
     {
         var events = Parse("""
             {"fetched_at":"2026-12-19T05:41:43Z","stale":false,"tweets":[],"events":[
-            {"id":"1","group":"boost","summary":"3x usage","announced_at":"2026-12-19T14:40:00+09:00"},
+            {"id":"1","group":"boost","summary":"3x usage","announced_at":"2026-12-19T14:40:00+09:00","ends_at":"2026-12-20T05:40:00Z"},
             {"id":"2","group":"unlock","summary":"access","announced_at":"2026-12-19T05:40:00Z"},
             {"id":"3","group":"credits","summary":"free credits","announced_at":"2026-12-19T05:40:00Z"},
             {"id":"4","group":"reset","summary":"maybe","announcement_state":"none","announced_at":"2026-12-19T05:40:00Z"},
             {"id":"5","group":"reset","summary":"pending","announcement_state":"announced","confirmed":false,"announced_at":"2026-12-19T05:40:00Z"},
+            {"id":"8","group":"reset","summary":"unverified","announcement_state":"announced","reset_verification_status":"pending","announced_at":"2026-12-19T05:40:00Z"},
             {"id":"6","group":"reset","summary":"observed","source":"operator-observed","announcement_state":"announced","announced_at":"2026-12-19T05:40:00Z"}],
             "banked_observations":[{"id":"7","banked_state":"available","at":"2026-12-19T05:40:00Z","after_announcement":false,"text":"available"}]}
             """, true).Events;
         Assert.Equal([CodexKind.Boost, CodexKind.Unlock, CodexKind.Credits, CodexKind.Observed, CodexKind.BankAvailable], events.Select(_e => _e.Kind));
+        Assert.Equal(events[0].At.AddDays(1), events[0].Ends);
+        Assert.Null(events[1].Ends);
         Assert.True(events.Last().Separate);
         Assert.Equal(events.First().At, events.Last().At);
     }

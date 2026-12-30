@@ -146,7 +146,8 @@ public sealed partial class TrialTests
     {
         var all = TrialRun.Alerts(42, _ping, DateTimeOffset.UtcNow).ToArray();
         Assert.Equal(11, all.Length);
-        Assert.Equal(3, all.Count(_x => _x.Edit > 0));
+        Assert.Equal(4, all.Count(_x => _x.Edit > 0));
+        Assert.Equal(1, all[1].Edit);
         Assert.Equal(_ping ? 1 : 0, all.Count(_x => _x.Message.Text.Contains("<@42>")));
         Assert.All(all, _x =>
         {
@@ -283,15 +284,15 @@ public sealed partial class TrialTests
                 Assert.False(run.TextOnly);
                 await run.ActAsync(host.Services, "codex", timeout.Token);
                 await run.ActAsync(host.Services, "codex", timeout.Token);
-                Assert.Equal(18, wire.Creates);
-                Assert.True(wire.Edits >= 5);
+                Assert.Equal(17, wire.Creates);
+                Assert.True(wire.Edits >= 6);
             }
             Assert.True(File.Exists(receipt));
             Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => new TrialRun(Phase10Site(),
                 new() { Original = C_Old, Cleanup = true, Recover = true }, false, f.Root.FullName, Enumerable.Repeat((byte)1, 32).ToArray()));
         }
         finally { await host.StopAsync(timeout.Token); }
-        Assert.Equal(_recover ? 10 : 18, wire.Deletes);
+        Assert.Equal(_recover ? 10 : 17, wire.Deletes);
         Assert.False(File.Exists(receipt));
     }
 }

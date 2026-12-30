@@ -52,11 +52,35 @@ internal sealed class CodexCase
 
     public List<CodexReceipt> History { get; init; } = [];
 
+    // Keep the predecessor's 16-row wire format. Retain displaced proof only for outstanding messages.
+    public List<CodexTarget> Older { get; init; } = [];
+    public HashSet<ulong> Removed { get; init; } = [];
+    public DateTimeOffset? CompletedAt { get; set; }
+    public bool DeadlineEdit { get; set; }
+
+    internal IEnumerable<CodexTarget> Outstanding() => History.Where(_h => _h.Message.HasValue)
+        .Select(_h => new CodexTarget(_h.Message!.Value, _h.Receipt)).Concat(Older)
+        .Where(_t => !Removed.Contains(_t.Id)).Distinct();
+
+    internal void Retire(ulong _id)
+    {
+        Removed.Add(_id);
+        Older.RemoveAll(_t => _t.Id == _id);
+        if (Message == _id) { Message = null; }
+    }
+
     internal void Finish(DateTimeOffset _now, ulong? _message)
     {
         Message = _message;
         History.Add(new(_now, Pending!.Action, Pending.Receipt, _message));
-        if (History.Count > 16) { History.RemoveAt(0); }
+        if (History.Count > 16)
+        {
+            var first = History[0];
+            History.RemoveAt(0);
+            if (first.Message is { } id && !Removed.Contains(id) &&
+                !Outstanding().Contains(new(id, first.Receipt))) { Older.Add(new(id, first.Receipt)); }
+        }
+        DeadlineEdit = false;
         Pending = null;
     }
 
@@ -81,7 +105,7 @@ internal sealed class CodexCase
 
     internal void Schedule(DateTimeOffset _now)
     {
-        NextHours = Current.Deadline > _now.AddHours(6) ? 6 : Current.Deadline > _now.AddHours(1) ? 1 : 0;
+        NextHours = Current.Kind != CodexKind.Watch ? 0 : Current.Deadline > _now.AddHours(6) ? 6 : Current.Deadline > _now.AddHours(1) ? 1 : 0;
     }
 }
 
@@ -95,6 +119,8 @@ internal sealed class CodexState
     public DateTimeOffset? ForecastAt { get; set; }
     public DateTimeOffset? FeedAt { get; set; }
     public CodexActivity Activity { get; init; } = new();
+    public CodexCleanup Cleanup { get; init; } = new();
+    public bool IncompleteFeed { get; set; }
     public CodexRepost? Repost { get; set; }
     public CodexPanelId? Panel { get; set; }
     public List<CodexCase> Cases { get; init; } = [];
@@ -127,14 +153,15 @@ internal sealed class CodexState
         Started ??= _now;
         var last = _data.Feed ? FeedAt : ForecastAt;
         if (_data.Updated < last) { throw new InvalidDataException(); }
-        if (_data.Feed) { FeedAt = _data.Updated; }
+        if (_data.Feed) { FeedAt = _data.Updated; IncompleteFeed = _data.Incomplete; }
         else { ForecastAt = _data.Updated; }
-        Cases.RemoveAll(_case => _case.Current.Latest < _now.AddDays(-30) && !(_case.Current.Deadline > _now));
+        Cases.RemoveAll(_case => _case.Current.Latest < _now.AddDays(-30) && !(_case.Current.Deadline > _now) &&
+            _case.Pending?.Attempted != true && !_case.Outstanding().Any());
         foreach (var item in _data.Events)
         {
             if (item.Deadline > _now.AddDays(30)) { throw new InvalidDataException(); }
-            if (item.Latest < _now.AddDays(-30) && !(item.Deadline > _now)) { continue; }
             var entry = Find(item);
+            if (entry == null && item.Latest < _now.AddDays(-30) && !(item.Deadline > _now)) { continue; }
             bool newSinceStart = last != null || item.Latest > Started;
             bool active = item.Kind == CodexKind.Watch && (item.Deadline == null || item.Deadline > _now);
             bool recent = item.Latest >= _now.AddHours(-24);
@@ -145,7 +172,7 @@ internal sealed class CodexState
                 Cases.Add(entry);
                 if (active) { entry.Announced = item.At; }
                 if ((active && (item.Deadline != null || newSinceStart && recent)) ||
-                    (newSinceStart && recent && item.Kind is not (CodexKind.Watch or CodexKind.Closed)))
+                    (newSinceStart && recent && !(item.Ends <= _now) && item.Kind is not (CodexKind.Watch or CodexKind.Closed)))
                 {
                     Activity.Record(item, _now, true);
                     entry.Queue(CodexAction.Notify);
@@ -154,6 +181,7 @@ internal sealed class CodexState
                 continue;
             }
             var old = entry.Current;
+            if (old.Completed) { entry.CompletedAt ??= old.EventTime; }
             if (old.Kind == CodexKind.Watch && item.Kind == CodexKind.Watch && old.Deadline != null && item.Deadline == null)
             {
                 continue;
@@ -161,8 +189,9 @@ internal sealed class CodexState
             if (old == item || old.Kind == CodexKind.Closed && item.Kind == CodexKind.Watch && !active ||
                 old.Result && (!item.Result || item.Kind == CodexKind.Statement && old.Kind != CodexKind.Statement) ||
                 old.Bank && item.Bank && item.Kind < old.Kind ||
+                old.Completed && !item.Completed ||
                 old.Kind == CodexKind.Confirmed && item.Kind != CodexKind.Confirmed ||
-                _data.Feed && old.Result && item.Result && ((old.Kind == item.Kind && old.Latest == item.Latest) || item.Kind == CodexKind.Verified) ||
+                _data.Feed && old.Result && item.Result && old.Kind == item.Kind && old.Latest == item.Latest ||
                 item.Latest < old.Latest && !item.Result) { continue; }
             if (!entry.Keys.Contains(item.Id))
             {
@@ -171,8 +200,9 @@ internal sealed class CodexState
                 entry.Keys.Add(item.Id);
             }
             if (old.Id != item.Id && old.Kind == item.Kind && old.Summary == item.Summary &&
-                old.Deadline == item.Deadline && old.Latest >= item.Latest && entry.Keys.Contains(old.Id)) { continue; }
+                old.Deadline == item.Deadline && old.Ends == item.Ends && old.Latest >= item.Latest && entry.Keys.Contains(old.Id)) { continue; }
             entry.Current = item;
+            if (item.Kind != CodexKind.Watch) { entry.MissingSince = null; }
             if (old.Kind == CodexKind.Statement && item.Kind == CodexKind.Observed)
             {
                 entry.Current = item with { Kind = CodexKind.Confirmed, Confirmed = old.Confirmed, Url = old.Url };
@@ -182,8 +212,17 @@ internal sealed class CodexState
                 entry.Current = item with { Observed = old.Observed };
             }
             bool changed = old.Kind != item.Kind || old.Deadline != item.Deadline;
+            if (entry.Current.Completed) { entry.CompletedAt ??= entry.Current.EventTime; }
+            if (entry.Current.Ends <= _now || entry.Message == null && entry.Removed.Count > 0 &&
+                (old.Result && item.Result || old.Kind == item.Kind && !active))
+            {
+                entry.Pending = null;
+                entry.NextHours = 0;
+                continue;
+            }
             if (changed)
             {
+                entry.DeadlineEdit = false;
                 entry.Schedule(_now);
                 Activity.Record(entry.Current, _now, false);
             }
@@ -194,6 +233,7 @@ internal sealed class CodexState
             }
             else if (changed && item.Reset && entry.Message != null && Repost?.Message == entry.Message)
             {
+                entry.DeadlineEdit = active;
                 entry.Queue(CodexAction.Edit);
             }
             else if (active && changed)
@@ -201,7 +241,9 @@ internal sealed class CodexState
                 entry.FirstAnnounced ??= entry.Announced ?? item.At;
                 entry.PreviousDeadline = old.Deadline;
                 entry.Announced = item.At;
-                entry.Queue(entry.Message == null ? CodexAction.Notify : CodexAction.Change);
+                entry.DeadlineEdit = entry.Message != null && entry.History.LastOrDefault()?.Message == entry.Message;
+                entry.Queue(entry.DeadlineEdit ? CodexAction.Edit :
+                    entry.Message == null ? CodexAction.Notify : CodexAction.Change);
             }
             else if (item.Kind == CodexKind.BankArriving && entry.Message != null && changed)
             {

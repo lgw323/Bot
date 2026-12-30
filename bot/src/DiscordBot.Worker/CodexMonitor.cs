@@ -40,6 +40,7 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
                 !_case.Keys.Contains(_case.Current.Id) || !Enum.IsDefined(_case.Current.Kind) ||
                 _case.LegacyMessage != null && _case.ComponentMessage != null ||
                 _case.ComponentEdit != null && (_case.ComponentMessage == null || _case.Delivery != null || _case.ComponentEdit.Action != CodexAction.Edit) ||
+                _case.Older.Any(_t => _t.Id == 0 || _t.Receipt.Length != 16) ||
                 _case.History.Count > 16 || _case.NextHours is not (0 or 1 or 6) ||
                 _case.Pending is { } job && (!Enum.IsDefined(job.Action) || job.Receipt.Length != 16 ||
                     job.Action == CodexAction.Edit && _case.Message == null)))
@@ -202,7 +203,7 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
             .OrderByDescending(_case => _case.Current.Reset).ThenByDescending(_case => _case.Current.Latest).Take(8))
         {
             var job = entry.Pending!;
-            if (job.Action != CodexAction.Edit && entry.Current.Latest < now.AddHours(-24) &&
+            if (entry.Current.Ends <= now || job.Action != CodexAction.Edit && entry.Current.Latest < now.AddHours(-24) &&
                 !(entry.Current.Deadline > now))
             {
                 entry.Pending = null;
@@ -263,10 +264,27 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         {
             throw new InvalidDataException();
         }
-        if (auto && !_state.Cases.Any(_c => CodexMaintenance.Expired(_c, _clock.GetUtcNow()) && _c.History.Count > 0)) { return; }
+        var now = _clock.GetUtcNow();
+        var audit = _state.Cleanup;
+        if (auto && (!CodexRetention.Ready(_state, now) || _snapshot.Incomplete ||
+            audit.Deleting == null && audit.Full > now.AddDays(-1) && audit.Checked == CodexRetention.Revision(_state, now))) { return; }
         if (command.StartsWith("apply-v2 ", StringComparison.Ordinal) && _state.Repost is { Message: not null, Remaining.Length: 0 }) { return; }
-        var result = await CodexMaintenance.RunAsync(_state, _snapshot, _clock.GetUtcNow(), _archive, command,
-            () => Save(_state), _token);
+        CodexReview result;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(_token);
+        if (auto) { limit.CancelAfter(TimeSpan.FromSeconds(20)); }
+        try
+        {
+            result = await CodexMaintenance.RunAsync(_state, _snapshot, now, _archive, command,
+                () => Save(_state), limit.Token);
+        }
+        catch (Exception) when (auto && !_token.IsCancellationRequested && !StorageError)
+        {
+            audit.Attempt = audit.Failure = now;
+            audit.Checked = null;
+            audit.Failed++;
+            Save(_state);
+            throw;
+        }
         var report = new FileInfo(Path.Combine(_route.Root.FullName, "ui-v2.result"));
         if (report.LinkTarget != null) { throw new InvalidDataException(); }
         var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };

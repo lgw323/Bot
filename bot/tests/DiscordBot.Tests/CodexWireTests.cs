@@ -68,6 +68,14 @@ public sealed partial class TrialTests
             Assert.Equal(prior.Id, await channel.PublishAsync(wrong, prior.Id, default));
             Assert.Equal(prior.Id, await channel.FindAsync("aaaaaaaaaaaaaaaa", default));
             Assert.NotNull(PanelLayout.Box(await destination.GetMessageAsync(prior.Id)));
+            var completed = new CodexCase { Current = new("done", CodexKind.Confirmed, f.Clock.Now, "", null), Keys = ["done"] };
+            var result = CodexMessage.Build(completed, job with { Receipt = "3333333333333333" }, site.Master, f.Clock.Now);
+            var legacyDone = await destination.SendMessageAsync("legacy", embed: result.Card.Embed.ToEmbedBuilder()
+                .WithTitle("Codex 사용량 리셋 완료 발표").Build(), components: result.Card.Components);
+            Assert.True((await channel.LookupAsync(legacyDone.Id, default))!.Completed);
+            var done = await channel.PublishAsync(result, null, default);
+            Assert.True((await channel.LookupAsync(done, default))!.Completed);
+            Assert.False((await channel.LookupAsync(id, default))!.Completed);
             var archive = await channel.ReadAsync(default);
             Assert.Contains(archive, _r => _r.Id == prior.Id && _r.Receipt == "aaaaaaaaaaaaaaaa");
             Assert.False(await channel.RemoveAsync(new(prior.Id, job.Receipt), default));
