@@ -37,29 +37,39 @@ public sealed partial class TrialTests
             var a = state.Activity;
             a.Feed.Success = a.Forecast.Success = now;
             a.Day = CodexActivity.Today(now);
-            var bot = new BotSnapshot("CPU 2%", "test", 40, true, "기록 없음") { Observed = now, Cpu = 2, Rss = 127 };
+            var bot = new BotSnapshot("CPU 2%", "test", 40, true, "기록 없음")
+            { Observed = now, Cpu = 2, Rss = 127, MusicReady = true, Uptime = TimeSpan.FromHours(84) };
             var cache = new TrendCache(_usage ? 15 : 5);
             var samples = new MonitorSamples();
             int renders = 0;
             using var art = new CardArt();
-            Task<Picture?> RenderAsync(DateTimeOffset _at) => cache.ReadAsync(_at, () =>
+            async Task<Picture?> RenderAsync(DateTimeOffset _at)
             {
-                renders++;
-                using var canvas = new CardCanvas(art, [], default);
-                return _usage ? canvas.ActivityImage(samples.Read(a, _at), _at, now) :
-                    canvas.ConsoleImage([bot with { Observed = _at }], true, _at);
-            }, null, default);
-            Card Build(int _n)
+                var picture = await cache.ReadAsync(_at, () =>
+                {
+                    renders++;
+                    using var canvas = new CardCanvas(art, [], default);
+                    if (_usage) { return canvas.ActivityImage(samples.Read(a, _at), _at, now); }
+                    var point = bot with { Observed = _at, Latency = 40 + renders };
+                    return canvas.ConsoleImage([point], Build(0, point).Body!);
+                }, null, default);
+                return _usage ? picture : Picture.Graph(picture!.Bytes, "bot-body");
+            }
+            Card Build(int _n, BotSnapshot? _point = null)
             {
                 a.Successes = a.Attempts = _n;
                 return _usage ? CodexPanel.Build(state, new string('a', 24), now) :
-                    Admin.Panel("bot", Backup.Unknown, null, null, true, _database: "정상", _watch: "정상", _bot: bot with { Latency = 40 + _n });
+                    Admin.Panel("bot", Backup.Unknown, null, null, true, _database: "정상", _watch: "정상",
+                        _bot: _point ?? bot with { Recent = $"사건 {_n}회" });
             }
             Task<IUserMessage> WriteAsync(IUserMessage? _previous, Card _card, bool _can = true) =>
                 ChannelMessage.WriteAsync(channel, _previous, _card, _can, new RequestOptions { RetryMode = RetryMode.AlwaysFail });
             var card = Build(0) with { Trend = await RenderAsync(now) };
             var sent = await WriteAsync(null, card);
             long bannerBytes = Picture.Banner(card.Banner!).Bytes.Length;
+            static Dictionary<string, ulong> AttachmentIds(IUserMessage _message) =>
+                _message.Attachments.ToDictionary(_a => _a.Filename, _a => _a.Id);
+            var original = AttachmentIds(sent);
             Assert.Equal(new long[] { bannerBytes, card.Trend!.Bytes.Length }, wire.FileSizes);
             async Task<IUserMessage> EmbeddedAsync()
             {
@@ -81,6 +91,7 @@ public sealed partial class TrialTests
             }
             Assert.Equal(1, renders);
             Assert.Equal(2, wire.Files.Count);
+            Assert.Equal(original, AttachmentIds(sent));
             var next = now.AddMinutes(_usage ? 15 : 5);
             sent = await EmbeddedAsync();
             card = card with { Trend = await RenderAsync(next) };
@@ -90,6 +101,8 @@ public sealed partial class TrialTests
             Assert.Equal(card.Trend!.Name, wire.Files.Last());
             Assert.Equal(card.Trend.Bytes.Length, wire.FileSizes.Last());
             Assert.Equal(2, sent.Attachments.Count);
+            Assert.Equal(original[wire.Files[0]], AttachmentIds(sent)[wire.Files[0]]);
+            Assert.NotEqual(original[wire.Files[1]], AttachmentIds(sent)[card.Trend.Name]);
             string failure = _usage ? "offline" : "database";
             await WriteAsync(sent, card with { Banner = failure });
             Assert.Equal(Picture.Banner(failure).Name, wire.Files[3]);
@@ -115,8 +128,10 @@ public sealed partial class TrialTests
             wire.RejectImage = true;
             var newer = card with { Trend = await RenderAsync(next.AddMinutes(16)), Embed = Build(120).Embed };
             await WriteAsync(moved, newer);
-            Assert.Contains(moved.Attachments, _a => _a.Filename == card.Trend.Name);
-            Assert.Contains(PanelLayout.Box(moved)!.Components.OfType<TextDisplayComponent>(), _t => _t.Content.Contains(newer.Embed.Fields[1].Value));
+            Assert.DoesNotContain(moved.Attachments, _a => _a.Filename == card.Trend.Name);
+            Assert.DoesNotContain(PanelLayout.Images(PanelLayout.Box(moved)!), _url => _url.EndsWith(card.Trend.Name, StringComparison.Ordinal));
+            var fallback = string.Join("\n", PanelLayout.Box(moved)!.Components.OfType<TextDisplayComponent>().Select(_t => _t.Content));
+            Assert.Contains(newer.Embed.Fields[1].Value, fallback);
             if (_usage)
             {
                 Assert.True(wire.Mentions!["users"]?.AsArray().Count is null or 0);
@@ -124,16 +139,31 @@ public sealed partial class TrialTests
             }
             else
             {
+                Assert.Contains("Gateway", fallback);
+                Assert.Contains("CPU", fallback);
+                Assert.Contains("RSS", fallback);
+                Assert.Contains("Watch", fallback);
                 wire.RejectImage = false;
-                foreach (var key in new[] { "backup", "manual", "update", "backup" })
+                await WriteAsync(moved, newer);
+                Assert.Contains(moved.Attachments, _a => _a.Filename == newer.Trend!.Name);
+                foreach (var key in new[] { "backup", "bot", "manual", "update", "backup" })
                 {
-                    var page = Admin.Panel(key, Backup.Unknown, null, null, true);
+                    var page = key == "bot" ? card : Admin.Panel(key, Backup.Unknown, null, null, true);
+                    if (key == "backup")
+                    {
+                        using var canvas = new CardCanvas(art, [], default);
+                        page = page with { Trend = Picture.Graph(canvas.BackupImage(page.Body!), "backup-body") };
+                    }
                     int before = wire.Files.Count;
+                    int edits = wire.Edits;
                     await WriteAsync(moved, page);
                     await WriteAsync(moved, page);
-                    Assert.Equal(before + 1, wire.Files.Count);
-                    Assert.Equal(Picture.Banner(page.Banner!).Name, Assert.Single(moved.Attachments).Filename);
-                    Assert.Single(PanelLayout.Images(PanelLayout.Box(moved)!));
+                    var expected = new List<string> { Picture.Banner(page.Banner!).Name };
+                    if (page.Trend != null) { expected.Add(page.Trend.Name); }
+                    Assert.Equal(edits + 1, wire.Edits);
+                    Assert.Equal(expected, wire.Files.Skip(before));
+                    Assert.Equal(expected.Order(), moved.Attachments.Select(_a => _a.Filename).Order());
+                    Assert.Equal(expected, PanelLayout.Images(PanelLayout.Box(moved)!).Select(_url => _url.Split('/')[^1]));
                 }
                 await WriteAsync(moved, card, false);
                 Assert.Empty(moved.Attachments);
@@ -161,6 +191,20 @@ public sealed partial class TrialTests
                     Assert.Contains("PanelStore.cs L", trace);
                     Assert.DoesNotContain("panel changed", trace);
                     Assert.DoesNotContain("미확인", trace);
+                    int uploads = wire.Files.Count;
+                    await WriteAsync(message, Admin.Error(_entry.Item, "panel:latest"));
+                    Assert.Equal(uploads, wire.Files.Count);
+                    var ok = _entry.Item with { State = Recovery.Recovered, Started = now, KoreanTime = now.AddMinutes(2) };
+                    wire.RejectImage = true;
+                    var plain = await WriteAsync(message, Admin.Error(ok, "panel:latest"));
+                    Assert.Empty(plain.Attachments);
+                    Assert.True(Admin.MatchesIncident(ChannelMessage.Body(plain)!, ok));
+                    wire.RejectImage = false;
+                    var restored = await WriteAsync(plain, Admin.Error(ok, "panel:latest"));
+                    Assert.Equal(message.Id, restored.Id);
+                    Assert.Equal(Picture.Banner("incident-ok").Name, Assert.Single(restored.Attachments).Filename);
+                    var missing = await WriteAsync(null, Admin.Error(ok, "panel:latest") with { Banner = "missing-asset" });
+                    Assert.True(Admin.MatchesIncident(ChannelMessage.Body(missing)!, ok));
                     return message.Id;
                 });
             }
@@ -189,7 +233,8 @@ public sealed class ChannelTests(ITestOutputHelper _output)
         byte[] Draw(bool _usage)
         {
             using var canvas = new CardCanvas(art, [], default);
-            return _usage ? canvas.ActivityImage(samples.Read(a, now), now, now) : canvas.ConsoleImage(points, true, now);
+            return _usage ? canvas.ActivityImage(samples.Read(a, now), now, now) :
+                canvas.ConsoleImage(points, Admin.Panel("bot", Backup.Unknown, null, null, true, _bot: points[^1]).Body!);
         }
         foreach (bool usage in new[] { false, true })
         {
@@ -211,7 +256,8 @@ public sealed class ChannelTests(ITestOutputHelper _output)
         var cache = new TrendCache(5);
         var first = await cache.ReadAsync(now, () => Draw(false), null, default);
         Assert.NotNull(first);
-        Assert.Same(first, await cache.ReadAsync(now.AddMinutes(5), () => throw new IOException(), null, default));
+        Assert.Null(await cache.ReadAsync(now.AddMinutes(5), () => throw new IOException(), null, default));
+        Assert.NotNull(await cache.ReadAsync(now.AddMinutes(5).AddSeconds(30), () => Draw(false), null, default));
         var mixing = new DiscordBot.Worker.MusicMix();
         var pcm = new byte[3840];
         var times = new double[5000];

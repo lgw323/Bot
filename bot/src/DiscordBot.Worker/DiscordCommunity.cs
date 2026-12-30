@@ -17,8 +17,15 @@ internal static class DiscordCommunity
         else if (_reply.File != null)
         {
             using var file = _reply.File.Open();
-            var sent = await _interaction.FollowupWithFileAsync(file, ephemeral: _reply.Private, options: _options, allowedMentions: AllowedMentions.None);
-            if (!_reply.Private) { _run?.Own(sent); }
+            try
+            {
+                var sent = await _interaction.FollowupWithFileAsync(file, ephemeral: _reply.Private, options: _options, allowedMentions: AllowedMentions.None);
+                if (!_reply.Private) { _run?.Own(sent); }
+            }
+            catch (Discord.Net.HttpException error) when (_reply.Card != null && (int)error.HttpCode is 400 or 403 or 413)
+            {
+                await RespondAsync(_interaction, _reply with { File = null }, _options, _run);
+            }
         }
         else if (_interaction.HasResponded)
         {

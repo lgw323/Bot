@@ -276,7 +276,7 @@ public sealed partial class TrialTests
                 if (OmitTrend)
                 {
                     var files = result["attachments"]!.AsArray();
-                    foreach (var item in files.Where(_a => _a!["filename"]!.ToString().StartsWith("trend-", StringComparison.Ordinal)).ToList())
+                    foreach (var item in files.Where(_a => !_a!["filename"]!.ToString().StartsWith("panel-", StringComparison.Ordinal)).ToList())
                     { files.Remove(item); }
                 }
                 if (WrongOwner)

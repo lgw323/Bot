@@ -161,6 +161,10 @@ internal sealed partial class CommunityCards : IDisposable
         return images;
     }
 
+    // 표시용 추정치다. 메시지 내용이나 지급 방식을 바꾸지 않는다.
+    private const decimal C_XpPerCharacter = 2.3m;
+    internal static long EstimatedCharacters(long _xp) => (long)Math.Round(_xp / C_XpPerCharacter);
+
     internal Task<CardFile?> ProfileAsync(string _server, Standing _row, CancellationToken _token) =>
         RenderAsync("profile", [_row.Person], _canvas => _canvas.Profile(_server, _row), _token);
 

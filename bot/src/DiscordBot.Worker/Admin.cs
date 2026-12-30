@@ -6,26 +6,30 @@ namespace DiscordBot.Worker;
 
 internal sealed record Backup(string Result, string Point, string Next, string Retry, string Goal, string Deployment)
 {
-    internal string Steps { get; init; } = "생성 · 원격 게시 · 복원 검증 · 보존 정리 미확인";
+    internal PanelCheck[] Checks { get; init; } = Stages("", "미확인", false);
+    internal string Steps => $"생성 {Checks[0].State} → 원격 게시 {Checks[1].State}\n복원 검증 {Checks[2].State} → 보존 정리 {Checks[3].State}";
 
-    private static string Stages(string _phase, string _result, bool _verified)
+    private static PanelCheck[] Stages(string _phase, string _result, bool _verified)
     {
-        string[] labels = ["생성", "원격 게시", "복원 검증", "보존 정리"];
+        string[] labels = ["백업 생성", "원격 저장", "복원 검증", "보존 정리"];
         int active = _phase switch { "snapshot" => 0, "publish" => 1, "verify" => 2, "rotation" => 3, _ => -1 };
-        string Stage(int _i)
+        PanelCheck Stage(int _i)
         {
-            string status = _verified && (_i < 3 || active == 3) || _i < active && _result != "성공" ? "확인" :
+            string status = _verified && (_i < 3 || active == 3) || active >= 2 && _i < active && _result != "성공" ? "확인" :
                 _i != active ? "미확인" : _result == "실행 중" ? "진행 중" :
                 _result.Contains("실패", StringComparison.Ordinal) ? "실패" : "미확인";
-            return $"{labels[_i]} {status}";
+            return new(labels[_i], status);
         }
-        return $"{Stage(0)} → {Stage(1)}\n{Stage(2)} → {Stage(3)}";
+        return [Stage(0), Stage(1), Stage(2), Stage(3)];
     }
 
     internal BackupSignal? Signal { get; init; }
     internal string? Attempted { get; init; }
     internal string LastSuccess { get; init; } = "미확인";
     internal string Verified { get; init; } = "미확인";
+    internal DateTimeOffset? PointAt { get; init; }
+    internal DateTimeOffset? VerifiedAt { get; init; }
+    internal DateTimeOffset? NextAt { get; init; }
     internal long Age { get; init; } = -1;
     internal static Backup Unknown { get; } = new("미확인", "미확인", "미확인", "미확인", "미확인", "미확인");
 
@@ -85,11 +89,15 @@ internal sealed record Backup(string Result, string Point, string Next, string R
                 !valid ? "미확인" : _now - data >= 90000 ? "복구 목표 도달 또는 초과" : "목표 이내",
                 !valid ? "미확인" : _now - data < 21600 ? "시간 조건 충족" : "시간 조건 미충족")
             {
-                Steps = known && result != "미확인" && !result.Contains("검증 미확인", StringComparison.Ordinal) ?
-                    Stages(phase, result, result == "성공" && verified >= attempted) : Unknown.Steps,
+                Checks = known && result != "미확인" && !result.Contains("검증 미확인", StringComparison.Ordinal) ?
+                    Stages(phase, result, result == "성공" && verified >= attempted) : Unknown.Checks,
                 Attempted = known ? Stamp(attempted) : null,
                 LastSuccess = success > 0 && success <= _observed ? Stamp(success) : "미확인",
                 Verified = valid ? Stamp(verified) : "미확인",
+                PointAt = valid ? DateTimeOffset.FromUnixTimeSeconds((long)data) : null,
+                VerifiedAt = valid ? DateTimeOffset.FromUnixTimeSeconds((long)verified) : null,
+                NextAt = _timerActive && _next > _now && _next < 4102444800 && !next.Contains("누락", StringComparison.Ordinal)
+                    ? DateTimeOffset.FromUnixTimeSeconds(_next.Value) : null,
                 Age = valid ? (long)(_now - data) : -1,
                 Signal = known ? BackupSignal.Read(row, status, phase, (long)attempted, valid ? (long)verified : 0,
                     valid ? (long)data : 0, waiting ? (long)due : 0) : null
@@ -146,6 +154,7 @@ internal sealed record Card(Embed Embed, MessageComponent? Components = null)
     internal string? Banner { get; init; }
     internal bool Panel { get; init; }
     internal bool HasTrend { get; init; }
+    internal PanelBody? Body { get; init; }
     internal Picture? Trend { get; init; }
 }
 internal static partial class Admin
@@ -154,9 +163,9 @@ internal static partial class Admin
     internal const string C_Expired = "확인이 만료되었거나 이미 처리되었습니다. 제어판에서 다시 확인해 주세요.";
     internal static readonly Dictionary<string, string> S_Menu = new()
     {
-        ["bot"] = "Discord Bot",
-        ["backup"] = "백업",
-        ["update"] = "업데이트",
+        ["bot"] = "봇 상태",
+        ["backup"] = "백업 상태",
+        ["update"] = "배포 상태",
         ["manual"] = "수동 요청"
     };
 
@@ -165,28 +174,30 @@ internal static partial class Admin
         ReleaseStatus? _release = null, DateTimeOffset? _observed = null)
     {
         var embed = new EmbedBuilder().WithTitle(PanelLayout.C_Title).WithDescription($"**{S_Menu[_key]}**")
-            .WithColor(0xf58232).WithFooter((_simulate ? "개발 시험 · 합성 상태 · 모의 요청 전용" : "읽기 전용 제어판") + (_nonce == null ? "" : " · 패널: " + _nonce));
+            .WithColor(0xf58232).WithFooter((_simulate ? "개발 시험 · 합성 상태 · 모의 요청 전용" : "조회 전용") + (_nonce == null ? "" : " · 패널: " + _nonce));
+        PanelBody? body = null;
         string? banner = null;
         switch (_key)
         {
             case "bot":
                 bool stale = _bot == null || ((_now ?? _bot.Observed) - _bot.Observed).TotalSeconds is < 0 or > 60;
                 banner = stale ? "pending" : _database == "장애" ? "database" :
-                    !_connected || _database != "정상" || _watch != "정상" || _bot?.Registered != true || _bot.MusicReady == false || _bot.Latency <= 0 ||
+                    !_connected || _database != "정상" || _watch != "정상" || _bot?.Registered != true || _bot.MusicReady != true || _bot.Latency <= 0 ||
                     _bot.Cpu == null || _bot.Rss == null ? "pending" : _restored ? "restored" : "online";
                 string connection = _bot != null && stale ? "관측 지연 · 재확인 필요" : _connected ? "연결됨" : "연결 미확인";
                 embed.WithColor(banner switch { "database" => 0xff7764u, "pending" => 0xffc16au, "restored" => 0x63e1b2u, _ => 0xff9148u });
                 string recovery = banner == "restored" ? "복구 확인 · " : "";
-                string music = _bot?.MusicReady switch { true => "준비 완료", false => "준비 전", _ => "미확인" };
+                string music = stale ? "미확인" : _bot?.MusicReady switch { true => "준비 완료", false => "준비 전", _ => "미확인" };
+                body = PanelBody.Bot(_bot, stale, _connected, _database, _watch, music, recovery);
                 embed.WithDescription($"## {recovery}Discord {connection}\n가동 **{_bot?.Duration ?? "미확인"}**  ·  음악 **{music}**")
-                    .AddField("서비스", $"공유 DB  {(stale ? "현재 상태 미확인" : _database)} · 명령 등록 {(_bot?.Registered == true ? "완료" : "미확인")} · Watch 초대 정리 {_watch}\n-# 실제 음악 청취 여부는 별도 확인", true);
+                    .AddField("서비스", body.Services + "\n-# 실제 음악 청취 여부는 별도 확인", true);
                 if (_bot != null)
                 {
                     string latency = _connected && _bot.Latency > 0 ? $"{_bot.Latency} ms" : "미확인";
                     string usage = _bot is { Cpu: { } cpu, Rss: { } rss } ?
-                        $"CPU **{cpu:F1}%**   ·   RSS **{rss:F1} MiB**\n-# CPU 평균은 1코어 기준" : _bot.Usage;
+                        $"CPU **{cpu:F1}%**   ·   RSS **{rss:F1} MiB**\n-# 시작 후 CPU 평균은 1코어 기준" : _bot.Usage;
                     embed.AddField("실시간 지표", $"Gateway **{latency}**   ·   {usage}")
-                        .AddField("최근 사건", _bot.Recent, true)
+                        .AddField("최근 사건", string.IsNullOrWhiteSpace(_bot.Recent) ? "기록 없음" : _bot.Recent, true)
                         .AddField("릴리스", $"`{_bot.Version}`\n-# {Time(_bot.Observed)} KST · <t:{_bot.Observed.ToUnixTimeSeconds()}:R> · 1분 경과 시 재확인", true);
                 }
                 break;
@@ -196,17 +207,13 @@ internal static partial class Admin
                 bool verified = signal?.Success == true && _backup.Result == "성공";
                 bool overdue = _backup.Age >= 90000 || _backup.Next.Contains("누락", StringComparison.Ordinal);
                 banner = failure && signal?.Waiting != true ? "vault-fault" : verified && !overdue ? "vault" : "vault-check";
-                string age = _backup.Age < 0 ? "경과 미확인" : $"{_backup.Age / 3600}시간 {_backup.Age / 60 % 60}분 경과";
-                string gauge = "";
-                if (_backup.Age >= 0)
-                {
-                    int used = (int)Math.Min(12, _backup.Age * 12 / 90000);
-                    gauge = $"\n{new string('▰', used)}{new string('▱', 12 - used)}  **{_backup.Age / 900}%** 경과";
-                }
-                string headline = verified && overdue ? _backup.Age >= 90000 ? "복구 목표 초과" : "직전 예약 누락" : _backup.Result;
+                body = PanelBody.BackupReport(_backup, verified, failure, overdue, _observed, _now ?? _observed);
+                string age = body.AgeText + " 경과";
+                string headline = verified && overdue ? _backup.Age >= 90000 ? _backup.Goal : "직전 예약 누락" :
+                    !verified && _backup.Result == "성공" ? "최근 검증 미확인" : _backup.Result;
                 string reason = signal is { Success: false } ? "\n" + BackupSignal.Reason(signal.Code) : "";
                 embed.WithDescription($"## 백업 · {headline}{reason}\n복원 가능 시점  **{_backup.Point}**")
-                    .AddField("복구 목표 25시간", $"{age} · {_backup.Goal}{gauge}\n배포 전 6시간 미만  ·  {_backup.Deployment}")
+                    .AddField("복구 목표 25시간", $"{age} · {_backup.Goal}\n배포 전 6시간 미만  ·  {_backup.Deployment}")
                     .AddField("처리 단계", _backup.Steps + $"\n-# 최근 복원 검증  {_backup.Verified}")
                     .AddField("최근 시도", $"{_backup.Attempted ?? "미확인"}\n**마지막 성공**  {_backup.LastSuccess}", true)
                     .AddField("다음 정기 예약", $"{_backup.Next}\n**자동 재시도**  {_backup.Retry}", true);
@@ -278,17 +285,23 @@ internal static partial class Admin
         var select = new SelectMenuBuilder().WithCustomId("ops:v2:service").WithPlaceholder("Bot 관리 항목 선택");
         foreach (var item in S_Menu)
         {
-            select.AddOption(item.Value, item.Key, isDefault: item.Key == _key);
+            select.AddOption(item.Value, item.Key, emote: new Emoji(item.Key switch
+            {
+                "bot" => "📊",
+                "backup" => "💾",
+                "update" => "📦",
+                _ => "🛠️"
+            }), isDefault: item.Key == _key);
         }
         var components = new ComponentBuilder().WithSelectMenu(select)
-            .WithButton("상태 새로고침", "ops:v2:refresh", row: 1);
+            .WithButton("새로고침", "ops:v2:refresh", emote: new Emoji("🔄"), row: 1);
         if (_simulate)
         {
             components.WithButton("재시작 · 모의", "ops:v2:restart", ButtonStyle.Secondary, row: 1)
                 .WithButton("업데이트 · 모의", "ops:v2:update", ButtonStyle.Secondary, row: 1)
                 .WithButton("백업 · 비활성", "ops:v2:backup", ButtonStyle.Secondary, disabled: true, row: 1);
         }
-        return new(embed.Build(), components.Build()) { Panel = true, Banner = banner, HasTrend = _key == "bot" };
+        return new(embed.Build(), components.Build()) { Panel = true, Banner = banner, HasTrend = body != null, Body = body };
     }
 
     internal static Card Invite(Room _room, bool _admin, string _origin, ulong _owner, ulong _guild)

@@ -74,12 +74,12 @@ public sealed partial class CodexTests
         using var voice = new Voice(f.Db, f.Config, f.Clock);
         await voice.StartAsync(ct);
         await voice.ReadyAsync("s", [new(7, 3, 9, false)], ct);
-        var snapshot = Task.Run(() =>
+        var snapshot = Task.Run(async () =>
         {
             using var source = f.Open();
             using var target = new SqliteConnection("Data Source=:memory:");
             target.Open();
-            source.BackupDatabase(target);
+            await Lab.CopySnapshotAsync(() => source.BackupDatabase(target));
             using var check = target.CreateCommand();
             check.CommandText = "PRAGMA integrity_check";
             Assert.Equal("ok", check.ExecuteScalar());

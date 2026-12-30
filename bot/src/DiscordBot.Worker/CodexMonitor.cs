@@ -34,6 +34,8 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         }
         var state = JsonSerializer.Deserialize<CodexState>(File.ReadAllBytes(file.FullName), S_Json);
         if (state is not { Version: 1 } || state.Destination != destination || !state.Activity.Valid || state.Panel is { Valid: false } || state.Cases.Count > 512 ||
+            state.Repost is { } repost && (repost.Plan.Length != 64 || repost.Receipt.Length != 16 ||
+                repost.Remaining.Length > 100 || repost.Remaining.Any(_t => _t.Id == 0 || _t.Receipt.Length != 16)) ||
             state.Cases.Any(_case => _case == null || _case.Keys.Count is < 1 or > 16 ||
                 !_case.Keys.Contains(_case.Current.Id) || !Enum.IsDefined(_case.Current.Kind) ||
                 _case.LegacyMessage != null && _case.ComponentMessage != null ||
@@ -127,7 +129,8 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
         state.Activity.Begin(state.FeedNext, now);
         M_Stage = CodexFault.Http;
         M_Editing = false;
-        try { await PollAsync(state, now, _token); }
+        CodexSnapshot snapshot;
+        try { snapshot = await PollAsync(state, now, _token); }
         catch (Exception error) when (!_token.IsCancellationRequested && !StorageError)
         {
             // 판정 도중 예외가 난 객체의 일부 변경은 기록하지 않는다.
@@ -146,9 +149,14 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
             Save(saved);
             throw;
         }
+        // A maintenance/readback fault must not block normal notification delivery or reconciliation.
+        if (!snapshot.Feed && _channel is ICodexArchive archive)
+        {
+            await ReviewAsync(state, snapshot, archive, _token);
+        }
     }
 
-    private async Task PollAsync(CodexState _state, DateTimeOffset _now, CancellationToken _token)
+    private async Task<CodexSnapshot> PollAsync(CodexState _state, DateTimeOffset _now, CancellationToken _token)
     {
         var state = _state;
         var now = _now;
@@ -239,6 +247,32 @@ internal sealed class CodexMonitor(CodexRoute _route, TimeProvider _clock, HttpC
             entry.Finish(now, entry.Message);
             Save(state);
         }
+        return snapshot;
+    }
+
+    // Only a private operator request enables Discord maintenance. Never infer consent from restored state.
+    private async Task ReviewAsync(CodexState _state, CodexSnapshot _snapshot, ICodexArchive _archive, CancellationToken _token)
+    {
+        var request = new FileInfo(Path.Combine(_route.Root.FullName, "ui-v2.request"));
+        if (!request.Exists) { return; }
+        if (request.LinkTarget != null || request.Length is < 1 or > 96 ||
+            !OperatingSystem.IsWindows() && request.UnixFileMode != C_Private) { throw new InvalidDataException(); }
+        string command = (await File.ReadAllTextAsync(request.FullName, _token)).Trim();
+        bool auto = command == "auto-v2";
+        if (!auto && command != "review-v2" && !System.Text.RegularExpressions.Regex.IsMatch(command, @"\Aapply-v2 [0-9a-f]{64}\z"))
+        {
+            throw new InvalidDataException();
+        }
+        if (auto && !_state.Cases.Any(_c => CodexMaintenance.Expired(_c, _clock.GetUtcNow()) && _c.History.Count > 0)) { return; }
+        if (command.StartsWith("apply-v2 ", StringComparison.Ordinal) && _state.Repost is { Message: not null, Remaining.Length: 0 }) { return; }
+        var result = await CodexMaintenance.RunAsync(_state, _snapshot, _clock.GetUtcNow(), _archive, command,
+            () => Save(_state), _token);
+        var report = new FileInfo(Path.Combine(_route.Root.FullName, "ui-v2.result"));
+        if (report.LinkTarget != null) { throw new InvalidDataException(); }
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows()) { options.UnixCreateMode = C_Private; }
+        using var stream = new FileStream(report.FullName, options);
+        JsonSerializer.Serialize(stream, new { At = _clock.GetUtcNow(), Result = result });
     }
 }
 

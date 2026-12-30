@@ -385,7 +385,7 @@ public sealed class Phase6Tests
         Assert.Contains("차단", card.Embed.Fields[0].Value);
         Assert.Equal("미확인", card.Embed.Fields[1].Value);
         var menu = card.Components!.Components.OfType<ActionRowComponent>().SelectMany(_x => _x.Components).OfType<SelectMenuComponent>().Single();
-        Assert.Equal(new[] { "Discord Bot", "백업", "업데이트", "수동 요청" }, menu.Options.Select(_x => _x.Label));
+        Assert.Equal(new[] { "봇 상태", "백업 상태", "배포 상태", "수동 요청" }, menu.Options.Select(_x => _x.Label));
         string[] ids = ["ops:v2:service", "ops:v2:update", "ops:v2:restart", "ops:v2:backup", "ops:v2:refresh"];
         Assert.True(Panel.IsPanel(1, 1, card.Embed.Title, ids));
         Assert.False(Panel.IsPanel(2, 1, card.Embed.Title, ids));

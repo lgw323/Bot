@@ -24,6 +24,7 @@ internal sealed class CardArt : IDisposable
         SKTypeface.FromFile(Path.Combine(AppContext.BaseDirectory, "CardFonts", _file)) ?? throw new InvalidDataException("font");
 
     internal SKTypeface Text { get; }
+    internal SKTypeface Light { get; }
     internal SKTypeface Bold { get; }
     internal SKTypeface Digits { get; } = Font("BarlowCondensed-Bold.ttf");
     internal SKBitmap Grid { get; } = new(1200, 720);
@@ -35,6 +36,7 @@ internal sealed class CardArt : IDisposable
         SKTypeface Weight(int _weight) => font.Clone([new SKFontVariationPositionCoordinate { Axis = axis, Value = _weight }])
             ?? throw new InvalidDataException("weight");
         Text = Weight(460);
+        Light = Weight(380);
         Bold = Weight(790);
         using var canvas = new SKCanvas(Grid);
         using var gradient = SKShader.CreateLinearGradient(new(1000, 0), new(900, 620),
@@ -131,6 +133,7 @@ internal sealed class CardArt : IDisposable
     {
         Grid.Dispose();
         Text.Dispose();
+        Light.Dispose();
         Bold.Dispose();
         Digits.Dispose();
     }

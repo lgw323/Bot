@@ -120,7 +120,7 @@ internal static class CodexPanel
         }
         else if (status == "정상 감시 중" && !_storage) { description += "\n현재 확인된 리셋 예고가 없습니다."; }
         else { description += "\n마지막 확인 기준 · 현재 혜택 미확인"; }
-        embed.WithDescription("## " + description);
+        embed.WithDescription("### " + (banner is "offline" or "delivery" or "delayed" ? "⚠️ " : "🔎 ") + description);
 
         string Probe(string _name, CodexProbe _p)
         {

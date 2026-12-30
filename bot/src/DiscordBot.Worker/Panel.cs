@@ -99,7 +99,9 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
 
     private readonly PanelSamples M_Samples = new();
     private CardArt? M_Art;
-    private readonly TrendCache M_Trend = new(5);
+    private SkiaSharp.SKImage? M_TrendLayer;
+    private BotSnapshot[] M_Graph = [];
+    private (string Key, Picture Image)? M_LastBody;
     private bool M_Degraded;
     private DateTimeOffset M_RecoveryUntil;
     private ulong M_LastNotice;
@@ -140,14 +142,37 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
             M_Degraded = false;
         }
         var channel = ChannelForAdmin();
-        if (card.HasTrend && channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles)
+        if (card.Body is { } body && channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles)
         {
-            var graph = await M_Trend.ReadAsync(now, () =>
+            bool bot = M_Selection == "bot";
+            if (bot && (M_Graph.Length == 0 || now < M_Graph[^1].Observed || now >= M_Graph[^1].Observed.AddMinutes(5)))
             {
-                using var canvas = new CardCanvas(M_Art ??= new CardArt(), [], _token);
-                return canvas.ConsoleImage(points, live, now);
-            }, _log, _token);
-            card = card with { Trend = graph };
+                M_TrendLayer?.Dispose();
+                M_TrendLayer = null;
+                M_Graph = points;
+                M_LastBody = null;
+            }
+            if (bot && M_Graph[^1].Observed != snapshot.Observed)
+            {
+                body = body with { Details = body.Details + $" · 추세 {M_Graph[^1].Observed.ToOffset(TimeSpan.FromHours(9)):HH:mm:ss}" };
+            }
+            string key = M_Selection + body.Alt;
+            if (M_LastBody?.Key != key)
+            {
+                var png = await PanelSamples.RenderAsync(() =>
+                {
+                    using var canvas = new CardCanvas(M_Art ??= new CardArt(), [], _token);
+                    if (!bot) { return canvas.BackupImage(body); }
+                    if (M_TrendLayer == null)
+                    {
+                        using var layer = new CardCanvas(M_Art, [], _token);
+                        M_TrendLayer = layer.TrendLayer(M_Graph);
+                    }
+                    return canvas.ConsoleImage(M_Graph, body, M_TrendLayer);
+                }, _log, _token);
+                M_LastBody = png == null ? null : (key, Picture.Graph(png, M_Selection + "-body"));
+            }
+            card = card with { Trend = M_LastBody?.Image, Body = body };
         }
         channel = ChannelForAdmin();
         return await ChannelMessage.WriteAsync(channel, _existing, card, channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles, Options(_token));
@@ -220,6 +245,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                 if (Nonce(found) != entry.Nonce || !Owns(found) && !(found.Embeds.Count == 1 &&
                     IsPreviousPanel(found.Author.Id, _site.App, found.Embeds.Single().Title, found.Components)))
                 { throw new InvalidDataException("panel ownership"); }
+                if (M_Panel == null) { M_Selection = PanelLayout.Selection(PanelLayout.Rows(found)) ?? M_Selection; }
                 M_Panel = found;
                 M_Nonce = entry.Nonce;
                 bool due = M_MoveAt <= _clock.GetUtcNow() && M_LastNotice > stored;
@@ -244,6 +270,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                 var confirmed = await FetchAsync(match.Id);
                 if (confirmed == null || !Owns(confirmed) || Nonce(confirmed) != Nonce(match)) { throw new InvalidDataException("panel reconciliation"); }
                 entry = entry == null ? M_Store.Claim(Nonce(confirmed), confirmed.Id) : M_Store.Published(entry.Nonce, confirmed.Id);
+                M_Selection = PanelLayout.Selection(PanelLayout.Rows(confirmed)) ?? M_Selection;
                 M_Panel = confirmed;
                 foreach (var newer in messages.Where(_m => NoticeAfter(_m, confirmed.Id))) { Notice(newer.Id); }
             }
@@ -253,6 +280,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                 // The POST may have succeeded. Keep the previous verified screen usable, never repeat this generation.
                 if (entry.Previous is ulong old && await FetchAsync(old) is { } fallback && Owns(fallback) && Nonce(fallback) is { } generation)
                 {
+                    M_Selection = PanelLayout.Selection(PanelLayout.Rows(fallback)) ?? M_Selection;
                     M_Panel = await DisplayAsync(fallback, generation, _token);
                     M_Nonce = generation;
                 }
@@ -379,8 +407,9 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
             {
                 await M_Outcome.PollAsync(async (_card, _ct) =>
                 {
-                    var sent = await ChannelForAdmin().SendMessageAsync(embed: _card,
-                        components: Admin.Latest(), allowedMentions: AllowedMentions.None, options: Options(_ct));
+                    var target = ChannelForAdmin();
+                    var sent = await ChannelMessage.WriteAsync(target, null, OperationNotice.Message(_card),
+                        target.Guild.CurrentUser.GetPermissions(target).AttachFiles, Options(_ct));
                     Notice(sent.Id);
                 }, _token);
             }
@@ -673,6 +702,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
 
     public void Dispose()
     {
+        M_TrendLayer?.Dispose();
         M_Art?.Dispose();
         M_Edit.Dispose();
         M_Probe.Dispose();

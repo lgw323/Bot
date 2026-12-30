@@ -13,7 +13,7 @@ internal static partial class Lab
         for (int retries = 0; ; retries++)
         {
             try { _copy(); return retries; }
-            catch (Microsoft.Data.Sqlite.SqliteException error) when (error.SqliteErrorCode is 5 or 6 && retries < 4)
+            catch (Microsoft.Data.Sqlite.SqliteException error) when (error.SqliteErrorCode is 5 or 6 or 261 && retries < 4)
             { await Task.Delay(20 << retries); }
         }
     }

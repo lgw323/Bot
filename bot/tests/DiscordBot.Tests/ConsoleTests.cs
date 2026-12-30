@@ -1,4 +1,5 @@
 using Discord;
+using SkiaSharp;
 using System.Text.Json;
 
 namespace DiscordBot.Tests;
@@ -7,6 +8,175 @@ public sealed class ConsoleTests
 {
     private static string Body(Card _card) => _card.Embed.Title + _card.Embed.Description +
         string.Join("\n", _card.Embed.Fields.Select(_f => _f.Value));
+
+    [Theory]
+    [InlineData("bot")]
+    [InlineData("backup")]
+    public void HybridPanelsKeepFullWidthImagesAndNativeControls(string _key)
+    {
+        var card = Admin.Panel(_key, Backup.Unknown, null, null, true, _nonce: new string('b', 24));
+        var banner = Picture.Banner(card.Banner!);
+        var image = Picture.Graph([1, 2], _key + "-body");
+        card = card with { Trend = image };
+        var view = PanelLayout.Build(card, banner.Name, image.Name);
+        var box = Assert.IsType<ContainerComponent>(Assert.Single(view.Components));
+        var parts = box.Components.ToArray();
+        Assert.IsType<MediaGalleryComponent>(parts[0]);
+        var section = Assert.IsType<SectionComponent>(parts[1]);
+        var button = Assert.IsType<ButtonComponent>(section.Accessory);
+        Assert.Equal("ops:v2:refresh", button.CustomId);
+        Assert.Equal("새로고침", button.Label);
+        Assert.IsType<SeparatorComponent>(parts[2]);
+        Assert.IsType<MediaGalleryComponent>(parts[3]);
+        Assert.IsType<TextDisplayComponent>(parts[^2]);
+        var menu = Assert.IsType<SelectMenuComponent>(Assert.Single(Assert.IsType<ActionRowComponent>(parts[^1]).Components));
+        Assert.Equal("ops:v2:service", menu.CustomId);
+        Assert.Equal(_key, PanelLayout.Selection(parts));
+        Assert.Equal(_key, Assert.Single(menu.Options, _o => _o.IsDefault == true).Value);
+        Assert.Equal(["attachment://" + banner.Name, "attachment://" + image.Name], PanelLayout.Images(box));
+        foreach (var gallery in parts.OfType<MediaGalleryComponent>())
+        {
+            Assert.False(string.IsNullOrWhiteSpace(Assert.Single(gallery.Items).Description));
+        }
+        Assert.True(PanelLayout.Same(box, view));
+        Assert.False(PanelLayout.Same(box, PanelLayout.Build(card, banner.Name, null)));
+        Assert.False(PanelLayout.Same(box, PanelLayout.Build(card, image.Name, banner.Name)));
+        var fallback = Assert.IsType<ContainerComponent>(Assert.Single(PanelLayout.Build(card, null, null).Components));
+        Assert.Empty(PanelLayout.Images(fallback));
+        Assert.Equal(ChannelMessage.Controls(parts), ChannelMessage.Controls(fallback.Components));
+        var text = string.Join("\n", fallback.Components.OfType<TextDisplayComponent>().Select(_t => _t.Content));
+        Assert.Contains(_key == "bot" ? "Watch" : "보존 정리", text);
+        Assert.Contains("미확인", text);
+    }
+
+    [Theory]
+    [InlineData(0, 0, true, false)]
+    [InlineData(18000, 5, true, false)]
+    [InlineData(21599, 6, true, false)]
+    [InlineData(21600, 6, false, false)]
+    [InlineData(89999, 25, false, false)]
+    [InlineData(90000, 25, false, true)]
+    [InlineData(97200, 25, false, true)]
+    public void BackupGaugeAndPolicyUseVerifiedDataAge(int _seconds, int _filled, bool _deploy, bool _urgent)
+    {
+        var at = new Clock().Now;
+        long now = at.ToUnixTimeSeconds();
+        long data = now - _seconds;
+        var row = Backup.Read(JsonSerializer.Serialize(new
+        {
+            attempted = data - 1,
+            data,
+            verified = Math.Min(data + 480, now),
+            status = "success",
+            phase = "rotation",
+            daily = true
+        }), now, now, now + 3600, true);
+        var card = Admin.Panel("backup", row, null, null, true, _observed: at);
+        Assert.Equal(_seconds, card.Body!.Age);
+        Assert.Equal(_deploy, row.Deployment == "시간 조건 충족");
+        Assert.Equal(_urgent, row.Goal.Contains("초과"));
+        string text = Body(card);
+        Assert.Contains("6시간", text);
+        Assert.Contains(card.Embed.Fields, _f => _f.Name.Contains("25시간"));
+        Assert.DoesNotContain("▰", text);
+        if (_seconds > 90000) { Assert.Contains("27시간", text); }
+        using var art = new CardArt();
+        using var canvas = new CardCanvas(art, [], default);
+        using var bitmap = SKBitmap.Decode(canvas.BackupImage(card.Body));
+        Assert.Equal(904, bitmap.Width);
+        // 25개 막대의 중심에서 빈 칸과 채운 칸을 판독한다.
+        var empty = new SKColor(0x40, 0x41, 0x49);
+        for (int i = 0; i < 25; i++)
+        {
+            Assert.Equal(i >= _filled, bitmap.GetPixel(45 + 34 * i, 195) == empty);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    public void MissingOrFutureRestoreNeverShowsZeroAge(int? _offset)
+    {
+        long now = new Clock().Now.ToUnixTimeSeconds();
+        var row = Backup.Read(JsonSerializer.Serialize(new
+        {
+            attempted = now - 60,
+            data = now + _offset,
+            verified = now,
+            status = "success"
+        }), now, now, null, false);
+        Assert.Equal("미확인", row.Point);
+        Assert.Equal("미확인", row.Deployment);
+        Assert.Equal("미확인", row.Goal);
+        var card = Admin.Panel("backup", row, null, null, true);
+        Assert.Equal(-1, card.Body!.Age);
+        Assert.NotEqual("vault", card.Banner);
+        Assert.DoesNotContain("0시간", Body(card));
+    }
+
+    [Fact]
+    public void BackupFailureKeepsPreviousPointAndNeverAssumesRotation()
+    {
+        var at = new Clock().Now;
+        long now = at.ToUnixTimeSeconds();
+        Backup Read(string _status) => Backup.Read(JsonSerializer.Serialize(new
+        {
+            attempted = _status == "failed" ? now - 70 : now - 18005,
+            data = now - 18000,
+            verified = now - 17520,
+            success = now - 17510,
+            status = _status,
+            phase = _status == "failed" ? "publish" : "verify",
+            daily = true
+        }), now, now, now + 3600, true);
+        var previous = Read("success");
+        var latest = Read("failed");
+        Assert.Contains("보존 정리 미확인", previous.Steps);
+        var card = Admin.Panel("backup", latest, null, null, true, _observed: at);
+        Assert.Equal("vault-fault", card.Banner);
+        Assert.Equal(18000, card.Body!.Age);
+        Assert.Contains("생성 미확인", latest.Steps); // publish also covers the remote preflight.
+        Assert.Contains("원격 게시 실패", latest.Steps);
+        Assert.Equal(previous.Point, latest.Point);
+        Assert.NotEqual(latest.Point, latest.Verified);
+        Assert.NotEqual(latest.Point, latest.LastSuccess);
+        string text = Body(card);
+        Assert.Contains("실패", text);
+        Assert.Contains("마지막 성공", text);
+        Assert.Contains("04:00", text);
+        Assert.Contains("04:08", text);
+    }
+
+    [Fact]
+    public void ServiceChangesAreVisibleWithTheSameMeasurements()
+    {
+        var at = new Clock().Now;
+        var bot = new BotSnapshot("", "test", 32, true, "기록 없음")
+        { Observed = at, Cpu = 1.2, Rss = 86, MusicReady = true, Uptime = TimeSpan.FromHours(84) };
+        Card Create(string _database, bool _restored = false) =>
+            Admin.Panel("bot", Backup.Unknown, null, null, true, _database: _database, _watch: "정상",
+                _bot: bot, _now: at, _restored: _restored);
+        using var art = new CardArt();
+        Picture Image(Card _card)
+        {
+            using var canvas = new CardCanvas(art, [], default);
+            return Picture.Graph(canvas.ConsoleImage([bot], _card.Body!), "bot-body");
+        }
+        var normal = Create("정상");
+        var failed = Create("장애");
+        var delayed = Create("관측 지연");
+        var restored = Create("정상", true);
+        Assert.Equal("online", normal.Banner);
+        Assert.Equal("database", failed.Banner);
+        Assert.Equal("pending", delayed.Banner);
+        Assert.Equal("restored", restored.Banner);
+        var image = Image(normal);
+        Assert.Equal(image.Name, Image(Create("정상")).Name);
+        Assert.NotEqual(image.Name, Image(failed).Name);
+        Assert.NotEqual(image.Name, Image(delayed).Name);
+        Assert.Equal(image.Name, Image(restored).Name);
+        Assert.NotEqual(image.Name, Picture.Graph(image.Bytes, "backup-body").Name);
+    }
 
     [Fact]
     public void MenusUseOnlyObservedEvidenceAndHaveNoBotTrend()
@@ -34,7 +204,8 @@ public sealed class ConsoleTests
         foreach (var key in new[] { "manual", "update", "backup" })
         {
             var card = Build(key, "미확인");
-            Assert.False(card.HasTrend);
+            Assert.Equal(key == "backup", card.HasTrend);
+            Assert.Equal(key == "backup", card.Body != null);
             Assert.NotNull(card.Banner);
             Assert.Contains("KST", Body(card));
         }
@@ -204,7 +375,8 @@ public sealed class ConsoleTests
         Assert.Equal("", State(points));
         using var art = new CardArt();
         using var canvas = new CardCanvas(art, [], default);
-        var bytes = canvas.ConsoleImage(points, true, clock.Now);
+        var card = Admin.Panel("bot", Backup.Unknown, null, null, true, _bot: points[^1]);
+        var bytes = canvas.ConsoleImage(points, card.Body!);
         Assert.InRange(bytes.Length, 1000, 500000);
     }
 
@@ -363,9 +535,10 @@ public sealed class ConsoleTests
         Assert.DoesNotContain("private", safe);
     }
 
-    internal static async Task<IncidentStore.Row> PlaybackAsync(string _scenario)
+    internal static async Task<IncidentStore.Row> PlaybackAsync(string _scenario, DateTimeOffset? _at = null)
     {
         using var fixture = new Fixture();
+        if (_at.HasValue) { fixture.Clock.Now = _at.Value; }
         using var cache = new MediaCache(fixture.Root);
         var log = fixture.Log;
         var journal = new IncidentStore(fixture.Root, 1, 2, fixture.Clock);
