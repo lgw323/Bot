@@ -2,7 +2,8 @@
 
 ## 작업 시작
 
-1. [README](README.md)에서 실행 단위와 검증 경로를 파악한다. 로컬 중앙 기준은 상위 personal-services-standards/README.md의 0.2.0-rc.1 운영 개정 4, 디자인 개정 1이다. 관련 08-csharp.md, 09-operations.md, DESIGN.md와 프로젝트 예외를 확인한다. 독립 checkout에 공통본이 없을 때는 여기 기록한 계약을 적용한다.
+1. [README](README.md)에서 실행 단위와 검증 경로를 파악한다. 이 저장소는 `discord-bot`과 `watch-web`의 정식 원본이다. Watch는 [전용 안내](watch-server/README.md)도 확인한다.
+   - 변경·검토 전에 저장소 루트 기준 `../personal-services-standards/README.md`를 열고 작업별 해당 절을 직접 읽는다(0.2.0-rc.1 운영 개정 4·디자인 개정 1). 음악 등 C# Worker·Watch는 `../personal-services-standards/08-csharp.md` 2~3절, 화면은 같은 폴더의 `DESIGN.md`, 배포·복구는 `09-operations.md`에서 프로젝트 예외와 대조한다. 독립 checkout에 공통본이 없으면 미확인 범위를 밝히고 이 저장소의 계약을 적용한다.
 2. 관련 [제품 명세](docs/product-spec.md), [운영 절차](docs/operations.md), 소스·호출자·시험을 대조한다. 사용자 결정을 확인해 기존 구현을 재사용하고 중복 기능을 만들지 않는다. 구현과 설명이 다르면 승인 내역, Git, 배포 영수증과 시험을 근거로 정정한다.
 3. 변경 전 브랜치·추적·미추적·무시 파일과 작업 소유권을 확인한다. 동작이 바뀌는 버그 수정은 전후 차이를 설명하고 승인을 받는다. 원인 하나씩 기존 동작을 시험에 고정하고 관련 시험 후 전체 검증을 수행한다.
 
