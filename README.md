@@ -51,6 +51,8 @@ dotnet bot/src/DiscordBot.Worker/bin/Release/net10.0/DiscordBot.Worker.dll --sel
 
 ### 운영 연결 없는 점검
 
+기존 시험 봇을 재사용할 때는 [Windows 비공개 시험 봇](docs/operations.md#windows-비공개-시험-봇)에서 시작한다. 기본 사전 점검은 `pwsh -NoProfile -File bot/tests/Invoke-PrivateTrial.ps1`이다. 실제 시험과 미회수 자산 복구는 각각 별도 승인이 필요하다.
+
 고정 이력 검사가 있으므로 전체 Git 이력을 사용한다. 시험용 입력은 정식 원본 안의 Git 제외 경로에만 놓는다. 과거 버전은 Git에서 조회하고 시험용 사본은 종료 시 제거한다. 운영 백업과 검증한 복귀판은 별도로 보호한다.
 
 - `& $py -B tests/browser/watch_diagnostic.py --preflight`로 Watch 의존성과 빌드를 확인한다.
