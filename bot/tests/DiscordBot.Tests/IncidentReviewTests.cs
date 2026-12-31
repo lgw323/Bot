@@ -87,7 +87,7 @@ public sealed class IncidentReviewTests
         Card[] cards = [outage, retry, action, restored];
         foreach (var card in cards)
         {
-            Assert.False(card.Panel);
+            Assert.True(card.Report);
             Assert.NotNull(card.Components);
             Assert.NotNull(card.Banner);
             Assert.NotEmpty(Picture.Banner(card.Banner).Bytes);

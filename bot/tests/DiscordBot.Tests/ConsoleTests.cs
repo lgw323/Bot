@@ -312,8 +312,10 @@ public sealed class ConsoleTests
                 new("rtp_18_56_20_21_24_34_0_1", null)]
         };
         item = item with { Started = trail[^1].KoreanTime, Audio = new("voice_lost", 4006, ids[0], "voice_lost", 4021, ids[^1], 2, 1, true) };
-        var next = Admin.Error(item, "latest", trail, old).Embed;
-        Assert.InRange(next.Description.Length, 1, 4096);
+        var card = Admin.Error(item, "latest", trail, old);
+        var next = card.Embed;
+        var box = Assert.IsType<ContainerComponent>(Assert.Single(PanelLayout.Build(card, Picture.Banner(card.Banner!).Name, null).Components));
+        Assert.InRange(box.Components.OfType<TextDisplayComponent>().Sum(_t => _t.Content.Length), 1, 4000);
         Assert.Contains("생략", next.Description);
         Assert.Contains("처리 ", next.Description);
         Assert.Contains("발생 " + location.Class, next.Description);

@@ -78,6 +78,8 @@ internal static class ChannelMessage
     internal static async Task<IUserMessage> WriteAsync(IMessageChannel _channel, IUserMessage? _old, Card _card,
         bool _canAttach, RequestOptions _options, AllowedMentions? _mentions = null, MessageFlags _flags = MessageFlags.None)
     {
+        // Compatibility release reads and edits V2 before enabling new V2 reports.
+        bool panel = _card.Panel || _card.Report && _old != null && PanelLayout.Box(_old) != null;
         var previous = Files(_old);
         Picture? art = null;
         if (_card.Banner != null && (_canAttach || previous.Count > 0))
@@ -106,12 +108,12 @@ internal static class ChannelMessage
             string? banner = Include(art);
             string? trend = Include(graph);
             bool replace = add.Count > 0 || keep.Count != previous.Count;
-            var components = _card.Panel ? PanelLayout.Build(_card, banner, trend) : _card.Components!;
-            if (_old != null && !replace && (_card.Panel
+            var components = panel ? PanelLayout.Build(_card, banner, trend) : _card.Components!;
+            if (_old != null && !replace && (panel
                 ? PanelLayout.Box(_old) is { } old && PanelLayout.Same(old, components)
                 : Same(_old, _card, banner, trend))) { return _old; }
             var body = trend == null ? _card.Embed : _card.Embed.ToEmbedBuilder().WithImageUrl("attachment://" + trend).Build();
-            Embed[] embeds = _card.Panel ? [] : banner == null ? [body] :
+            Embed[] embeds = panel ? [] : banner == null ? [body] :
                 [new EmbedBuilder().WithColor(body.Color ?? new Color(0xf58232)).WithImageUrl("attachment://" + banner).Build(), body];
             var files = add.Select(_p => new FileAttachment(new MemoryStream(_p.Bytes, false), _p.Name)).ToList();
             try
@@ -122,7 +124,7 @@ internal static class ChannelMessage
                         ? await _channel.SendMessageAsync(embeds: embeds, components: components, allowedMentions: _mentions ?? AllowedMentions.None, options: _options, flags: _flags)
                         : await _channel.SendFilesAsync(files, embeds: embeds, components: components, allowedMentions: _mentions ?? AllowedMentions.None, options: _options, flags: _flags);
                 }
-                bool retain = replace || _card.Panel && keep.Count > 0 || previous.Count != _old.Attachments.Count;
+                bool retain = replace || panel && keep.Count > 0 || previous.Count != _old.Attachments.Count;
                 if (retain)
                 {
                     files.AddRange(keep.Select(_a => new FileAttachment(Stream.Null, ChannelRest.C_Keep + _a.Id + "_" + _a.Filename)));
@@ -131,7 +133,7 @@ internal static class ChannelMessage
                 {
                     _p.Embeds = embeds;
                     _p.Components = components;
-                    if (_card.Panel)
+                    if (panel)
                     {
                         if (!string.IsNullOrEmpty(_old.Content)) { _p.Content = null; }
                         _p.Flags = MessageFlags.ComponentsV2;

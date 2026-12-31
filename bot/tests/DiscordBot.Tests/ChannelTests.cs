@@ -8,6 +8,84 @@ namespace DiscordBot.Tests;
 public sealed partial class TrialTests
 {
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task IncidentReceiptAcrossRestartAsync(int _embeds)
+    {
+        var site = TestServer.Parse(Config());
+        var wire = new Wire(site) { Samples = true, ImagePermission = true };
+        using var client = new DiscordSocketClient(new DiscordSocketConfig
+        {
+            GatewayHost = "wss://local.invalid",
+            WebSocketProvider = () => wire,
+            RestClientProvider = _ => new ChannelRest(wire),
+            AlwaysDownloadDefaultStickers = false
+        });
+        await client.LoginAsync(TokenType.Bot, site.Secret, validateToken: false);
+        try
+        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.Ready += () => { ready.TrySetResult(); return Task.CompletedTask; };
+            await client.StartAsync();
+            await wire.Open.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await wire.FeedAsync(new { op = 10, d = new { heartbeat_interval = 40000 } });
+            await wire.FeedAsync(new { op = 0, s = 1, t = "READY", d = wire.Ready() });
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            site.ProductionRoles = (await client.Rest.GetGuildUserAsync(site.Guild, site.Production)).RoleIds;
+            using var f = new Fixture();
+            using var voice = new Voice(f.Db, f.Config, f.Clock);
+            var channel = client.GetGuild(site.Guild).GetTextChannel(site.AdminChannel);
+            IncidentStore Open() => new(f.Root, site.App, channel.Id, f.Clock);
+            Panel Restart() => new(client, site, f.Clock, f.Log, new Gateway(voice, f.Log), StatusCollector.Synthetic(f.Clock), f.Root);
+            var journal = Open();
+            var first = f.Log.Report(new IOException(), Operation.Audio, Guid.NewGuid(), Recovery.First, 1, 3, Guid.NewGuid(), Guid.NewGuid());
+            journal.Record(first);
+            var card = Admin.Error(first, "panel:latest");
+            ulong id = 0;
+            // The same journal can be reopened by the compatibility release after an unacknowledged POST.
+            await Assert.ThrowsAsync<IOException>(() => journal.DeliverAsync(Assert.Single(journal.Snapshot()), async _ =>
+            {
+                var sent = _embeds == 0
+                    ? await ChannelMessage.WriteAsync(channel, null, card with { Panel = true }, true, new())
+                    : await channel.SendMessageAsync(embeds: _embeds == 1 ? [card.Embed] :
+                        [new EmbedBuilder().WithImageUrl("https://local.invalid/old.png").Build(), card.Embed],
+                        components: card.Components, allowedMentions: AllowedMentions.None);
+                id = sent.Id;
+                throw new IOException();
+            }));
+            var retry = first with { State = Recovery.Retrying, Attempt = 2, WorkId = Guid.NewGuid() };
+            journal.Record(retry);
+            f.Clock.Advance(31);
+            using (var reader = Restart())
+            {
+                await reader.StartAsync(default);
+                await reader.TickAsync(default);
+            }
+            var row = Assert.Single(Open().Snapshot());
+            Assert.Equal(id, row.Message);
+            Assert.False(row.Pending);
+            var recovered = retry with { State = Recovery.Recovered, Code = "voice_lost_stable" };
+            using (var reader = Restart())
+            {
+                await reader.StartAsync(default);
+                reader.Enqueue(recovered);
+                await reader.TickAsync(default);
+            }
+            var edited = Assert.IsAssignableFrom<IUserMessage>(await channel.GetMessageAsync(id));
+            var body = PanelLayout.ReportBody(edited)!;
+            Assert.True(Admin.MatchesIncident(body, recovered));
+            Assert.Contains(first.WorkId!.Value.ToString("N"), body.Description);
+            Assert.Contains(retry.WorkId!.Value.ToString("N"), body.Description);
+            Assert.Contains("30초 지속", body.Description);
+            Assert.Equal(_embeds == 0, PanelLayout.Box(edited) != null);
+            Assert.Equal(id, Assert.Single(Open().Snapshot()).Message);
+            Assert.Single(await channel.GetMessagesAsync(100).FlattenAsync(), _m => PanelLayout.ReportBody(_m)?.Footer?.Text == Admin.C_IncidentFooter);
+        }
+        finally { await client.StopAsync(); await client.LogoutAsync(); }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PanelWireAsync(bool _usage)
@@ -185,7 +263,7 @@ public sealed partial class TrialTests
                 await journal.DeliverAsync(row, async _entry =>
                 {
                     var message = await WriteAsync(null, Admin.Error(_entry.Item, "panel:latest"));
-                    string trace = ChannelMessage.Body(message)!.Description.Split("[Source]")[1].Split("[Timeline]")[0];
+                    string trace = PanelLayout.ReportBody(message)!.Description.Split("[Source]")[1].Split("[Timeline]")[0];
                     Assert.Contains("PanelStore.Published", trace);
                     Assert.Contains("Health.CheckAsync", trace);
                     Assert.Contains("PanelStore.cs L", trace);
@@ -198,13 +276,13 @@ public sealed partial class TrialTests
                     wire.RejectImage = true;
                     var plain = await WriteAsync(message, Admin.Error(ok, "panel:latest"));
                     Assert.Empty(plain.Attachments);
-                    Assert.True(Admin.MatchesIncident(ChannelMessage.Body(plain)!, ok));
+                    Assert.True(Admin.MatchesIncident(PanelLayout.ReportBody(plain)!, ok));
                     wire.RejectImage = false;
                     var restored = await WriteAsync(plain, Admin.Error(ok, "panel:latest"));
                     Assert.Equal(message.Id, restored.Id);
                     Assert.Equal(Picture.Banner("incident-ok").Name, Assert.Single(restored.Attachments).Filename);
                     var missing = await WriteAsync(null, Admin.Error(ok, "panel:latest") with { Banner = "missing-asset" });
-                    Assert.True(Admin.MatchesIncident(ChannelMessage.Body(missing)!, ok));
+                    Assert.True(Admin.MatchesIncident(PanelLayout.ReportBody(missing)!, ok));
                     return message.Id;
                 });
             }

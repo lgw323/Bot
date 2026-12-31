@@ -2,7 +2,7 @@ using Discord;
 
 namespace DiscordBot.Worker;
 
-// A durable panel has a single container. Notifications and their editable diagnostics remain embeds.
+// Panels, alerts and reports share the same gallery, container and native controls.
 internal static class PanelLayout
 {
     internal const string C_Title = "Discord Bot · 운영 상태";
@@ -20,6 +20,36 @@ internal static class PanelLayout
             SectionComponent section => new[] { section.Accessory },
             _ => Array.Empty<IMessageComponent>()
         });
+
+    private const string C_Heading = "## ";
+    private const string C_Footer = "-# ";
+    private const string C_Diagnostic = "**기술 진단**\n";
+
+    internal static int ReportBudget(string _title, string _footer) =>
+        TextDisplayBuilder.MaxContentLength - C_Heading.Length - _title.Length - C_Footer.Length - _footer.Length;
+
+    // Reconstruct only the known layout. IncidentCard imports validated identifiers, never old prose.
+    internal static IEmbed? ReportBody(IMessage _message)
+    {
+        if (Box(_message) is not { } box)
+        {
+            return _message.Components.All(_c => _c is ActionRowComponent) ? ChannelMessage.Body(_message) : null;
+        }
+        var parts = box.Components.ToArray().AsSpan();
+        if (parts is [MediaGalleryComponent { Items.Count: 1 }, ..]) { parts = parts[1..]; }
+        if (parts is not [TextDisplayComponent title, TextDisplayComponent summary, SeparatorComponent,
+            TextDisplayComponent facts, SeparatorComponent, TextDisplayComponent diagnostic,
+            TextDisplayComponent footer, ActionRowComponent] ||
+            !title.Content.StartsWith(C_Heading, StringComparison.Ordinal) ||
+            !footer.Content.StartsWith(C_Footer, StringComparison.Ordinal) ||
+            !diagnostic.Content.StartsWith(C_Diagnostic, StringComparison.Ordinal) ||
+            title.Content.Length - C_Heading.Length is < 1 or > 256 ||
+            footer.Content.Length - C_Footer.Length is < 1 or > 2048) { return null; }
+        string body = $"{summary.Content}\n\n{facts.Content}\n\n{diagnostic.Content}";
+        if (body.Length > 4096) { return null; }
+        return new EmbedBuilder().WithTitle(title.Content[C_Heading.Length..]).WithDescription(body)
+            .WithFooter(footer.Content[C_Footer.Length..]).Build();
+    }
 
     internal static string? Selection(IEnumerable<IMessageComponent> _rows)
     {
@@ -51,15 +81,32 @@ internal static class PanelLayout
         var panel = _card.Body;
         bool hybrid = panel != null && _trend != null && _trend == _card.Trend?.Name &&
             _trend.StartsWith(panel.Values.Length == 0 ? "backup-body-" : "bot-body-", StringComparison.Ordinal);
-        if (_banner != null) { Image(_banner, body.Title + " · " + (panel?.Summary ?? body.Description).Split('\n').First(_line => !_line.StartsWith("<@", StringComparison.Ordinal)).TrimStart('#', ' ')); }
+        if (_banner != null)
+        {
+            Image(_banner, _card.Report ? body.Title : body.Title + " · " + (panel?.Summary ?? body.Description)
+                .Split('\n').First(_line => !_line.StartsWith("<@", StringComparison.Ordinal)).TrimStart('#', ' '));
+        }
         string summary = hybrid ? panel!.Summary : body.Description;
         bool alert = _card.Banner?.StartsWith("alert-", StringComparison.Ordinal) == true;
         if (panel == null && !alert && body.Title == C_Title)
         {
             summary = summary.Replace("## ", "### " + (_card.Banner?.StartsWith("module", StringComparison.Ordinal) == true ? "📦 " : "🛠️ "), StringComparison.Ordinal);
         }
-        var rows = _card.Components!.Components.Cast<ActionRowComponent>().ToArray();
-        if (rows is [_, var actions] && actions.Components.ToArray() is [ButtonComponent { CustomId: "ops:v2:refresh" } refresh])
+        var rows = (_card.Components?.Components ?? []).Cast<ActionRowComponent>().ToArray();
+        if (_card.Report)
+        {
+            if (summary.Split("\n\n", 3) is not [var lead, var facts, var diagnostic] ||
+                !diagnostic.StartsWith(C_Diagnostic, StringComparison.Ordinal) ||
+                summary.Length > ReportBudget(body.Title, body.Footer!.Value.Text))
+            { throw new InvalidDataException("report layout"); }
+            Text(C_Heading + body.Title);
+            Text(lead);
+            box.AddComponent(new SeparatorBuilder());
+            Text(facts);
+            box.AddComponent(new SeparatorBuilder());
+            Text(diagnostic);
+        }
+        else if (rows is [_, var actions] && actions.Components.ToArray() is [ButtonComponent { CustomId: "ops:v2:refresh" } refresh])
         {
             box.AddComponent(new SectionBuilder().AddComponent(new TextDisplayBuilder(summary))
                 .WithAccessory(new ButtonBuilder(refresh).WithStyle(ButtonStyle.Secondary)));
@@ -82,7 +129,7 @@ internal static class PanelLayout
             }
             box.AddComponent(new SeparatorBuilder());
         }
-        else
+        else if (!_card.Report)
         {
             foreach (var field in body.Fields)
             {
@@ -91,7 +138,7 @@ internal static class PanelLayout
             }
             if (_trend != null && panel == null) { Image(_trend, body.Title == C_Title ? "최근 30분 · Gateway, CPU, RSS" : "최근 24시간 · 감시 활동"); }
         }
-        string footer = $"-# {body.Title} · {body.Footer!.Value.Text}";
+        string footer = C_Footer + (_card.Report ? "" : body.Title + " · ") + body.Footer!.Value.Text;
         if (!alert) { Text(footer); }
         foreach (var row in rows)
         {

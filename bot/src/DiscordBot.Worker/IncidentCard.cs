@@ -280,7 +280,7 @@ internal static partial class Admin
             $"**발생**  {ReportStyle.Observed(startTime)}";
         string header = $"**{feature}**  ·  {phase}\n" +
             $"**{(verified ? "복구 범위" : "영향")}**  {scope}\n" +
-            (item.Audio?.Halt == true ? $"\n> **{actionLabel}**  {action}\n\n" : $"**{actionLabel}**  {action}\n\n") +
+            (item.Audio?.Halt == true ? "> " : "") + $"**{actionLabel}**  {action}\n\n" +
             $"**{(verified ? "장애 당시" : "관측")}**  {evidence}\n{timing}\n" +
             $"**기록**  {count}" + (verified || cancelled || ended ? "" : $" · {Moment(updated)} 갱신") +
             "\n\n**기술 진단**\n";
@@ -361,16 +361,17 @@ internal static partial class Admin
             (_compact ? "\n… 관측·중간 경과 일부 생략" : _omitTimeline ? "\n… 중간 경과 생략" :
                 "\n[Timeline]\n" + string.Join("\n", timeline)) +
             (shortened ? "\n… 중간 작업 ID 일부 생략" : "") + Identifiers() + "\n```";
+        int budget = PanelLayout.ReportBudget("[시험] " + embed.Title, C_IncidentFooter);
         string description = Block(false);
-        if (description.Length > 4096) { description = Block(false, true); }
-        if (description.Length > 4096) { description = Block(true); }
-        while (description.Length > 4096 && work.Length > 2)
+        if (description.Length > budget) { description = Block(false, true); }
+        if (description.Length > budget) { description = Block(true); }
+        while (description.Length > budget && work.Length > 2)
         {
             shortened = true;
             work = [work[0], .. work[2..]];
             description = Block(true);
         }
         embed.WithDescription(description);
-        return new(embed.Build(), string.IsNullOrEmpty(_panel) ? null : Latest()) { Banner = style.Banner };
+        return new(embed.Build(), string.IsNullOrEmpty(_panel) ? null : Latest()) { Report = true, Banner = style.Banner };
     }
 }

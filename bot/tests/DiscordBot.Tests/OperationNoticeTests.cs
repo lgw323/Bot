@@ -37,6 +37,7 @@ public sealed class OperationNoticeTests
     [InlineData("update", "ok", "complete", "완료 검증")]
     [InlineData("update", "ok", "unchanged", "변경 없음")]
     [InlineData("update", "ok_cleanup_failed", "retention", "정리 확인 필요")]
+    [InlineData("update", "failed", "activate", "실패")]
     [InlineData("restart", "failed", "start", "실패")]
     [InlineData("restart", "ok", "complete", "완료 검증")]
     public async Task TerminalResultsAreReadOnlyAndSentOnceAsync(string _operation, string _result, string _stage, string _title)
@@ -59,6 +60,20 @@ public sealed class OperationNoticeTests
         await Open(f).PollAsync(SendAsync, default);
         Assert.Contains(_title, reader.Summary);
         var card = Assert.Single(sent);
+        var report = OperationNotice.Message(card);
+        Assert.True(report.Report);
+        var box = Assert.IsType<ContainerComponent>(Assert.Single(PanelLayout.Build(report, Picture.Banner(report.Banner!).Name, null).Components));
+        Assert.Equal(card.Color, box.AccentColor);
+        Assert.Equal(_result switch
+        {
+            "failed" => "incident-open",
+            "ok_cleanup_failed" => "incident-action",
+            _ when _stage == "unchanged" => "incident-wait",
+            _ => "incident-ok"
+        }, report.Banner);
+        Assert.Single(PanelLayout.Images(box));
+        Assert.Contains(box.Components.OfType<TextDisplayComponent>(), _t => _t.Content.Contains(card.Title));
+        Assert.Equal("panel:latest", Assert.IsType<ButtonComponent>(Assert.Single(PanelLayout.Controls(box.Components))).CustomId);
         Assert.Contains(_title, card.Title);
         Assert.Contains("01234567… / 98765432…", card.Footer!.Value.Text);
         var output = card.Description + string.Join("", card.Fields.Select(_field => _field.Value));

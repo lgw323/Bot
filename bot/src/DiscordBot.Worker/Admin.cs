@@ -153,6 +153,7 @@ internal sealed record Card(Embed Embed, MessageComponent? Components = null)
 {
     internal string? Banner { get; init; }
     internal bool Panel { get; init; }
+    internal bool Report { get; init; }
     internal bool HasTrend { get; init; }
     internal PanelBody? Body { get; init; }
     internal Picture? Trend { get; init; }
