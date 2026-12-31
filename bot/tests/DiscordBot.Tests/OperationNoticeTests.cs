@@ -68,8 +68,8 @@ public sealed class OperationNoticeTests
         {
             "failed" => "incident-open",
             "ok_cleanup_failed" => "incident-action",
-            _ when _stage == "unchanged" => "incident-wait",
-            _ => "incident-ok"
+            _ when _stage == "unchanged" => "operation-unchanged",
+            _ => "operation-ok"
         }, report.Banner);
         Assert.Single(PanelLayout.Images(box));
         Assert.Contains(box.Components.OfType<TextDisplayComponent>(), _t => _t.Content.Contains(card.Title));

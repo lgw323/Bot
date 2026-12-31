@@ -135,7 +135,7 @@ internal sealed class OperationNotice
         Report = true,
         Banner = _embed.Color?.RawValue == ReportStyle.S_Failure.Color ? ReportStyle.S_Failure.Banner :
             _embed.Color?.RawValue == ReportStyle.S_Attention.Color ? ReportStyle.S_Attention.Banner :
-            _embed.Color?.RawValue == ReportStyle.S_Resolved.Color ? ReportStyle.S_Resolved.Banner : ReportStyle.S_Record.Banner
+            _embed.Color?.RawValue == ReportStyle.S_Resolved.Color ? "operation-ok" : "operation-unchanged"
     };
 
     private void Save(Cursor _cursor)
