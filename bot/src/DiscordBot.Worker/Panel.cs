@@ -215,11 +215,11 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
         bool NoticeAfter(IUserMessage _message, ulong _id)
         {
             if (_message.Id <= _id || _message.Author.Id != _site.App || _message.Channel.Id != _site.PanelChannel ||
-                ChannelMessage.Body(_message) is not { } body || _site.Run?.Owns(_message) == false) { return false; }
+                PanelLayout.ReportBody(_message) is not { } body || _site.Run?.Owns(_message) == false) { return false; }
             var footer = body.Footer?.Text ?? "";
             return (footer == Admin.C_IncidentFooter || footer.StartsWith("작업 기록 버전 ", StringComparison.Ordinal) ||
                 System.Text.RegularExpressions.Regex.IsMatch(footer, @"\ACorrelation ID [a-f0-9]{32}\z")) &&
-                _message.Components.OfType<ActionRowComponent>().SelectMany(_r => _r.Components)
+                PanelLayout.Controls(PanelLayout.Rows(_message))
                     .OfType<ButtonComponent>().Any(_b => _b.CustomId == "panel:latest" || _b.CustomId?.StartsWith("detail:", StringComparison.Ordinal) == true);
         }
         async Task<IUserMessage?> FetchAsync(ulong _id)
@@ -455,9 +455,10 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                 var item = _entry.Item;
                 bool Matches(IUserMessage _message)
                 {
-                    if (_message.Author.Id != _site.App || _message.Channel.Id != channel.Id || ChannelMessage.Body(_message) is not { } embed) { return false; }
-                    var buttons = _message.Components.OfType<ActionRowComponent>().SelectMany(_r => _r.Components).OfType<ButtonComponent>();
-                    return embed.Footer?.Text == $"Correlation ID {item.CorrelationId:N}" &&
+                    if (_message.Author.Id != _site.App || _message.Channel.Id != channel.Id || _site.Run?.Owns(_message) == false ||
+                        PanelLayout.ReportBody(_message) is not { } embed) { return false; }
+                    var buttons = PanelLayout.Controls(PanelLayout.Rows(_message)).OfType<ButtonComponent>();
+                    return _message.Embeds.Count == 1 && embed.Footer?.Text == $"Correlation ID {item.CorrelationId:N}" &&
                         buttons.Any(_b => _b.CustomId == $"detail:{item.CorrelationId:N}") ||
                         embed.Footer?.Text == Admin.C_IncidentFooter && buttons.Any(_b => _b.CustomId == "panel:latest") &&
                         Admin.MatchesIncident(embed, item);
@@ -467,7 +468,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                 {
                     existing = await ((IMessageChannel)channel).GetMessageAsync(id, CacheMode.AllowDownload, Options(_token)) as IUserMessage;
                     if (existing == null) { return null; }
-                    if (!Matches(existing) || _site.Run?.Owns(existing) == false) { throw new UnauthorizedAccessException(); }
+                    if (existing.Id != id || !Matches(existing)) { throw new UnauthorizedAccessException(); }
                 }
                 if (_entry.Searching)
                 {
@@ -475,7 +476,7 @@ internal sealed class Panel(DiscordSocketClient _client, TestServer _site, TimeP
                     existing = recent.OfType<IUserMessage>().SingleOrDefault(Matches);
                     if (existing == null) { return null; }
                 }
-                var card = Admin.Error(item, "panel:latest", _entry.Trail, existing == null ? null : ChannelMessage.Body(existing));
+                var card = Admin.Error(item, "panel:latest", _entry.Trail, existing == null ? null : PanelLayout.ReportBody(existing));
                 if (_site.Run != null)
                 {
                     card = card with { Embed = card.Embed.ToEmbedBuilder().WithTitle("[시험] " + card.Embed.Title).Build() };

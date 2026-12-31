@@ -30,7 +30,10 @@ internal sealed class GuildSamples(DiscordSocketClient _client, TestServer _site
 
     private async Task<IUserMessage> PostAsync(Card _card, CancellationToken _token)
     {
-        var message = await Target().SendMessageAsync("개발 시험 · 합성 데이터 · 자동 정리 예정", embed: _card.Embed,
+        var channel = Target();
+        var message = _card.Report ? await ChannelMessage.WriteAsync(channel, null, _card,
+            channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles, Options(_token), _flags: MessageFlags.SuppressNotification) :
+            await channel.SendMessageAsync("개발 시험 · 합성 데이터 · 자동 정리 예정", embed: _card.Embed,
             components: _card.Components, allowedMentions: AllowedMentions.None, options: Options(_token),
             flags: MessageFlags.SuppressNotification);
         if (message.Author.Id != _site.App || message.Channel.Id != _site.AdminChannel)
@@ -44,10 +47,11 @@ internal sealed class GuildSamples(DiscordSocketClient _client, TestServer _site
     private async Task<IUserMessage> CheckCardAsync(IUserMessage _message, Card _card, CancellationToken _token)
     {
         var found = await Target().GetMessageAsync(_message.Id, Options(_token)) as IUserMessage;
+        var body = found == null ? null : PanelLayout.ReportBody(found);
         if (found == null || found.Id != _message.Id || found.Channel.Id != _site.AdminChannel || found.Author.Id != _site.App ||
-            found.Embeds.SingleOrDefault()?.Title != _card.Embed.Title ||
-            found.Embeds.SingleOrDefault()?.Footer?.Text != _card.Embed.Footer?.Text ||
-            found.Components.Count != _card.Components?.Components.Count)
+            body?.Title != _card.Embed.Title || body?.Footer?.Text != _card.Embed.Footer?.Text ||
+            (_card.Report ? PanelLayout.Box(found) == null || body?.Description != _card.Embed.Description :
+                found.Components.Count != _card.Components?.Components.Count))
         {
             throw new InvalidDataException();
         }
@@ -59,6 +63,13 @@ internal sealed class GuildSamples(DiscordSocketClient _client, TestServer _site
         if (Target().Id != _message.Channel.Id || _message.Author.Id != _site.App || !M_Posted.Any(_m => _m.Id == _message.Id))
         {
             throw new UnauthorizedAccessException();
+        }
+        if (_card.Report)
+        {
+            var channel = Target();
+            await ChannelMessage.WriteAsync(channel, _message, _card, channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles, Options(_token));
+            await CheckCardAsync(_message, _card, _token);
+            return;
         }
         await _message.ModifyAsync(_p =>
         {

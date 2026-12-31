@@ -160,6 +160,26 @@ public sealed partial class TrialTests
     }
 
     [Fact]
+    public void ReportReviewUsesSyntheticCardsAndMatchingEdits()
+    {
+        var samples = TrialRun.ReportSamples(DateTimeOffset.UtcNow);
+        Assert.Equal(16, samples.Count);
+        foreach (var (key, (card, previous)) in samples)
+        {
+            Assert.Equal(key != "legacy", card.Report);
+            if (previous != null)
+            {
+                string Id(Card _card) => _card.Embed.Description.Split("Correlation ID\n")[1].Split('\n')[0];
+                Assert.Equal(Id(samples[previous].Card), Id(card));
+            }
+            if (card.Report) { Assert.Single(PanelLayout.Build(card, Picture.Banner(card.Banner!).Name, null).Components); }
+        }
+        Assert.Contains("RESUMED", samples["resumed"].Card.Embed.Description);
+        Assert.Contains("30초 지속", samples["stable"].Card.Embed.Description);
+        Assert.Contains("미확인", samples["unknown"].Card.Embed.Title);
+    }
+
+    [Fact]
     public void Phase10SimulatedDiagnostics()
     {
         using var f = new Fixture();

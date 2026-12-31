@@ -67,6 +67,10 @@ Install project_status.py beside the launcher and enable discordbot-panel-status
 
 ## Current C# Worker on independent Watch
 
+**Incident compatibility gate.** Before enabling V2 incident publication, promote the reader commit `481a1f23b46e730f0cb051558a8bb4cf3f8e146c` as a separate reviewed Worker release. Preserve this commit in the merged main history. It continues to send legacy reports and can reconcile and edit a V2 incident. Run `IncidentReceiptAcrossRestartAsync` on both revisions. Use separate approved bundles, ARM inventories, restore proofs and receipts for the two promotions. Verify the reader is active and eligible as the protected predecessor for both automatic recovery and explicit rollback before the second submission. If either condition fails, stop.
+
+After enabling V2 reports, reverse only to a verified V2 incident reader. The older 637bd3c and 99e9a21 releases cannot reconcile V2 incident IDs. The historical panel retirement and Embed conversions below do not apply to V2 incidents. Check editable receipts, pending searches and the operation cursor after a reversal. Preserve message IDs and journals. Never remove or replay reports to enable rollback.
+
 Use the [Worker operator](../tools/worker_deploy.py) with the verified SSH alias bot and the existing private bundle. Verify the reviewed public tree against remote main, run the Windows and Pi isolated checks, and compare the exact payload inventory (including approved Linux libdave.so). Keep the new bundle, receipt and result outside tracked files. Use a fresh receipt path. For the same Python tree, --worker binds the separately reviewed ARM64 build to a new approval without changing the Python files.
 
 ```powershell

@@ -10,7 +10,7 @@ public sealed class OperationNoticeTests
     private const string C_Python = "operation-notice.json";
     private const string C_Cursor = "csharp-operation-notice.json";
 
-    private static OperationNotice Open(Fixture _fixture) =>
+    internal static OperationNotice Open(Fixture _fixture) =>
         OperationNotice.For(new TestServer
         {
             App = 11,
@@ -19,7 +19,7 @@ public sealed class OperationNoticeTests
             LiveBinding = new DiscordBinding(_fixture.Config, 21, 22)
         }, _fixture.Root, _fixture.Clock)!;
 
-    private static JsonObject Result(Fixture _fixture, string _result = "ok", string _stage = "complete",
+    internal static JsonObject Result(Fixture _fixture, string _result = "ok", string _stage = "complete",
         string _operation = "update", int _age = 0, char _id = 'a') => new()
         {
             ["version"] = 1,
@@ -34,11 +34,12 @@ public sealed class OperationNoticeTests
         };
 
     [Theory]
-    [InlineData("update", "ok", "complete", "완료 검증")]
+    [InlineData("update", "ok", "complete", "업데이트 완료")]
     [InlineData("update", "ok", "unchanged", "변경 없음")]
     [InlineData("update", "ok_cleanup_failed", "retention", "정리 확인 필요")]
+    [InlineData("update", "failed", "activate", "실패")]
     [InlineData("restart", "failed", "start", "실패")]
-    [InlineData("restart", "ok", "complete", "완료 검증")]
+    [InlineData("restart", "ok", "complete", "재시작 완료")]
     public async Task TerminalResultsAreReadOnlyAndSentOnceAsync(string _operation, string _result, string _stage, string _title)
     {
         using var f = new Fixture();
@@ -59,8 +60,24 @@ public sealed class OperationNoticeTests
         await Open(f).PollAsync(SendAsync, default);
         Assert.Contains(_title, reader.Summary);
         var card = Assert.Single(sent);
+        var report = OperationNotice.Message(card);
+        Assert.True(report.Report);
+        var box = Assert.IsType<ContainerComponent>(Assert.Single(PanelLayout.Build(report, Picture.Banner(report.Banner!).Name, null).Components));
+        Assert.Equal(card.Color, box.AccentColor);
+        Assert.Equal(_result switch
+        {
+            "failed" => "incident-open",
+            "ok_cleanup_failed" => "incident-action",
+            _ when _stage == "unchanged" => "operation-unchanged",
+            _ => "operation-ok"
+        }, report.Banner);
+        Assert.Single(PanelLayout.Images(box));
+        Assert.Contains(box.Components.OfType<TextDisplayComponent>(), _t => _t.Content.Contains(card.Title));
+        Assert.Equal("panel:latest", Assert.IsType<ButtonComponent>(Assert.Single(PanelLayout.Controls(box.Components))).CustomId);
         Assert.Contains(_title, card.Title);
-        Assert.Contains("01234567… / 98765432…", card.Footer!.Value.Text);
+        Assert.Equal("작업 기록 버전 01234567… / 98765432…", card.Footer!.Value.Text);
+        Assert.Contains(" UTC", card.Description);
+        if (_stage == "complete") { Assert.Contains("완료 검증", card.Description); }
         var output = card.Description + string.Join("", card.Fields.Select(_field => _field.Value));
         Assert.DoesNotContain(new string('e', 64), output);
         Assert.DoesNotContain(new string('a', 32), output);

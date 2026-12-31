@@ -33,6 +33,8 @@ internal static class BotOnly
         {
             var site = TestServer.ReadOnly(Console.ReadLine() ?? "");
             var config = Inspection.Config();
+            var rest = config.RestClientProvider;
+            config.RestClientProvider = _url => new ChannelRest(rest(_url));
             var audio = new VoiceTrial();
             var guard = new EmptyVoice(site, abort, listener);
             if (scope == "APPROVED_MUSIC_LINKS") { config.GatewayIntents |= GatewayIntents.GuildMessages | GatewayIntents.MessageContent; }

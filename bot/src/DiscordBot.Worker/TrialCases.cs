@@ -135,6 +135,114 @@ internal sealed partial class TrialRun
     }
 
     private readonly HashSet<string> M_Used = [];
+    private Dictionary<string, (Card Card, string? Previous)>? M_Reports;
+    private readonly Dictionary<string, ulong> M_Reviewed = [];
+
+    // Synthetic inputs only. Neither the production journal nor the operation cursor is opened.
+    internal static Dictionary<string, (Card Card, string? Previous)> ReportSamples(DateTimeOffset _now)
+    {
+        var start = _now.AddMinutes(-2);
+        var gateway = new Incident(Operation.Gateway, "gateway_heartbeat_missed", Guid.NewGuid(), 0, 0,
+            Recovery.First, start, null, [new("GatewayReconnectException", null)]);
+        var resumed = gateway with
+        {
+            Attempt = 1,
+            State = Recovery.Recovered,
+            KoreanTime = start.AddSeconds(7),
+            Started = start,
+            Causes = [.. gateway.Causes, new("gateway_resumed", null)]
+        };
+        var legacy = gateway with { CorrelationId = Guid.NewGuid() };
+        var work = Guid.NewGuid();
+        var voice = new Incident(Operation.Audio, "voice_lost", Guid.NewGuid(), 1, 3, Recovery.First, start, null,
+            [new("VoiceFault", null)], work, Guid.NewGuid(), Audio: new("voice_lost", 4006, work, "voice_lost", 4006, work, 0, 0, false));
+        var retry = voice with
+        {
+            State = Recovery.Retrying,
+            Attempt = 2,
+            Started = start,
+            KoreanTime = start.AddSeconds(3),
+            WorkId = Guid.NewGuid(),
+            Audio = voice.Audio! with { Attempts = 1 }
+        };
+        var stable = retry with
+        {
+            State = Recovery.Recovered,
+            Code = "voice_lost_stable",
+            KoreanTime = start.AddSeconds(34),
+            Audio = retry.Audio! with { Sent = true, Successes = 1 }
+        };
+        var blocked = voice with
+        {
+            CorrelationId = Guid.NewGuid(),
+            CycleId = Guid.NewGuid(),
+            Code = "voice_rate_limited",
+            State = Recovery.Failed,
+            Audio = new("voice_rate_limited", 4021, work, "voice_rate_limited", 4021, work, 0, 0, true)
+        };
+        long at = start.ToUnixTimeSeconds();
+        var signal = new BackupSignal("backup_conflict_remote_readback", "publish", at, 0, 0, 0, 1, false);
+        var failed = signal.Change(null)!;
+        var verified = (signal with { Attempted = at + 60, Verified = at + 90, Point = at + 60, Success = true, Attempt = 2 }).Change(failed)!;
+        Card Result(string _action, string _result, string _stage) => OperationNotice.Message(OperationNotice.Build(
+            new(1, Guid.NewGuid().ToString("N"), _action, "manual", _result, _stage,
+                "r-0123456789abcdef-9876543210abcdef", _now.ToString("O"), null), _now));
+        return new()
+        {
+            ["legacy"] = (Admin.Error(legacy, "panel:latest") with { Report = false }, null),
+            ["legacyedit"] = (Admin.Error(resumed with { CorrelationId = legacy.CorrelationId }, "panel:latest", [legacy]), "legacy"),
+            ["gateway"] = (Admin.Error(gateway, "panel:latest"), null),
+            ["resumed"] = (Admin.Error(resumed, "panel:latest", [gateway]), "gateway"),
+            ["voice"] = (Admin.Error(voice, "panel:latest"), null),
+            ["retry"] = (Admin.Error(retry, "panel:latest", [voice]), "voice"),
+            ["stable"] = (Admin.Error(stable, "panel:latest", [voice, retry]), "retry"),
+            ["blocked"] = (Admin.Error(blocked, "panel:latest"), null),
+            ["unknown"] = (Admin.Error(gateway with { CorrelationId = Guid.NewGuid(), State = Recovery.Uncertain }, "panel:latest"), null),
+            ["backup"] = (Admin.Error(failed, "panel:latest"), null),
+            ["verified"] = (Admin.Error(verified with { Started = start }, "panel:latest", [failed]), "backup"),
+            ["update"] = (Result("update", "ok", "complete"), null),
+            ["restart"] = (Result("restart", "ok", "complete"), null),
+            ["failed"] = (Result("restart", "failed", "start"), null),
+            ["unchanged"] = (Result("update", "ok", "unchanged"), null),
+            ["cleanup"] = (Result("update", "ok_cleanup_failed", "retention"), null)
+        };
+    }
+
+    private async Task ReviewReportAsync(DiscordSocketClient _client, string _name, CancellationToken _ct)
+    {
+        var site = M_Site;
+        if (Offline || !Verified || !Options.Personal || !Options.Cleanup || !Options.Codex || !Options.Faults ||
+            Options.Recover || site.LiveSite || site.Run != this || !site.Safe(_client)) { throw new UnauthorizedAccessException(); }
+        var channel = _client.GetGuild(site.Guild).GetTextChannel(site.AdminChannel);
+        if (!site.Allows(channel.Guild.Id, channel.Id, site.AdminChannel)) { throw new UnauthorizedAccessException(); }
+        M_Reports ??= ReportSamples(DateTimeOffset.UtcNow);
+        var (sample, previous) = M_Reports[_name];
+        var card = sample with { Embed = sample.Embed.ToEmbedBuilder().WithTitle("[시험] " + sample.Embed.Title).Build() };
+        async Task<IUserMessage> ReadAsync(ulong _id)
+        {
+            if (await channel.GetMessageAsync(_id, Request(_ct)) is not IUserMessage row || row.Id != _id ||
+                row.Channel.Id != channel.Id || !Owns(row) || row.IsPinned || !site.Safe(_client))
+            { throw new UnauthorizedAccessException(); }
+            return row;
+        }
+        var old = previous == null ? null : await ReadAsync(M_Reviewed[previous]);
+        if (old != null && PanelLayout.ReportBody(old)?.Description != M_Reports[previous!].Card.Embed.Description)
+        { throw new InvalidDataException(); }
+        var sent = await ChannelMessage.WriteAsync(channel, old, card, channel.Guild.CurrentUser.GetPermissions(channel).AttachFiles,
+            Request(_ct), _flags: MessageFlags.SuppressNotification);
+        if (old == null) { Own(sent); }
+        var found = await ReadAsync(sent.Id);
+        var body = PanelLayout.ReportBody(found);
+        if (body?.Title != card.Embed.Title || body.Description != card.Embed.Description || body.Footer?.Text != card.Embed.Footer?.Text ||
+            !PanelLayout.Controls(PanelLayout.Rows(found)).OfType<ButtonComponent>().Any(_b => _b.CustomId == "panel:latest") ||
+            found.Attachments.Count > 1 || found.Attachments.Any(_a => _a.Filename != Picture.Banner(card.Banner!).Name) ||
+            (_name is "legacy" or "legacyedit" ? found.Embeds.Count != 2 :
+                PanelLayout.Box(found) is not { } box || !PanelLayout.Same(box, PanelLayout.Build(card, Picture.Banner(card.Banner!).Name, null))))
+        { throw new InvalidDataException("trial report readback"); }
+        M_Reviewed.Add(_name, found.Id);
+        Mark("review." + _name);
+    }
+
     internal async Task ActAsync(IServiceProvider _services, string _action, CancellationToken _ct)
     {
         var s = M_Site;
@@ -161,6 +269,11 @@ internal sealed partial class TrialRun
             return;
         }
         if (!M_Used.Add(_action)) { Mark("duplicate.held"); return; }
+        if (_action.StartsWith("report.", StringComparison.Ordinal))
+        {
+            await ReviewReportAsync(client, _action[7..], _ct);
+            return;
+        }
         if (_action == "birthday")
         {
             var service = new Community(db, s.Settings, new BirthdayClock());

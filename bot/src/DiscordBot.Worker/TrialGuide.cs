@@ -135,7 +135,7 @@ internal sealed partial class TrialRun
         };
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
         var token = linked.Token;
-        Record("scope", new { Offline, Options.Personal, Options.Media, Options.Tts, Options.Watch, Options.Codex, Options.Mention, Options.Icons, Options.Cleanup, Options.Recover });
+        Record("scope", new { Offline, Options.Personal, Options.Media, Options.Tts, Options.Watch, Options.Codex, Options.Mention, Options.Icons, Options.Faults, Options.Cleanup, Options.Recover });
         Mark("native.ffmpeg");
         if (Offline) { await RehearseAsync(services, token); }
         if (_mode == "--guide-check")
@@ -172,7 +172,7 @@ internal sealed partial class TrialRun
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             finally
             {
-                if (!Offline) { await _host.StopAsync(TimeSpan.FromSeconds(40)); }
+                if (!Offline) { await _host.StopAsync(TimeSpan.FromSeconds(100)); }
                 Record("end", new { mode = Offline ? "offline" : "windows", pending = M_Assets.Count, auto = M_Counts, human = M_Answers });
                 Console.WriteLine($"시험 종료 · 정리 보류 {M_Assets.Count}건 · 결과 {Path.GetFileName(M_Report)}");
             }

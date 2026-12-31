@@ -46,7 +46,7 @@ curl -fsS http://127.0.0.1:9011/health/ready
 
 ## 배포와 독립 복귀
 
-C# 단독 승격과 복귀에는 [통합 실행 절차](../deploy/runbooks/approved-operators.md#current-c-worker-on-independent-watch)를 사용한다. 비관리자 준비 후 한 번의 대화형 sudo로 등록과 전환을 실행한다. 연결이 끊겨도 같은 영수증의 작업 ID로 조회한다. 배포 완료와 Discord 재조회 성공을 구분한다. 두 임베드를 지원하는 버전 간에는 카드를 그대로 둔다. 단일 임베드 구판으로 복귀하면 저장된 세대·채널·작성 봇을 확인하고 단일 임베드와 구판 조작부로 환원한다. 메시지 ID와 발송 영수증은 유지한다.
+C# 단독 승격과 복귀에는 [통합 실행 절차](../deploy/runbooks/approved-operators.md#current-c-worker-on-independent-watch)를 사용한다. 비관리자 준비 후 한 번의 대화형 sudo로 등록과 전환을 실행한다. 연결이 끊겨도 같은 영수증의 작업 ID로 조회한다. 배포 완료와 Discord 재조회 성공을 구분한다. V2 사건 도입 시 아래 [복귀 제한](#관리자-사건과-작업-결과)을 우선 적용한다. 다음은 V2 사건 도입 전의 절차다. 단일 임베드 구판으로 복귀하면 저장된 세대·채널·작성 봇을 확인하고 단일 임베드와 구판 조작부로 환원한다. 메시지 ID와 발송 영수증은 유지한다.
 
 기존 임베드의 작성자·채널·영수증과 조작부를 대조한 후 같은 메시지에서 임베드를 비우고 V2 컨테이너로 편집한다. 관리 메뉴 전환을 검증할 때 Bot·백업은 배너와 동적 본문, 사용량은 배너와 그래프, 업데이트·수동 요청은 해당 배너 한 개를 기대한다. 같은 선택지를 다시 읽을 때 Discord가 기본값 false를 생략해도 편집하지 않는다. 상태 투영기는 승인 쌍과 해당 Worker의 승인 소스, /run의 일치하는 작업 영수증만 읽는다. 구판용 승인 소스 12자리와 전체 40자리를 함께 제공한다. 영수증 만료·재부팅 후에는 마지막 배포 거래를 미확인으로 둔다. 실행 파일 무결성은 기동 시 검증하며 관측마다 재해시하지 않는다.
 
@@ -97,12 +97,20 @@ C# 단독 승격과 복귀에는 [통합 실행 절차](../deploy/runbooks/appro
 
 ### 관리자 사건과 작업 결과
 
-관리자 채널의 [사건 기록](../bot/src/DiscordBot.Worker/IncidentCard.cs)은 [Discord 메시지 형식](https://docs.discord.com/developers/components/overview)에 따라 기존 Embed와 최신 제어판 버튼을 유지한다. V2를 켜면 기존 Embed를 쓸 수 없다. 상단 이미지 전용 Embed 한 개는 선택 사항이다. 작성자·채널·푸터·버튼·사건 ID와 재생 주기가 맞는 본문만 편집한다. [본문 4,096자 제한](https://docs.discord.com/developers/resources/message#embed-limits)에 가까워지면 중간 이력·상세 관측부터 줄이고 생략을 표시한다. 실시간 경과는 Discord 상대 시간으로, 종료 시각과 지속시간은 확인 기록으로 표시한다.
+신규 [사건](../bot/src/DiscordBot.Worker/IncidentCard.cs)과 [작업 결과](../bot/src/DiscordBot.Worker/OperationNotice.cs)는 [Discord Components V2](https://docs.discord.com/developers/components/reference)의 단일 Container를 사용한다. 그림이 있으면 맨 위에 한 장만 표시한다. 강조색과 아이콘으로도 상태를 구별한다. 권한이 없거나 파일이 없을 때, 새 첨부를 400·403·413으로 거절했을 때도 이미지 없는 본문과 조작부를 유지한다. 시간 초과나 요청 제한을 파일 거절로 처리하지 않는다.
+
+- 제목·영향과 조치·관측과 시각·진단·표식의 Text Display 합계는 최대 4,000자다. 그림·구분선·버튼과 행을 포함해 총 11개 이하이며 Discord 한도는 40개다. 진단은 코드 블록 하나로 닫고 긴 중간 경과와 관측을 줄였으면 표시한다. 실시간 경과는 Discord 상대 시간으로, 종료 시각과 지속시간은 확인 기록으로 표시한다.
 
 - Gateway는 실제 세션 준비나 재개가 확인될 때 복구한다. 연결 중단 중에는 발송이 늦어질 수 있다. 연속 관측하는 DB·Watch 초대 정리와 Codex 감시·패널은 각각 기존 두 번의 정상 관측을 따른다. Codex의 원문과 개인 알림은 개인 채널에만 둔다.
 - 음악은 음원·디코더·음성 연결과 송출을 구분한다. 첫 로컬 RTP는 부분 복구, 30초 지속은 송출 확인이다. 실제 청취나 곡 종료를 완전 복구로 해석하지 않는다. 명령·경험치·생일·시작과 종료는 해당 작업의 결과만 보고한다.
 - 백업은 검증된 새 복원 지점으로만 사건을 닫는다. 원격 사전검사도 게시 단계에 속하므로 게시 실패만으로 스냅샷 생성을 확인할 수 없다. 배포·재시작 [결과 통지](../bot/src/DiscordBot.Worker/OperationNotice.cs)는 작업 영수증에 따라 한 번만 발행한다. 정리 실패와 서비스 검증을 분리한다. 실패 결과만으로 복귀 성공을 단정하지 않는다.
 - 관리자 전송 자체의 오류는 같은 발송 대기열에 넣지 않는다. 사건은 한 번에 최대 4건 처리하고 기존 30초 재시도와 응답 유실 대조를 유지한다. [격리 시험](../bot/tests/DiscordBot.Tests/IncidentReviewTests.cs)은 합성 데이터만 사용한다.
+
+**복귀 제한** · [메시지 편집 규격](https://docs.discord.com/developers/resources/message#edit-message)에 따라 V2를 해제할 수 없다. 637bd3c와 99e9a21은 V2 사건을 읽지 못한다. 작성자·채널·저장 ID, 응답 유실 시 최근 100건의 유일한 일치, 사건 표식·버튼·상관 ID·재생 주기를 확인한다. 구형 단일·이중 Embed는 같은 ID에서 기존 방식으로 편집한다. 삭제·불일치·복수 일치는 재발행하지 않는다. 종료 이력은 그대로 둔다.
+
+1. 첫 승격 전 [승인 도구 절차](../deploy/runbooks/approved-operators.md#current-c-worker-on-independent-watch)에 따라 호환판 481a1f23b46e을 먼저 별도 승인·검증한다. 새 사건을 기존 방식으로 보내며 V2 사건도 재탐색·편집한다. 두 커밋이 모두 검토된 main 이력에 남아 있어야 한다. 호환판이 검증된 직전 복귀판이 될 수 없는 환경에서는 전환하지 않는다.
+2. 두 판에서 [영수증 시험](../bot/tests/DiscordBot.Tests/ChannelTests.cs)의 IncidentReceiptAcrossRestartAsync를 실행한다. 단일·이중 Embed와 V2에서 응답 유실과 재시작 후 메시지 한 건, 같은 ID·작업 ID·복구 근거를 확인한다. 실환경 전환 전 독립 백업·격리 복원, 중단 시 자동 복귀와 수동 복귀의 목표판, 진행 중인 사건과 미확인 영수증을 대조한다.
+3. 신규 V2 발행 후에는 호환판을 복귀 하한으로 유지한다. 기존 패널 회수·식별자 변환 도구를 V2 사건에 사용하지 않는다. 더 오래된 판이 필요하면 먼저 해당 판에 V2 판독·편집을 이식해 검증한다. 사건 삭제·재게시·영수증 초기화를 금한다.
 
 ### Codex 알림 정리와 재게시
 
@@ -118,12 +126,18 @@ Worker의 [알림 관리](../bot/src/DiscordBot.Worker/CodexMaintenance.cs)는 �
 
 ### Windows 비공개 시험 봇
 
+관리자 보고 재검증은 아래 개인 환경의 `-Mode Run -Approved -Faults`에서만 수행한다. 진행 화면과 같은 루프백 `POST /run`에 동일 Origin과 `X-Trial: 10`을 사용한다. `Op=state`로 ready, 개인·모의 장애 활성, 멘션 꺼짐과 대기 상태를 확인한다. `Op=act`의 Id는 아래 순서로 한 번씩 요청한다. 각 단계에서 busy 해제, 오류 없음, `review.<이름>` 1건과 실제 앱 표시를 확인한다. 마지막에는 안전 종료하고 회수 결과를 대조한다.
+
+- `report.legacy → report.legacyedit`는 비교용 이중 Embed와 같은 ID의 편집이다. `report.gateway → report.resumed`, `report.voice → report.retry → report.stable`, `report.backup → report.verified`는 한 카드에서 전환한다.
+- `report.blocked`, `report.unknown`, `report.update`, `report.restart`, `report.failed`, `report.unchanged`, `report.cleanup`은 독립 표본이다. 실제 장애·작업을 실행하지 않는다. 재조회한 본문·버튼·배너와 첨부 수를 검사한다. 좁은 폭의 제목, 진단 복사와 최신 제어판의 비공개 응답도 확인한다.
+- PC 시계가 빠르면 상호작용이 만료된 것으로 판정될 수 있다. 개인 모의 장애 시험에서만 Discord.Net 수신 시각으로 3초를 센다. 운영은 기존 Discord 생성 시각과 권한 검사를 유지한다. 시험 종료 시 다수 자산을 순차 재조회·회수할 수 있도록 최대 60초를 배정한다.
+
 [정식 실행기](../bot/tests/Invoke-PrivateTrial.ps1)는 기존 개인 시험 환경 전용이다. 같은 Windows 사용자로 정식 저장소 루트에서 PowerShell 7.4 이상을 사용한다. 일반 합성 시험은 [Verify-Trial](../bot/tests/Verify-Trial.ps1)을 사용한다.
 
 1. [개발 준비](../README.md#windows에서-준비하고-검증하기)의 .NET 11 SDK·.NET 10 런타임, Python 가상환경의 Opus, FFmpeg, 고정 Discord.Net 음성 소스, Windows libdave와 libsodium, 비공개 Trial.html이 필요하다. 최초 준비 때만 승인된 패키지 원본으로 Worker와 Watch를 각각 `dotnet restore <프로젝트> --locked-mode` 한다. 기존 NuGet 캐시를 쓰면 같은 경로를 `NUGET_PACKAGES`에 지정한다. 실행기는 로컬 캐시만 사용해 격리 복원·게시하고 세 DLL의 지문을 확인한다.
 2. Windows 로컬 앱 데이터의 `DiscordBot-Trial65`에서 기존 inspection과 phase10/private 보호 자료를 함께 읽는다. 운영 격리 비교용 phase10/scope는 별도의 보호 자료다. Git 제외 `bot/.artifacts/trial-ids.json`과 대조한다. 입력이 없거나 불일치하면 중단하고 PC의 비공개 Pi 운영 안내에서 시험 범위 동기화 절차를 확인한다. 실제 시험 전 검사는 같은 안내와 함께 보관하는 `TrialHealth.ps1`을 사용한다. 원문 출력, 명령줄 인수, 환경 변수, 임시 평문 파일, 다른 계정으로 복사, 새 자격 발급을 금한다.
 3. `pwsh -NoProfile -File bot/tests/Invoke-PrivateTrial.ps1`은 기본 로컬 점검이다. 보호 입력·앱·서버·시험 채널 5개와 금지 대상, 미회수 영수증, TestServer 구문·토큰의 앱 연결과 로컬 Watch·음성을 확인한다. Discord 로그인·발송·Pi 조회는 없다. `-SelfTest`는 실제 입력 없이 거부 조건만 검사한다. 샌드박스에서 프로필이 다르면 원래 Windows 사용자 환경에서 실행한다.
-4. **실제 시험에 대한 별도 승인 후에만** 같은 명령에 `-Mode Run -Approved`를 붙인다. PC 비공개 TrialHealth의 운영 승인판·백업·겹침 검사를 먼저 통과해야 한다. 기존 Worker가 Discord의 앱·길드·소유자·멤버·권한·채널 종류와 운영 채널 접근 차단을 재검사한다. 확인 전에는 시험 메시지를 보내지 않는다. 진행 화면에서 승인된 항목만 실행하고 안전 종료한다. Codex 모의 알림은 시험 관리자 채널 전용이며 소유자 멘션은 끈다. 운영 Worker를 중복 기동하지 않는다.
+4. **실제 시험에 대한 별도 승인 후에만** 같은 명령에 `-Mode Run -Approved`를 붙인다. PC 비공개 TrialHealth의 운영 승인판·백업·겹침 검사를 먼저 통과해야 한다. 기존 Worker가 Discord의 앱·길드·소유자·멤버·권한·채널 종류와 운영 채널 접근 차단을 재검사한다. 확인 전에는 시험 메시지를 보내지 않는다. 모의 장애까지 승인받은 경우에만 Run에 -Faults를 추가한다. 진행 화면에서 승인된 항목만 실행하고 안전 종료한다. 모의 장애 메뉴는 합성 입력만 사용한다. 백업은 관리자 전송 오류의 재귀 차단과 분리된 BackupSignal 시험으로 검증한다. Codex 모의 알림은 시험 관리자 채널 전용이며 소유자 멘션은 끈다. 운영 Worker를 중복 기동하지 않는다.
 5. 시작 전 명령·최근 메시지·아이콘을 대조하고 이번 실행의 자산만 암호화 영수증에 기록한다. 종료 때 작성자·채널·ID·고정 여부와 명령 구조를 다시 대조한다. `phase10/pending.bin`이 남으면 새 시험을 금지하고 **회수 별도 승인 후** `-Mode Recover -Approved`로 기존 영수증만 재검사한다. 기존 키를 유지한다. `pending.bin.new`가 있으면 교체 도중 중단됐을 수 있으므로 두 파일을 보존하고 먼저 확인한다.
 6. 중단·응답 유실 시 `review.required`와 최신 로컬 시험 기록의 시작·오류·종료·보류 집계를 확인한다. 영수증이 없어도 전송 실패를 단정하지 않는다. 승인된 읽기 전용 대조로 시험 앱 작성자·대상·시각·시험 전후 목록을 확인한다. 근거가 불명확한 메시지는 재전송·자동 삭제하지 않는다. 미확인 자산은 개별 확인·승인 후 처리한다. 회수 완료와 미확인 0건 확인 후에만 해당 표시 파일을 회수한다. 로그·식별값·자격은 공개하지 않는다.
 
