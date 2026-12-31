@@ -78,11 +78,12 @@ internal static class ChannelMessage
     internal static async Task<IUserMessage> WriteAsync(IMessageChannel _channel, IUserMessage? _old, Card _card,
         bool _canAttach, RequestOptions _options, AllowedMentions? _mentions = null, MessageFlags _flags = MessageFlags.None)
     {
-        // Compatibility release reads and edits V2 before enabling new V2 reports.
-        bool panel = _card.Panel || _card.Report && _old != null && PanelLayout.Box(_old) != null;
+        // Keep in-flight incidents in their original format. Discord cannot clear the V2 flag.
+        bool panel = _card.Panel || _card.Report && (_old == null || PanelLayout.Box(_old) != null);
         var previous = Files(_old);
         Picture? art = null;
-        if (_card.Banner != null && (_canAttach || previous.Count > 0))
+        bool legacySingle = _card.Report && _old?.Embeds.Count == 1;
+        if (!legacySingle && _card.Banner != null && (_canAttach || previous.Count > 0))
         {
             try { art = Picture.Banner(_card.Banner); }
             catch (Exception error) when (error is IOException or InvalidDataException or OutOfMemoryException)

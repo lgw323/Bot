@@ -1,3 +1,4 @@
+using Discord;
 using Discord.WebSocket;
 using System.Text.Json;
 
@@ -84,7 +85,8 @@ public sealed class IncidentReviewTests
         Assert.Contains("차단", action.Embed.Description);
         Assert.True(action.Embed.Color!.Value.RawValue is 0xEF6059u or 0xFF9852u or 0xFF973Eu);
 
-        Card[] cards = [outage, retry, action, restored];
+        var unknown = Admin.Error(first.Item with { State = Recovery.Uncertain }, "panel");
+        Card[] cards = [outage, retry, action, restored, unknown];
         foreach (var card in cards)
         {
             Assert.True(card.Report);
@@ -95,6 +97,10 @@ public sealed class IncidentReviewTests
             Assert.Empty(card.Embed.Fields);
             Assert.Equal(6, card.Embed.Description.Count(_c => _c == '`'));
             Assert.EndsWith("\n```", card.Embed.Description);
+            var box = Assert.IsType<ContainerComponent>(Assert.Single(PanelLayout.Build(card, Picture.Banner(card.Banner).Name, null).Components));
+            Assert.Equal(card.Embed.Color, box.AccentColor);
+            Assert.IsType<MediaGalleryComponent>(box.Components.First());
+            Assert.Equal("## " + card.Embed.Title, box.Components.OfType<TextDisplayComponent>().First().Content);
         }
         if (Environment.GetEnvironmentVariable("BOT_PROFILE_REVIEW") is { Length: > 0 } path)
         {
@@ -104,10 +110,30 @@ public sealed class IncidentReviewTests
                 _c.Embed.Description,
                 _c.Banner,
                 Color = _c.Embed.Color!.Value.RawValue,
-                Footer = _c.Embed.Footer!.Value.Text
+                Footer = _c.Embed.Footer!.Value.Text,
+                Parts = PanelLayout.Build(_c, Picture.Banner(_c.Banner!).Name, null).Components.OfType<ContainerComponent>()
+                    .Single().Components.Select(_part => _part is TextDisplayComponent text ? text.Content : _part.Type.ToString())
             });
             await File.WriteAllTextAsync(Path.Combine(path, "incidents.json"), JsonSerializer.Serialize(views));
         }
+    }
+
+    [Fact]
+    public void KoreanReportBudgetIncludesTitleAndMarker()
+    {
+        using var f = new Fixture();
+        var item = f.Log.Report(new IOException(), Operation.Watch, Guid.NewGuid(), Recovery.Uncertain);
+        var card = Admin.Error(item, "panel");
+        var content = card.Embed.Description;
+        int length = PanelLayout.ReportBudget(card.Embed.Title, Admin.C_IncidentFooter);
+        Card Padded(int _extra) => card with
+        {
+            Embed = card.Embed.ToEmbedBuilder().WithDescription(content.PadLeft(length + _extra, '한')).Build()
+        };
+        var exact = PanelLayout.Build(Padded(0), null, null);
+        var box = Assert.IsType<ContainerComponent>(Assert.Single(exact.Components));
+        Assert.Equal(4000, box.Components.OfType<TextDisplayComponent>().Sum(_t => _t.Content.Length));
+        Assert.Throws<InvalidDataException>(() => PanelLayout.Build(Padded(1), null, null));
     }
 
     [Fact]

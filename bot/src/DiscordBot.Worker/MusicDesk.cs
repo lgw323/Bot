@@ -291,18 +291,10 @@ internal sealed partial class MusicDesk(DiscordSocketClient _client, SocketGuild
         {
             Check(Log);
             var card = Admin.Error(error);
-            IUserMessage message;
-            if (M_Cards.TryGetValue(error.CorrelationId, out var old))
-            {
-                message = old.Message;
-                if (!Owned(message, _site.AdminChannel)) { throw new InvalidDataException(); }
-                await message.ModifyAsync(_m => { _m.Embed = card.Embed; _m.Components = card.Components; _m.AllowedMentions = AllowedMentions.None; }, Options(_ct));
-            }
-            else
-            {
-                message = await Log.SendMessageAsync(embed: card.Embed, components: card.Components, allowedMentions: AllowedMentions.None,
-                    flags: MessageFlags.SuppressNotification, options: Options(_ct));
-            }
+            var previous = M_Cards.TryGetValue(error.CorrelationId, out var old) ? old.Message : null;
+            if (previous != null && !Owned(previous, _site.AdminChannel)) { throw new InvalidDataException(); }
+            var message = await ChannelMessage.WriteAsync(Log, previous, card, _guild.CurrentUser.GetPermissions(Log).AttachFiles,
+                Options(_ct), _flags: MessageFlags.SuppressNotification);
             M_Cards[error.CorrelationId] = (message, error);
             Console.WriteLine($"진단 {error.Code} · {Admin.Stage(error.State)} · {error.Attempt}/{error.Limit}");
         }

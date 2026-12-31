@@ -45,6 +45,8 @@ public sealed partial class TrialTests
         internal bool ImagePermission { get; init; }
         internal bool RejectImage { get; set; }
         internal bool LosePost { get; set; }
+        internal bool LoseReportEdit { get; set; }
+        internal JsonObject? LastReport { get; private set; }
         private ulong M_AttachmentId = 900000000000000000;
         internal List<long> FileSizes { get; } = [];
         internal List<string> Files { get; } = [];
@@ -100,6 +102,29 @@ public sealed partial class TrialTests
             Assert.True(Samples);
             var path = _endpoint.Split('?')[0];
             var data = JsonNode.Parse(_json)!.AsObject();
+            bool report = _json.Contains("panel:latest", StringComparison.Ordinal) && data["components"]?[0]?["type"]?.ToString() == "17";
+            if (report)
+            {
+                LastReport = data.DeepClone().AsObject();
+                Assert.True((data["flags"]!.GetValue<int>() & 32768) != 0);
+                Assert.Null(data["content"]);
+                Assert.True(data["embeds"]?.AsArray().Count is null or 0);
+                Assert.NotNull(data["allowed_mentions"]);
+                foreach (string key in new[] { "parse", "users", "roles" })
+                {
+                    Assert.True(data["allowed_mentions"]![key]?.AsArray().Count is null or 0);
+                }
+                var parts = Assert.Single(data["components"]!.AsArray())!["components"]!.AsArray();
+                Assert.Equal("1", parts.Last()!["type"]!.ToString());
+                Assert.Equal("panel:latest", Assert.Single(parts.Last()!["components"]!.AsArray())!["custom_id"]!.ToString());
+                Assert.InRange(parts.Count + 2, 1, 40);
+                var text = parts.Where(_p => _p!["type"]!.ToString() == "10").Select(_p => _p!["content"]!.ToString()).ToArray();
+                Assert.InRange(text.Sum(_s => _s.Length), 1, 4000);
+                Assert.StartsWith("## ", text[0]);
+                Assert.EndsWith("\n```", text[^2]);
+                Assert.Equal(6, text[^2].Count(_c => _c == '`'));
+                Assert.StartsWith("-# ", text[^1]);
+            }
             if (data["attachments"] is JsonArray attachments)
             {
                 for (int i = 0; i < attachments.Count; i++)
@@ -140,6 +165,7 @@ public sealed partial class TrialTests
                     row[field.Key] = field.Value?.DeepClone();
                 }
                 Edits++;
+                if (report && LoseReportEdit) { LoseReportEdit = false; throw new IOException("lost edit"); }
                 return ReplyAsync(row);
             }
             Assert.Equal("POST", _method);
@@ -496,9 +522,9 @@ public sealed partial class TrialTests
     public async Task CardsAndCleanupAsync(bool _wrongOwner)
     {
         var site = TestServer.ReadOnly(InspectionInput());
-        var wire = new Wire(site) { Samples = true, WrongOwner = _wrongOwner };
+        var wire = new Wire(site) { Samples = true, WrongOwner = _wrongOwner, ImagePermission = true };
         var config = Inspection.Config();
-        config.RestClientProvider = _ => wire;
+        config.RestClientProvider = _ => new ChannelRest(wire);
         config.WebSocketProvider = () => wire;
         config.GatewayHost = "wss://local.invalid";
         using var client = new DiscordSocketClient(config);

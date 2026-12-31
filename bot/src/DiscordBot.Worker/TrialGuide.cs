@@ -135,7 +135,7 @@ internal sealed partial class TrialRun
         };
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
         var token = linked.Token;
-        Record("scope", new { Offline, Options.Personal, Options.Media, Options.Tts, Options.Watch, Options.Codex, Options.Mention, Options.Icons, Options.Cleanup, Options.Recover });
+        Record("scope", new { Offline, Options.Personal, Options.Media, Options.Tts, Options.Watch, Options.Codex, Options.Mention, Options.Icons, Options.Faults, Options.Cleanup, Options.Recover });
         Mark("native.ffmpeg");
         if (Offline) { await RehearseAsync(services, token); }
         if (_mode == "--guide-check")

@@ -10,7 +10,7 @@ public sealed class OperationNoticeTests
     private const string C_Python = "operation-notice.json";
     private const string C_Cursor = "csharp-operation-notice.json";
 
-    private static OperationNotice Open(Fixture _fixture) =>
+    internal static OperationNotice Open(Fixture _fixture) =>
         OperationNotice.For(new TestServer
         {
             App = 11,
@@ -19,7 +19,7 @@ public sealed class OperationNoticeTests
             LiveBinding = new DiscordBinding(_fixture.Config, 21, 22)
         }, _fixture.Root, _fixture.Clock)!;
 
-    private static JsonObject Result(Fixture _fixture, string _result = "ok", string _stage = "complete",
+    internal static JsonObject Result(Fixture _fixture, string _result = "ok", string _stage = "complete",
         string _operation = "update", int _age = 0, char _id = 'a') => new()
         {
             ["version"] = 1,

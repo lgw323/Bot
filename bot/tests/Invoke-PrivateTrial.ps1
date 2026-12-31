@@ -3,11 +3,13 @@
 param(
     [ValidateSet('Check','Run','Recover')][string]$Mode = 'Check',
     [switch]$Approved,
+    [switch]$Faults,
     [switch]$SelfTest
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-if (!$IsWindows -or (($Mode -ne 'Check') -ne $Approved.IsPresent) -or ($SelfTest -and $Approved)) {
+if (!$IsWindows -or (($Mode -ne 'Check') -ne $Approved.IsPresent) -or ($SelfTest -and $Approved) -or
+    ($Faults -and $Mode -ne 'Run')) {
     throw 'Windows required. Only Run or Recover requires separate authorization and -Approved.'
 }
 
@@ -140,6 +142,7 @@ try {
     $stage = 'live trial or receipt recovery. Do not repeat before review'
     $recover = $Mode -eq 'Recover'
     $options = @{ Original=$private.Original; Personal=$true; Cleanup=$true; Recover=$recover; Codex=$true }
+    if ($Faults) { $options.Faults = $true }
     $before = @(Get-ChildItem -LiteralPath $phase -Filter 'trial-windows-*.jsonl' -Name)
     if (!$held) { [IO.File]::Open($review,'CreateNew','Write','None').Dispose() }
     # Never pass credentials as process arguments, environment variables or files.

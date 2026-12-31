@@ -156,6 +156,7 @@ internal static partial class Admin
             recovered ? ended ? "송신 재개 후 곡이 끝났습니다" : stable ? "음악 송출 정상화" : $"{feature} 복구" :
             cancelled ? $"{feature} 작업이 취소됐습니다" :
             resumed ? "음악 송출 부분 복구 · 지속 확인 중" :
+            item.State == Recovery.Scheduled ? $"{feature} 재시도 예정" :
             item.State == Recovery.Retrying ? $"{feature} 재시도 중" :
             item.Audio is { LastClose: > 0 } voice ? $"음성 연결이 끊겼습니다 · {voice.LastClose}" :
             feature == "음원 확보" ? failed && item.Attempt == 3 ? "음원 확보 실패 · 3회 소진" : "음원을 확보하지 못했습니다" :
@@ -167,7 +168,7 @@ internal static partial class Admin
             "추가 조치 없음 · 해당 기능 기준" :
             cancelled || ended ? "자동 처리가 종료됐습니다." :
             unknown ? backup ? "백업 상태에서 예약과 최근 검증본을 대조하세요." : "재실행 전에 실제 반영 여부를 확인하세요." :
-            retry ? "지금은 조치가 필요 없습니다." :
+            retry ? "자동 복구 결과를 기다려 주세요." :
             warning ? "전체 멘션이 필요하면 생일 채널 권한을 확인하세요." :
             backup ? "게시 기록과 격리 복원 결과를 대조하세요." :
             item.Audio is { Halt: true } ? item.Code switch
@@ -278,7 +279,7 @@ internal static partial class Admin
         string timing = verified || cancelled || ended ?
             $"**발생**  {Time(startTime)} → **{(verified ? "복구" : "종료")}**  {Moment(updated)} KST · {duration}" :
             $"**발생**  {ReportStyle.Observed(startTime)}";
-        string header = $"**{feature}**  ·  {phase}\n" +
+        string header = $"**{(impact.Contains(feature, StringComparison.Ordinal) ? "상태" : feature)}**  {phase}\n" +
             $"**{(verified ? "복구 범위" : "영향")}**  {scope}\n" +
             (item.Audio?.Halt == true ? "> " : "") + $"**{actionLabel}**  {action}\n\n" +
             $"**{(verified ? "장애 당시" : "관측")}**  {evidence}\n{timing}\n" +

@@ -460,13 +460,10 @@ internal static partial class Admin
     };
 
     // The isolated music trial uses a separate channel without the production log access checks.
-    internal static Card Error(Incident _item)
+    internal static Card Error(Incident _item) => Error(_item, "") with
     {
-        var embed = new EmbedBuilder().WithColor(0xf58232).WithTitle($"{Caption(_item)} · {AudioStage(_item)}")
-            .WithDescription($"**{_item.Code}** · {Attempt(_item)}{Schedule(_item)}\n{_item.KoreanTime:MM.dd HH:mm:ss} KST")
-            .WithFooter($"Correlation ID {_item.CorrelationId:N}");
-        return new(embed.Build(), new ComponentBuilder().WithButton("상세 보기", "detail:" + _item.CorrelationId.ToString("N")).Build());
-    }
+        Components = new ComponentBuilder().WithButton("상세 보기", "detail:" + _item.CorrelationId.ToString("N")).Build()
+    };
 
     internal static MessageComponent Latest() =>
         new ComponentBuilder().WithButton("최신 제어판", "panel:latest", ButtonStyle.Secondary).Build();

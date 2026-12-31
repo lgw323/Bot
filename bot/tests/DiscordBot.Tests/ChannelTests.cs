@@ -47,7 +47,7 @@ public sealed partial class TrialTests
             await Assert.ThrowsAsync<IOException>(() => journal.DeliverAsync(Assert.Single(journal.Snapshot()), async _ =>
             {
                 var sent = _embeds == 0
-                    ? await ChannelMessage.WriteAsync(channel, null, card with { Panel = true }, true, new())
+                    ? await ChannelMessage.WriteAsync(channel, null, card, true, new())
                     : await channel.SendMessageAsync(embeds: _embeds == 1 ? [card.Embed] :
                         [new EmbedBuilder().WithImageUrl("https://local.invalid/old.png").Build(), card.Embed],
                         components: card.Components, allowedMentions: AllowedMentions.None);
@@ -66,11 +66,40 @@ public sealed partial class TrialTests
             Assert.Equal(id, row.Message);
             Assert.False(row.Pending);
             var recovered = retry with { State = Recovery.Recovered, Code = "voice_lost_stable" };
+            if (_embeds == 0)
+            {
+                using var guard = Restart();
+                await guard.StartAsync(default);
+                guard.Enqueue(recovered);
+                wire.WrongOwner = true;
+                int edits = wire.Edits;
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => guard.TickAsync(default));
+                Assert.Equal(edits, wire.Edits);
+                wire.WrongOwner = false;
+                f.Clock.Advance(31);
+            }
             using (var reader = Restart())
             {
                 await reader.StartAsync(default);
                 reader.Enqueue(recovered);
-                await reader.TickAsync(default);
+                if (_embeds == 0)
+                {
+                    wire.LoseReportEdit = true;
+                    await Assert.ThrowsAnyAsync<Exception>(() => reader.TickAsync(default));
+                    Assert.False(wire.LoseReportEdit);
+                    Assert.True(Assert.Single(Open().Snapshot()).Pending);
+                }
+                else { await reader.TickAsync(default); }
+            }
+            if (_embeds == 0)
+            {
+                f.Clock.Advance(31);
+                using var replay = Restart();
+                await replay.StartAsync(default);
+                int before = wire.Uploads;
+                await replay.TickAsync(default);
+                Assert.Equal(before, wire.Uploads);
+                Assert.False(Assert.Single(Open().Snapshot()).Pending);
             }
             var edited = Assert.IsAssignableFrom<IUserMessage>(await channel.GetMessageAsync(id));
             var body = PanelLayout.ReportBody(edited)!;
@@ -79,8 +108,24 @@ public sealed partial class TrialTests
             Assert.Contains(retry.WorkId!.Value.ToString("N"), body.Description);
             Assert.Contains("30초 지속", body.Description);
             Assert.Equal(_embeds == 0, PanelLayout.Box(edited) != null);
+            Assert.Equal(_embeds, edited.Embeds.Count);
             Assert.Equal(id, Assert.Single(Open().Snapshot()).Message);
             Assert.Single(await channel.GetMessagesAsync(100).FlattenAsync(), _m => PanelLayout.ReportBody(_m)?.Footer?.Text == Admin.C_IncidentFooter);
+            if (_embeds == 0)
+            {
+                using var guard = Restart();
+                await guard.StartAsync(default);
+                var another = first with { CorrelationId = Guid.NewGuid() };
+                guard.Enqueue(another);
+                await guard.TickAsync(default);
+                var sent = Assert.Single(Open().Snapshot(), _r => _r.Item.CorrelationId == another.CorrelationId);
+                await channel.DeleteMessageAsync(sent.Message!.Value);
+                guard.Enqueue(another with { State = Recovery.Failed });
+                int count = wire.Creates;
+                await guard.TickAsync(default);
+                Assert.Equal(count, wire.Creates);
+                Assert.True(Assert.Single(Open().Snapshot(), _r => _r.Item.CorrelationId == another.CorrelationId).Pending);
+            }
         }
         finally { await client.StopAsync(); await client.LogoutAsync(); }
     }
@@ -263,6 +308,9 @@ public sealed partial class TrialTests
                 await journal.DeliverAsync(row, async _entry =>
                 {
                     var message = await WriteAsync(null, Admin.Error(_entry.Item, "panel:latest"));
+                    Assert.Empty(message.Embeds);
+                    Assert.Equal("12", wire.LastReport!["components"]![0]!["components"]![0]!["type"]!.ToString());
+                    Assert.Single(PanelLayout.Images(PanelLayout.Box(message)!));
                     string trace = PanelLayout.ReportBody(message)!.Description.Split("[Source]")[1].Split("[Timeline]")[0];
                     Assert.Contains("PanelStore.Published", trace);
                     Assert.Contains("Health.CheckAsync", trace);
@@ -270,12 +318,18 @@ public sealed partial class TrialTests
                     Assert.DoesNotContain("panel changed", trace);
                     Assert.DoesNotContain("미확인", trace);
                     int uploads = wire.Files.Count;
+                    int edits = wire.Edits;
                     await WriteAsync(message, Admin.Error(_entry.Item, "panel:latest"));
+                    Assert.Equal(edits, wire.Edits);
+                    var original = Assert.Single(message.Attachments).Id;
+                    await WriteAsync(message, Admin.Error(_entry.Item with { KoreanTime = now.AddSeconds(2) }, "panel:latest"));
+                    Assert.Equal(original, Assert.Single(message.Attachments).Id);
                     Assert.Equal(uploads, wire.Files.Count);
                     var ok = _entry.Item with { State = Recovery.Recovered, Started = now, KoreanTime = now.AddMinutes(2) };
                     wire.RejectImage = true;
                     var plain = await WriteAsync(message, Admin.Error(ok, "panel:latest"));
                     Assert.Empty(plain.Attachments);
+                    Assert.Empty(PanelLayout.Images(PanelLayout.Box(plain)!));
                     Assert.True(Admin.MatchesIncident(PanelLayout.ReportBody(plain)!, ok));
                     wire.RejectImage = false;
                     var restored = await WriteAsync(plain, Admin.Error(ok, "panel:latest"));
@@ -283,8 +337,44 @@ public sealed partial class TrialTests
                     Assert.Equal(Picture.Banner("incident-ok").Name, Assert.Single(restored.Attachments).Filename);
                     var missing = await WriteAsync(null, Admin.Error(ok, "panel:latest") with { Banner = "missing-asset" });
                     Assert.True(Admin.MatchesIncident(PanelLayout.ReportBody(missing)!, ok));
+                    var denied = await WriteAsync(null, Admin.Error(ok, "panel:latest"), false);
+                    Assert.Empty(PanelLayout.Images(PanelLayout.Box(denied)!));
+                    Assert.True(Admin.MatchesIncident(PanelLayout.ReportBody(denied)!, ok));
                     return message.Id;
                 });
+                var at = now.ToUnixTimeSeconds();
+                var backup = new BackupSignal("backup_failure", "publish", at, 0, 0, 0, 1, false);
+                var initialFailure = backup.Change(null)!;
+                var retry = (backup with { Attempted = at + 1, Due = at + 60 }).Change(initialFailure)!;
+                var verified = (backup with { Attempted = at + 60, Verified = at + 90, Point = at + 60, Success = true }).Change(retry)!;
+                IUserMessage? current = null;
+                foreach (var step in new[] { initialFailure, retry, verified })
+                {
+                    var report = Admin.Error(step, "panel:latest");
+                    var updatedBackup = await WriteAsync(current, report);
+                    if (current != null) { Assert.Equal(current.Id, updatedBackup.Id); }
+                    Assert.True(Admin.MatchesIncident(PanelLayout.ReportBody(updatedBackup)!, initialFailure));
+                    Assert.Equal(Picture.Banner(report.Banner!).Name, Assert.Single(updatedBackup.Attachments).Filename);
+                    Assert.Single(PanelLayout.Images(PanelLayout.Box(updatedBackup)!));
+                    current = updatedBackup;
+                }
+                foreach (var (action, result, stage) in new[] { ("update", "ok", "complete"), ("restart", "failed", "start"),
+                    ("update", "ok_cleanup_failed", "retention"), ("update", "ok", "unchanged") })
+                {
+                    using var operation = new Fixture();
+                    File.WriteAllText(Path.Combine(operation.Root.FullName, "operation-result.json"),
+                        OperationNoticeTests.Result(operation, result, stage, action).ToJsonString());
+                    int before = wire.Creates;
+                    await OperationNoticeTests.Open(operation).PollAsync(async (_embed, _) =>
+                    {
+                        var report = OperationNotice.Message(_embed);
+                        var notice = await WriteAsync(null, report);
+                        Assert.Empty(notice.Embeds);
+                        Assert.Equal(_embed.Description, PanelLayout.ReportBody(notice)!.Description);
+                        Assert.Equal(Picture.Banner(report.Banner!).Name, Assert.Single(notice.Attachments).Filename);
+                    }, default);
+                    Assert.Equal(before + 1, wire.Creates);
+                }
             }
         }
         finally { await client.StopAsync(); await client.LogoutAsync(); }

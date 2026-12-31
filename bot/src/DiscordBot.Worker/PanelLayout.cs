@@ -25,8 +25,9 @@ internal static class PanelLayout
     private const string C_Footer = "-# ";
     private const string C_Diagnostic = "**기술 진단**\n";
 
+    // Two blank lines in the legacy description become native separators.
     internal static int ReportBudget(string _title, string _footer) =>
-        TextDisplayBuilder.MaxContentLength - C_Heading.Length - _title.Length - C_Footer.Length - _footer.Length;
+        TextDisplayBuilder.MaxContentLength + 4 - C_Heading.Length - _title.Length - C_Footer.Length - _footer.Length;
 
     // Reconstruct only the known layout. IncidentCard imports validated identifiers, never old prose.
     internal static IEmbed? ReportBody(IMessage _message)
