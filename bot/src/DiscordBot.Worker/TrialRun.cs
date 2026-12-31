@@ -248,7 +248,7 @@ internal sealed partial class TrialRun
     internal async Task FinishAsync(DiscordSocketClient _client)
     {
         if (!Options.Cleanup || !Verified) { Mark("cleanup.held"); return; }
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var s = M_Site;
         try
         {

@@ -172,7 +172,7 @@ internal sealed partial class TrialRun
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             finally
             {
-                if (!Offline) { await _host.StopAsync(TimeSpan.FromSeconds(40)); }
+                if (!Offline) { await _host.StopAsync(TimeSpan.FromSeconds(100)); }
                 Record("end", new { mode = Offline ? "offline" : "windows", pending = M_Assets.Count, auto = M_Counts, human = M_Answers });
                 Console.WriteLine($"시험 종료 · 정리 보류 {M_Assets.Count}건 · 결과 {Path.GetFileName(M_Report)}");
             }

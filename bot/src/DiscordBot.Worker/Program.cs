@@ -34,7 +34,7 @@ internal static class Program
         builder.Services.Configure<HostOptions>(_options =>
         {
             _options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
-            _options.ShutdownTimeout = TimeSpan.FromSeconds(30);
+            _options.ShutdownTimeout = TimeSpan.FromSeconds(site.Run == null ? 30 : 90);
         });
         builder.Services.AddSingleton(_database);
         builder.Services.AddSingleton(_settings.Validate());
@@ -52,6 +52,8 @@ internal static class Program
             var config = new DiscordSocketConfig
             {
                 EnableVoiceDaveEncryption = true,
+                // The private Windows trial may run on a PC with an unsynchronised clock.
+                UseInteractionSnowflakeDate = site.LiveSite || site.Run is not { Options.Personal: true, Options.Faults: true },
                 IncludeRawPayloadOnGatewayErrors = false,
                 GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages |
                 GatewayIntents.MessageContent | GatewayIntents.GuildVoiceStates | (site.LiveSite ? GatewayIntents.GuildMembers : 0),

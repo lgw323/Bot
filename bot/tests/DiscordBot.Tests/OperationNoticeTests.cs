@@ -34,12 +34,12 @@ public sealed class OperationNoticeTests
         };
 
     [Theory]
-    [InlineData("update", "ok", "complete", "완료 검증")]
+    [InlineData("update", "ok", "complete", "업데이트 완료")]
     [InlineData("update", "ok", "unchanged", "변경 없음")]
     [InlineData("update", "ok_cleanup_failed", "retention", "정리 확인 필요")]
     [InlineData("update", "failed", "activate", "실패")]
     [InlineData("restart", "failed", "start", "실패")]
-    [InlineData("restart", "ok", "complete", "완료 검증")]
+    [InlineData("restart", "ok", "complete", "재시작 완료")]
     public async Task TerminalResultsAreReadOnlyAndSentOnceAsync(string _operation, string _result, string _stage, string _title)
     {
         using var f = new Fixture();
@@ -75,7 +75,9 @@ public sealed class OperationNoticeTests
         Assert.Contains(box.Components.OfType<TextDisplayComponent>(), _t => _t.Content.Contains(card.Title));
         Assert.Equal("panel:latest", Assert.IsType<ButtonComponent>(Assert.Single(PanelLayout.Controls(box.Components))).CustomId);
         Assert.Contains(_title, card.Title);
-        Assert.Contains("01234567… / 98765432…", card.Footer!.Value.Text);
+        Assert.Equal("작업 기록 버전 01234567… / 98765432…", card.Footer!.Value.Text);
+        Assert.Contains(" UTC", card.Description);
+        if (_stage == "complete") { Assert.Contains("완료 검증", card.Description); }
         var output = card.Description + string.Join("", card.Fields.Select(_field => _field.Value));
         Assert.DoesNotContain(new string('e', 64), output);
         Assert.DoesNotContain(new string('a', 32), output);

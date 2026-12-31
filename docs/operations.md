@@ -126,6 +126,12 @@ Worker의 [알림 관리](../bot/src/DiscordBot.Worker/CodexMaintenance.cs)는 �
 
 ### Windows 비공개 시험 봇
 
+관리자 보고 재검증은 아래 개인 환경의 `-Mode Run -Approved -Faults`에서만 수행한다. 진행 화면과 같은 루프백 `POST /run`에 동일 Origin과 `X-Trial: 10`을 사용한다. `Op=state`로 ready, 개인·모의 장애 활성, 멘션 꺼짐과 대기 상태를 확인한다. `Op=act`의 Id는 아래 순서로 한 번씩 요청한다. 각 단계에서 busy 해제, 오류 없음, `review.<이름>` 1건과 실제 앱 표시를 확인한다. 마지막에는 안전 종료하고 회수 결과를 대조한다.
+
+- `report.legacy → report.legacyedit`는 비교용 이중 Embed와 같은 ID의 편집이다. `report.gateway → report.resumed`, `report.voice → report.retry → report.stable`, `report.backup → report.verified`는 한 카드에서 전환한다.
+- `report.blocked`, `report.unknown`, `report.update`, `report.restart`, `report.failed`, `report.unchanged`, `report.cleanup`은 독립 표본이다. 실제 장애·작업을 실행하지 않는다. 재조회한 본문·버튼·배너와 첨부 수를 검사한다. 좁은 폭의 제목, 진단 복사와 최신 제어판의 비공개 응답도 확인한다.
+- PC 시계가 빠르면 상호작용이 만료된 것으로 판정될 수 있다. 개인 모의 장애 시험에서만 Discord.Net 수신 시각으로 3초를 센다. 운영은 기존 Discord 생성 시각과 권한 검사를 유지한다. 시험 종료 시 다수 자산을 순차 재조회·회수할 수 있도록 최대 60초를 배정한다.
+
 [정식 실행기](../bot/tests/Invoke-PrivateTrial.ps1)는 기존 개인 시험 환경 전용이다. 같은 Windows 사용자로 정식 저장소 루트에서 PowerShell 7.4 이상을 사용한다. 일반 합성 시험은 [Verify-Trial](../bot/tests/Verify-Trial.ps1)을 사용한다.
 
 1. [개발 준비](../README.md#windows에서-준비하고-검증하기)의 .NET 11 SDK·.NET 10 런타임, Python 가상환경의 Opus, FFmpeg, 고정 Discord.Net 음성 소스, Windows libdave와 libsodium, 비공개 Trial.html이 필요하다. 최초 준비 때만 승인된 패키지 원본으로 Worker와 Watch를 각각 `dotnet restore <프로젝트> --locked-mode` 한다. 기존 NuGet 캐시를 쓰면 같은 경로를 `NUGET_PACKAGES`에 지정한다. 실행기는 로컬 캐시만 사용해 격리 복원·게시하고 세 DLL의 지문을 확인한다.
