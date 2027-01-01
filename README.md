@@ -1,6 +1,6 @@
 # DiscordBot
 
-친구들이 음성 채널에서 음악을 듣고 영상을 함께 보며 대화하는 Discord 서비스다. 대화와 음성 참여 기록, 생일 카드, 서버별 설정과 비공개 운영 알림을 함께 제공한다. **소스와 실제 배포 버전은 다를 수 있다.** [운영 현황](docs/operations.md)에서 실행 언어와 활성 범위를 확인한다.
+친구들이 음성 채널에서 음악을 듣고 영상을 함께 보며 대화하는 Discord 서비스다. 대화와 음성 참여 기록, 생일 카드, 서버별 설정과 비공개 운영 알림을 함께 제공한다. **소스와 실제 배포 버전은 다를 수 있다.** [운영 스냅샷](docs/operations.md#worker-운영-스냅샷)에서 확인 시각·실행판·복귀 하한을 읽고 [실제 상태](docs/operations.md#실행-확인)를 다시 조회한다.
 
 ## 사용하기
 
@@ -23,7 +23,7 @@
 
 ## Windows에서 준비하고 검증하기
 
-Python 3.12, Git, PowerShell 7.4 이상, FFmpeg와 각 global.json에 맞는 SDK를 사용한다. 대상 런타임은 .NET 10이다. 설치가 승인된 새 환경에서만 아래 준비 명령을 실행한다.
+Python 3.12, Git, PowerShell 7.4 이상, FFmpeg와 각 global.json에 맞는 SDK를 사용한다. bot과 watch-server에서 SDK 11.0.101 호환 패치를 선택한다. 대상 런타임은 .NET 10이다. Worker의 정확한 런타임·직접 참조는 [프로젝트](bot/src/DiscordBot.Worker/DiscordBot.Worker.csproj), 전이 의존성은 [잠금 파일](bot/src/DiscordBot.Worker/packages.lock.json)을 따른다. 설치가 승인된 새 환경에서만 아래 준비 명령을 실행한다.
 
 ```powershell
 python -m venv .venv
