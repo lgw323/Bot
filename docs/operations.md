@@ -56,6 +56,8 @@ curl -fsS http://127.0.0.1:9011/health/ready
 
 ## 음성 장애 확인
 
+빈 채널 퇴장 제보는 발생 시각 전후의 게이트웨이 재개, `voice_empty_leave` 시도 횟수와 `voice_empty_disconnected` 관측을 대조한다. 후자는 봇이 음성 채널에 없음을 확인한 경우다. 재입장·이동·게이트웨이 단절도 관측을 끝낼 수 있으므로 확인 기록 누락만으로 잔류를 단정하지 않는다. 채널·참여자 식별값은 기록하지 않는다.
+
 동일 Correlation ID의 상태 변경 수와 실제 실패 시도를 구분한다. Work ID별 최초 실패와 최종 실패를 세고, 제어 명령으로 취소된 작업은 재접속에 포함하지 않는다. 상세 카드의 종료 코드 미관측은 정상 종료를 의미하지 않는다. DAVE v는 op 4 협상 값, 전환은 op 22 수신 수다. voice1의 거절은 op 31 송신 요청 수, voice2의 재참여는 소켓 쓰기 완료 횟수다. 서버의 재참여 완료 횟수는 알 수 없다. 최초·최근 실패의 작업 번호와 현재 재생 시도를 대조한다. 실패 당시 5분 누계와 주기 내 Worker 시도·연결 성공, SDK 재접속 차단 수·op 9 수신을 구분한다. 취소한 작업은 사용자 조작과 시스템 종료를 나눈다. RTP 간격은 로컬 UDP 쓰기 완료 시점 기준 최근 256개이며 일시정지·곡 사이 무음과 공백이 포함될 수 있다. 송출 직전 FFmpeg 상태와 마지막 쓰기 시각은 오류 발생 시점 기준이다. 원문 이벤트·음원·음성 데이터는 수집하지 않는다.
 
 [Discord.Net 3.20.2](https://github.com/discord-net/Discord.Net/tree/be2c8de62d27e38c4e886c209eb1fd9fe4fca1f4)에서 [참여자 목록과 C 문자열](https://github.com/discord-net/Discord.Net/pull/3288), [전환 번호](https://github.com/discord-net/Discord.Net/pull/3306) 및 동일 연결의 큐 반환·무음·짧은 스트림 처리를 보정한다. 상위 버전 교체 전 패치별 반영 여부와 스킵·재협상·RTP 연속성을 다시 확인한다. [libdave 1.3.0 변경](https://github.com/discord/libdave/commit/6bc06a0a32badf6fe2114da081fc552621c24b34)으로 Welcome은 3인자, Proposals는 5인자다. voice2는 세션에 같은 채널 참여자를 등록하고 op 11·13으로 갱신한다. 이전의 호출별 명단 인자는 호환되지 않는다. Windows·ARM64 모두 고정 1.3.0과 함께 검증해야 한다. 구버전 네이티브 파일로 개별 교체하지 않는다.

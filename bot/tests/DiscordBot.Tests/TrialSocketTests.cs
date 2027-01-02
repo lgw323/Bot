@@ -29,7 +29,18 @@ public sealed partial class TrialTests
             return Task.CompletedTask;
         }
         public Task DisconnectAsync(int _closeCode = 1000) => Task.CompletedTask;
-        public Task SendAsync(byte[] _data, int _index, int _count, bool _isText) => Task.CompletedTask;
+        internal int Leaves { get; private set; }
+        public Task SendAsync(byte[] _data, int _index, int _count, bool _isText)
+        {
+            if (_isText)
+            {
+                using var frame = JsonDocument.Parse(_data.AsMemory(_index, _count));
+                if (frame.RootElement.GetProperty("op").GetInt32() == 4 &&
+                    frame.RootElement.GetProperty("d").GetProperty("channel_id").ValueKind == JsonValueKind.Null)
+                { Leaves++; }
+            }
+            return Task.CompletedTask;
+        }
         public void Dispose() { }
 
         internal bool Private { get; init; }
@@ -393,6 +404,110 @@ public sealed partial class TrialTests
             site.Secret,
             Register = _register
         });
+    }
+
+    [Theory]
+    [InlineData("idle")]
+    [InlineData("orphan")]
+    [InlineData("held")]
+    public async Task EmptyChannelAfterResumeAsync(string _mode)
+    {
+        var site = TestServer.Parse(Config());
+        var wire = new Wire(site) { Samples = true };
+        using var client = new DiscordSocketClient(new DiscordSocketConfig
+        {
+            GatewayHost = "wss://local.invalid",
+            WebSocketProvider = () => wire,
+            RestClientProvider = _ => wire,
+            AlwaysDownloadDefaultStickers = false,
+            GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates
+        });
+        await client.LoginAsync(TokenType.Bot, site.Secret, validateToken: false);
+        try
+        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.Ready += () => { ready.TrySetResult(); return Task.CompletedTask; };
+            await client.StartAsync();
+            await wire.Open.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await wire.FeedAsync(new { op = 10, d = new { heartbeat_interval = 40000 } });
+            await wire.FeedAsync(new { op = 0, s = 1, t = "READY", d = wire.Ready() });
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            int sequence = 1;
+            Task StateAsync(ulong _id, ulong? _channel) => wire.FeedAsync(new
+            {
+                op = 0,
+                s = ++sequence,
+                t = "VOICE_STATE_UPDATE",
+                d = new
+                {
+                    guild_id = site.Guild,
+                    user_id = _id,
+                    channel_id = _channel,
+                    session_id = "synthetic",
+                    member = new { user = new { id = _id, username = "trial", bot = _id == site.App, discriminator = "0001" }, roles = Array.Empty<string>() },
+                    deaf = false,
+                    mute = false,
+                    self_deaf = false,
+                    self_mute = false,
+                    suppress = false
+                }
+            });
+            await StateAsync(site.App, site.VoiceChannel);
+            await StateAsync(site.Master, site.VoiceChannel);
+            var guild = client.GetGuild(site.Guild);
+            using var f = new Fixture();
+            using var cache = new MediaCache(f.Root);
+            bool safe = true;
+            await using var output = new MusicOutput(guild, new(), new(new(""), cache, true), () => safe);
+            var saved = MusicTests.S_Empty with { Voice = _mode == "orphan" ? null : (long)site.VoiceChannel, Status = "복원" };
+            if (_mode == "held")
+            { saved = saved with { Current = MusicTests.S_Song, Session = "held", Queue = [MusicTests.S_Song], Paused = true }; }
+            await using var player = new MusicPlayer(saved, new(f.Db), f.Log, (_, _, _, _) => throw new InvalidOperationException(), output.PlayAsync, output.SendAsync);
+            async Task TickAsync(int _seconds)
+            {
+                f.Clock.Advance(_seconds);
+                await output.LeaveEmptyAsync(player, f.Clock);
+            }
+            await TickAsync(0);
+            await TickAsync(5);
+            await StateAsync(site.Master, null);
+            await TickAsync(0);
+            await TickAsync(1);
+            await StateAsync(site.Master, site.VoiceChannel);
+            await TickAsync(2);
+            await StateAsync(site.Master, null);
+            await TickAsync(0);
+            await TickAsync(1);
+            Assert.Equal(0, wire.Leaves);
+            await TickAsync(1);
+            Assert.Equal(1, wire.Leaves);
+            if (_mode == "held")
+            {
+                Assert.True(player.Halted);
+                Assert.Equal(saved with { Status = "일시정지" }, player.State);
+            }
+            else { Assert.Null(player.State.Voice); }
+            await TickAsync(5);
+            Assert.Equal(1, wire.Leaves);
+            await TickAsync(1);
+            Assert.Equal(2, wire.Leaves);
+            await TickAsync(6);
+            await TickAsync(59);
+            Assert.Equal(3, wire.Leaves);
+            await TickAsync(1);
+            Assert.Equal(4, wire.Leaves);
+            await StateAsync(site.App, null);
+            await TickAsync(61);
+            Assert.Equal(4, wire.Leaves);
+            await StateAsync(site.App, site.VoiceChannel);
+            await TickAsync(0);
+            await StateAsync(site.App, site.MoveChannel);
+            await TickAsync(3);
+            safe = false;
+            await TickAsync(3);
+            Assert.Equal(4, wire.Leaves);
+        }
+        finally { await client.StopAsync(); await client.LogoutAsync(); }
     }
 
     [Fact]
