@@ -157,20 +157,10 @@ internal sealed class MusicWorker(DiscordSocketClient _client, Gateway _gateway,
             run?.Mark("music.ready");
             long revision = -1;
             var next = DateTimeOffset.MinValue;
-            DateTimeOffset? empty = null;
             while (Safe())
             {
+                await output.LeaveEmptyAsync(player, TimeProvider.System);
                 var state = player.State;
-                bool Empty() => state.Voice is long id && guild.GetVoiceChannel((ulong)id) is { } channel &&
-                    !channel.ConnectedUsers.Any(_u => !_u.IsBot);
-                if (!player.Halted && Empty())
-                {
-                    empty ??= DateTimeOffset.UtcNow;
-                    if (DateTimeOffset.UtcNow - empty >= TimeSpan.FromSeconds(2) &&
-                        player.Control(state.Revision, () => Safe() && Empty(), "leave", _automatic: true))
-                    { state = player.State; await output.DisconnectAsync(); }
-                }
-                else { empty = null; }
                 if (state is { Current: null, Queue.Length: 0 })
                 {
                     await output.ReleaseIdleAsync(() => player.State is { Current: null, Queue.Length: 0 });

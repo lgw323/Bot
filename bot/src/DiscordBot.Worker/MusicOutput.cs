@@ -37,6 +37,9 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
     private IAudioClient? M_Audio;
     private AudioOutStream? M_Stream;
     private SocketVoiceChannel? M_Channel;
+    private ulong? M_EmptyChannel;
+    private DateTimeOffset M_LeaveAt;
+    private int M_LeaveAttempts;
     private readonly SemaphoreSlim M_Owner = new(1, 1);
     private int M_Buffered;
     private long M_Before;
@@ -65,9 +68,9 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
 
     private AudioOutStream Stream() => M_Stream ??= M_Audio!.CreatePCMStream(AudioApplication.Music, bitrate: 96000, bufferMillis: 120);
 
-    private async Task DropAsync()
+    private async Task DropAsync(SocketVoiceChannel? _observed = null)
     {
-        var channel = M_Channel;
+        var channel = _observed ?? M_Channel;
         M_Channel = null;
         _meter.Permit = null;
         try
@@ -93,6 +96,56 @@ internal sealed class MusicOutput(SocketGuild _guild, VoiceTrial _meter, MusicSo
     {
         await M_Owner.WaitAsync();
         try { await DropAsync(); }
+        finally { M_Owner.Release(); }
+    }
+
+    internal async Task LeaveEmptyAsync(MusicPlayer _player, TimeProvider _clock)
+    {
+        var state = _player.State;
+        // Gateway 재개 후에는 새 출력기에 이전 연결이 없어도 봇이 채널에 남아 있을 수 있다.
+        var actual = _guild.CurrentUser.VoiceChannel;
+        var channel = actual ?? (state.Voice is long id && !_player.Halted ? _guild.GetVoiceChannel((ulong)id) : null);
+        if (M_LeaveAttempts > 0 && actual == null)
+        {
+            Console.WriteLine("voice_empty_disconnected");
+            M_LeaveAttempts = 0;
+        }
+        bool Empty() => _safe() && _guild.CurrentUser.VoiceChannel?.Id == actual?.Id &&
+            channel != null && !channel.ConnectedUsers.Any(_u => !_u.IsBot);
+        if (channel == null || !Empty())
+        {
+            M_EmptyChannel = null;
+            M_LeaveAttempts = 0;
+            return;
+        }
+        if (M_EmptyChannel != channel.Id)
+        {
+            M_EmptyChannel = channel.Id;
+            M_LeaveAt = _clock.GetUtcNow().AddSeconds(2);
+            M_LeaveAttempts = 0;
+        }
+        if (_clock.GetUtcNow() < M_LeaveAt) { return; }
+
+        // 강제 이동과 장애 보류 시에는 재생 상태를 지우지 않는다.
+        if (state.Voice == (long)channel.Id && !_player.Halted)
+        {
+            if (!_player.Control(state.Revision, Empty, "leave", _automatic: true)) { return; }
+            state = _player.State;
+            if (state.Voice != null) { return; }
+        }
+        if (!await M_Owner.WaitAsync(0)) { return; }
+        try
+        {
+            if (_player.State.Revision != state.Revision || !Empty()) { return; }
+            // 다음 관측에서 여전히 같은 채널에 남은 경우에만 재시도한다.
+            if (actual != null)
+            {
+                M_LeaveAttempts++;
+                M_LeaveAt = _clock.GetUtcNow().AddSeconds(M_LeaveAttempts < 3 ? 6 : 60);
+                Console.WriteLine($"voice_empty_leave attempt={M_LeaveAttempts}");
+            }
+            await DropAsync(actual);
+        }
         finally { M_Owner.Release(); }
     }
 
